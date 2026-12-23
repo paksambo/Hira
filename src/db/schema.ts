@@ -90,6 +90,9 @@ export const users = pgTable(
     telegramHandle: text("telegram_handle"),
     telegramChatId: text("telegram_chat_id"),
     telegramLinkToken: text("telegram_link_token"),
+    telegramLinkTokenExpiresAt: timestamp("telegram_link_token_expires_at", {
+      withTimezone: true,
+    }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("users_wallet_address_idx").on(t.walletAddress)]
@@ -119,6 +122,7 @@ export const opportunities = pgTable(
     // Monetary values stored strictly as TEXT base units (BigInt), never floating-point.
     budgetUnits: text("budget_units"),
     fundsVerified: boolean("funds_verified").notNull().default(false),
+    fundsVerifiedAt: timestamp("funds_verified_at", { withTimezone: true }),
     deadlineAt: timestamp("deadline_at", { withTimezone: true }),
     publishedAt: timestamp("published_at", { withTimezone: true }),
     status: text("status").$type<OpportunityStatus>().notNull().default("ACTIVE"),

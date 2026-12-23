@@ -4,15 +4,21 @@ import { getDb } from "@/db";
 import { invoices, milestones, paymentAttempts } from "@/db/schema";
 import { renderReceiptPdfBuffer } from "@/lib/pdf-receipt";
 
+const PRIVATE_RECEIPT_HEADERS = {
+  "Cache-Control": "no-store",
+  "X-Robots-Tag": "noindex, nofollow",
+  "Referrer-Policy": "no-referrer",
+} as const;
+
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ attemptId: string }> }
 ) {
   const { attemptId } = await context.params;
   if (!attemptId?.trim()) {
     return NextResponse.json(
       { error: "Missing payment attempt identifier." },
-      { status: 400, headers: { "Cache-Control": "no-store" } }
+      { status: 400, headers: PRIVATE_RECEIPT_HEADERS }
     );
   }
 
@@ -35,7 +41,15 @@ export async function GET(
     if (!record) {
       return NextResponse.json(
         { error: "Payment attempt not found." },
-        { status: 404, headers: { "Cache-Control": "no-store" } }
+        { status: 404, headers: PRIVATE_RECEIPT_HEADERS }
+      );
+    }
+
+    const expectedSlug = new URL(request.url).searchParams.get("slug")?.trim();
+    if (expectedSlug && expectedSlug !== record.invoice.slug) {
+      return NextResponse.json(
+        { error: "Payment attempt not found." },
+        { status: 404, headers: PRIVATE_RECEIPT_HEADERS }
       );
     }
 
@@ -46,7 +60,7 @@ export async function GET(
             "PDF receipt is only available after settlement reaches COMPLETED.",
           status: record.attempt.status,
         },
-        { status: 409, headers: { "Cache-Control": "no-store" } }
+        { status: 409, headers: PRIVATE_RECEIPT_HEADERS }
       );
     }
 
@@ -89,13 +103,13 @@ export async function GET(
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": `attachment; filename="hira-receipt-${record.attempt.id}.pdf"`,
-        "Cache-Control": "no-store",
+        ...PRIVATE_RECEIPT_HEADERS,
       },
     });
   } catch {
     return NextResponse.json(
       { error: "Unable to generate PDF receipt." },
-      { status: 500, headers: { "Cache-Control": "no-store" } }
+      { status: 500, headers: PRIVATE_RECEIPT_HEADERS }
     );
   }
 }

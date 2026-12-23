@@ -11,8 +11,13 @@ import {
   type Milestone,
 } from "@/db/schema";
 import { decryptHandover } from "@/lib/crypto";
-import { getTransferStatus } from "@/lib/lifi";
+import { getTransferStatus, type TransferStatusResult } from "@/lib/lifi";
 import { formatTokenAmount } from "@/lib/money";
+import {
+  NOT_FOUND_GRACE_MS,
+  STALE_PROCESSING_TTL_MS,
+  verifySettlementOutcome,
+} from "@/lib/payment-verification";
 import { sendTelegramMessage } from "@/lib/telegram";
 
 function sanitizeMilestoneResponse(m: Milestone) {
@@ -50,8 +55,34 @@ function sanitizeMilestoneResponse(m: Milestone) {
   };
 }
 
+function sanitizeInvoiceResponse(invoice: typeof invoices.$inferSelect) {
+  return {
+    id: invoice.id,
+    slug: invoice.slug,
+    mode: invoice.mode,
+    paymentType: invoice.paymentType,
+    title: invoice.title,
+    description: invoice.description,
+    recipientAddress: invoice.recipientAddress,
+    targetChainId: invoice.targetChainId,
+    targetTokenAddress: invoice.targetTokenAddress,
+    targetTokenSymbol: invoice.targetTokenSymbol,
+    targetTokenDecimals: invoice.targetTokenDecimals,
+    totalAmountUnits: invoice.totalAmountUnits,
+    status: invoice.status,
+    expiresAt: invoice.expiresAt,
+    createdAt: invoice.createdAt,
+  };
+}
+
+const PRIVATE_BEARER_HEADERS = {
+  "Cache-Control": "no-store",
+  "X-Robots-Tag": "noindex, nofollow",
+  "Referrer-Policy": "no-referrer",
+} as const;
+
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ attemptId: string }> }
 ) {
   try {
@@ -60,7 +91,7 @@ export async function GET(
     if (!cleanId) {
       return NextResponse.json(
         { error: "Payment attempt not found." },
-        { status: 404 }
+        { status: 404, headers: PRIVATE_BEARER_HEADERS }
       );
     }
 
@@ -100,7 +131,15 @@ export async function GET(
     if (!invoice) {
       return NextResponse.json(
         { error: "Invoice not found." },
-        { status: 404, headers: { "Cache-Control": "no-store" } }
+        { status: 404, headers: PRIVATE_BEARER_HEADERS }
+      );
+    }
+
+    const expectedSlug = new URL(request.url).searchParams.get("slug")?.trim();
+    if (expectedSlug && expectedSlug !== invoice.slug) {
+      return NextResponse.json(
+        { error: "Payment attempt not found." },
+        { status: 404, headers: PRIVATE_BEARER_HEADERS }
       );
     }
 
@@ -120,7 +159,7 @@ export async function GET(
         {
           attempt,
           milestone: sanitizeMilestoneResponse(milestone),
-          invoice,
+          invoice: sanitizeInvoiceResponse(invoice),
           nextMilestone: nextMilestoneRow
             ? sanitizeMilestoneResponse(nextMilestoneRow)
             : null,
@@ -129,7 +168,7 @@ export async function GET(
             destTxHash: attempt.destTxHash ?? undefined,
           },
         },
-        { headers: { "Cache-Control": "no-store" } }
+        { headers: PRIVATE_BEARER_HEADERS }
       );
     }
 
@@ -150,9 +189,106 @@ export async function GET(
       tool: attempt.lifiTool ?? undefined,
     });
 
+    const currentAttempt = attempt;
+    const currentMilestone = milestone;
+    const currentInvoice = invoice;
     const now = new Date();
+    const attemptAgeMs = now.getTime() - currentAttempt.createdAt.getTime();
+
+    async function failAttemptAndRecoverMilestone(
+      terminalStatus: "FAILED" | "REFUNDED",
+      reason: string | null,
+      lifiPayload: TransferStatusResult,
+      verificationError?: string
+    ) {
+      const [updatedAttempts, updatedMilestones] = await db.batch([
+        db
+          .update(paymentAttempts)
+          .set({
+            status: terminalStatus,
+            failureReason: reason,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(paymentAttempts.id, currentAttempt.id),
+              ne(paymentAttempts.status, "COMPLETED")
+            )
+          )
+          .returning(),
+        db
+          .update(milestones)
+          .set({ status: "AWAITING_PAYMENT" })
+          .where(
+            and(
+              eq(milestones.id, currentMilestone.id),
+              ne(milestones.status, "COMPLETED")
+            )
+          )
+          .returning(),
+      ]);
+
+      const recoveredMilestone: Milestone = updatedMilestones[0] ?? {
+        ...currentMilestone,
+        status:
+          currentMilestone.status === "COMPLETED"
+            ? "COMPLETED"
+            : "AWAITING_PAYMENT",
+      };
+
+      return NextResponse.json(
+        {
+          attempt: updatedAttempts[0] ?? {
+            ...currentAttempt,
+            status: terminalStatus,
+            failureReason: reason,
+          },
+          milestone: sanitizeMilestoneResponse(recoveredMilestone),
+          invoice: sanitizeInvoiceResponse(currentInvoice),
+          nextMilestone: nextMilestoneRow
+            ? sanitizeMilestoneResponse(nextMilestoneRow)
+            : null,
+          lifi: lifiPayload,
+          ...(verificationError ? { verificationError } : {}),
+        },
+        { headers: PRIVATE_BEARER_HEADERS }
+      );
+    }
+
+    if (lifiStatus.status === "NOT_FOUND") {
+      if (attemptAgeMs >= NOT_FOUND_GRACE_MS) {
+        return failAttemptAndRecoverMilestone(
+          "FAILED",
+          "Transfer was not found by the routing provider within the verification window.",
+          { ...lifiStatus, status: "FAILED" },
+          "LIFI_NOT_FOUND_EXPIRED"
+        );
+      }
+
+      return NextResponse.json(
+        {
+          attempt,
+          milestone: sanitizeMilestoneResponse(milestone),
+          invoice: sanitizeInvoiceResponse(invoice),
+          nextMilestone: nextMilestoneRow
+            ? sanitizeMilestoneResponse(nextMilestoneRow)
+            : null,
+          lifi: lifiStatus,
+        },
+        { headers: PRIVATE_BEARER_HEADERS }
+      );
+    }
 
     if (lifiStatus.status === "SUBMITTED" || lifiStatus.status === "BRIDGING") {
+      if (attemptAgeMs >= STALE_PROCESSING_TTL_MS) {
+        return failAttemptAndRecoverMilestone(
+          "FAILED",
+          "Payment tracking window expired before settlement confirmation.",
+          { ...lifiStatus, status: "FAILED" },
+          "STALE_PROCESSING_EXPIRED"
+        );
+      }
+
       const [updatedAttempt] = await db
         .update(paymentAttempts)
         .set({
@@ -171,57 +307,71 @@ export async function GET(
         {
           attempt: updatedAttempt ?? attempt,
           milestone: sanitizeMilestoneResponse(milestone),
-          invoice,
+          invoice: sanitizeInvoiceResponse(invoice),
           nextMilestone: nextMilestoneRow
             ? sanitizeMilestoneResponse(nextMilestoneRow)
             : null,
           lifi: lifiStatus,
         },
-        { headers: { "Cache-Control": "no-store" } }
+        { headers: PRIVATE_BEARER_HEADERS }
       );
     }
 
     if (lifiStatus.status === "FAILED" || lifiStatus.status === "REFUNDED") {
-      const [updatedAttempts, updatedMilestones] = await db.batch([
-        db
-          .update(paymentAttempts)
-          .set({
-            status: lifiStatus.status,
-            failureReason: lifiStatus.message ?? null,
-            updatedAt: now,
-          })
-          .where(
-            and(
-              eq(paymentAttempts.id, attempt.id),
-              ne(paymentAttempts.status, "COMPLETED")
-            )
-          )
-          .returning(),
-        db
-          .update(milestones)
-          .set({ status: lifiStatus.status })
-          .where(
-            and(
-              eq(milestones.id, milestone.id),
-              ne(milestones.status, "COMPLETED")
-            )
-          )
-          .returning(),
-      ]);
-
-      return NextResponse.json(
-        {
-          attempt: updatedAttempts[0] ?? attempt,
-          milestone: sanitizeMilestoneResponse(updatedMilestones[0] ?? milestone),
-          invoice,
-          nextMilestone: nextMilestoneRow
-            ? sanitizeMilestoneResponse(nextMilestoneRow)
-            : null,
-          lifi: lifiStatus,
-        },
-        { headers: { "Cache-Control": "no-store" } }
+      return failAttemptAndRecoverMilestone(
+        lifiStatus.status,
+        lifiStatus.message ?? null,
+        lifiStatus
       );
     }
+
+    // Never trust LI.FI status === "DONE" alone: verify recipient, token, chain,
+    // delivered amount, and on-chain destination receipt before marking COMPLETED.
+    const settlementVerification = await verifySettlementOutcome({
+      attempt: {
+        senderAddress: attempt.senderAddress,
+        sourceChainId: attempt.sourceChainId,
+        sourceTokenAddress: attempt.sourceTokenAddress,
+        sourceTxHash: attempt.sourceTxHash,
+      },
+      milestone: {
+        amountUnits: milestone.amountUnits,
+      },
+      invoice: {
+        recipientAddress: invoice.recipientAddress,
+        targetChainId: invoice.targetChainId,
+        targetTokenAddress: invoice.targetTokenAddress,
+      },
+      lifiStatus,
+    });
+
+    if (!settlementVerification.ok) {
+      if (
+        settlementVerification.retryable &&
+        attemptAgeMs < STALE_PROCESSING_TTL_MS
+      ) {
+        return NextResponse.json(
+          {
+            error: settlementVerification.message,
+            code: settlementVerification.code,
+          },
+          { status: 503, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+
+      return failAttemptAndRecoverMilestone(
+        "FAILED",
+        settlementVerification.message,
+        {
+          ...lifiStatus,
+          status: "FAILED",
+          message: settlementVerification.message,
+        },
+        settlementVerification.code
+      );
+    }
+
+    const verifiedDestTxHash = settlementVerification.destTxHash;
 
     // Atomic settlement inside a single Neon HTTP transaction (db.batch) with
     // WHERE status != 'COMPLETED' guards so parallel polls never double-settle.
@@ -237,7 +387,7 @@ export async function GET(
               .update(paymentAttempts)
               .set({
                 status: "COMPLETED",
-                destTxHash: lifiStatus.destTxHash ?? attempt.destTxHash ?? null,
+                destTxHash: verifiedDestTxHash ?? attempt.destTxHash ?? null,
                 failureReason: null,
                 updatedAt: now,
               })
@@ -287,7 +437,7 @@ export async function GET(
               .update(paymentAttempts)
               .set({
                 status: "COMPLETED",
-                destTxHash: lifiStatus.destTxHash ?? attempt.destTxHash ?? null,
+                destTxHash: verifiedDestTxHash ?? attempt.destTxHash ?? null,
                 failureReason: null,
                 updatedAt: now,
               })
@@ -363,7 +513,7 @@ export async function GET(
     const finalAttempt = settledAttempts[0] ?? {
       ...attempt,
       status: "COMPLETED" as const,
-      destTxHash: lifiStatus.destTxHash ?? attempt.destTxHash,
+      destTxHash: verifiedDestTxHash ?? attempt.destTxHash,
     };
     const finalMilestone = settledMilestones[0] ?? {
       ...milestone,
@@ -390,18 +540,18 @@ export async function GET(
       {
         attempt: finalAttempt,
         milestone: sanitizeMilestoneResponse(finalMilestone),
-        invoice: finalInvoice,
+        invoice: sanitizeInvoiceResponse(finalInvoice),
         nextMilestone: finalNextMilestone
           ? sanitizeMilestoneResponse(finalNextMilestone)
           : null,
         lifi: lifiStatus,
       },
-      { headers: { "Cache-Control": "no-store" } }
+      { headers: PRIVATE_BEARER_HEADERS }
     );
   } catch {
     return NextResponse.json(
       { error: "Unable to check payment status." },
-      { status: 500, headers: { "Cache-Control": "no-store" } }
+      { status: 500, headers: PRIVATE_BEARER_HEADERS }
     );
   }
 }

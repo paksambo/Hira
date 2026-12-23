@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import nextConfig from "../next.config";
+import { buildSecurityHeaders } from "@/lib/security-headers";
+import { hasDedicatedRpc } from "@/lib/rpc";
 import {
   CHAINS,
   SUPPORTED_CHAIN_IDS,
@@ -110,5 +113,54 @@ describe("cloud domain allowlist (T-02)", () => {
       "DOMAIN_NOT_ALLOWLISTED"
     );
     expect(validateCloudAllowlistUrl("not a url").reason).toBe("INVALID_URL");
+  });
+});
+
+describe("HTTP security headers (INF-01)", () => {
+  it("disables X-Powered-By and sets strict security headers", async () => {
+    expect(nextConfig.poweredByHeader).toBe(false);
+    expect(typeof nextConfig.headers).toBe("function");
+
+    const routes = await nextConfig.headers?.();
+    expect(routes).toBeDefined();
+    expect(routes?.[0]?.source).toBe("/:path*");
+
+    const prodHeaders = buildSecurityHeaders(true);
+    const byKey = new Map(prodHeaders.map((h) => [h.key, h.value]));
+
+    expect(byKey.get("X-Frame-Options")).toBe("DENY");
+    expect(byKey.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(byKey.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
+    expect(byKey.get("Permissions-Policy")).toContain("camera=()");
+
+    const csp = byKey.get("Content-Security-Policy") ?? "";
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain("https://auth.privy.io");
+    expect(csp).toContain("https://li.quest");
+    expect(csp).toContain("upgrade-insecure-requests");
+    expect(csp).not.toContain("unsafe-eval");
+
+    const devHeaders = buildSecurityHeaders(false);
+    const devCsp =
+      devHeaders.find((h) => h.key === "Content-Security-Policy")?.value ?? "";
+    expect(devCsp).toContain("'unsafe-eval'");
+    expect(devCsp).not.toContain("upgrade-insecure-requests");
+  });
+});
+
+describe("dedicated RPC configuration helper (ON-04)", () => {
+  it("reports whether dedicated RPC_URL_<chainId> is configured", () => {
+    const prev = process.env.RPC_URL_1;
+    try {
+      delete process.env.RPC_URL_1;
+      expect(hasDedicatedRpc(1)).toBe(false);
+
+      process.env.RPC_URL_1 = "https://eth-mainnet.example.com, https://eth-backup.example.com";
+      expect(hasDedicatedRpc(1)).toBe(true);
+    } finally {
+      if (prev === undefined) delete process.env.RPC_URL_1;
+      else process.env.RPC_URL_1 = prev;
+    }
   });
 });

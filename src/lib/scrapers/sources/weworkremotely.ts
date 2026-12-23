@@ -2,6 +2,7 @@ import Parser from "rss-parser";
 import {
   fetchTextWithTimeout,
   inferJobType,
+  normalizeSafeHttpUrl,
   normalizeTags,
   parseOptionalDate,
   stripHtml,
@@ -38,10 +39,10 @@ export async function normalizeWeWorkRemotelyRss(
   const results: ScrapedOpportunity[] = [];
 
   for (const item of feed.items) {
-    const sourceUrl = (item.link ?? "").trim();
-    const externalId = (item.guid ?? sourceUrl).trim();
+    const sourceUrl = normalizeSafeHttpUrl(item.link);
+    const externalId = (item.guid ?? sourceUrl ?? "").trim();
     const rawTitle = (item.title ?? "").trim();
-    if (!externalId || !rawTitle || !sourceUrl.startsWith("https://")) {
+    if (!externalId || !rawTitle || !sourceUrl) {
       continue;
     }
 

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
 import {
   extractStartToken,
   linkTelegramChatByToken,
@@ -25,6 +26,15 @@ const telegramUpdateSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const rate = checkRateLimit({
+    key: `telegram-webhook:${getClientIp(request)}`,
+    limit: 60,
+    windowMs: 60_000,
+  });
+  if (!rate.allowed) {
+    return rateLimitResponse(rate);
+  }
+
   if (!process.env.TELEGRAM_WEBHOOK_SECRET?.trim()) {
     return NextResponse.json(
       { error: "Telegram webhook is not configured." },

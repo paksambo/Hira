@@ -16,6 +16,7 @@ import {
 } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
 import { verifyProofOfFunds } from "@/lib/proof-of-funds";
+import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
 import {
   EMPTY_REPUTATION,
   getReputationMap,
@@ -54,6 +55,15 @@ const createOpportunitySchema = z.object({
 
 export async function GET(request: Request) {
   try {
+    const rate = checkRateLimit({
+      key: `opportunities-get:${getClientIp(request)}`,
+      limit: 60,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
+
     const db = getDb();
     const { searchParams } = new URL(request.url);
     const category = searchParams.get("category")?.toUpperCase();
@@ -167,6 +177,7 @@ export async function POST(request: Request) {
     let budgetUnits: string | null = null;
     let compensationText = data.compensationText || null;
     let fundsVerified = false;
+    let fundsVerifiedAt: Date | null = null;
     let proofOfFunds: {
       verified: boolean;
       reason?: string;
@@ -206,6 +217,7 @@ export async function POST(request: Request) {
           requiredUnits: unitsRes.units,
         });
         fundsVerified = proof.verified;
+        fundsVerifiedAt = proof.verified ? new Date() : null;
         proofOfFunds = {
           verified: proof.verified,
           reason: proof.reason,
@@ -247,6 +259,7 @@ export async function POST(request: Request) {
         compensationText,
         budgetUnits,
         fundsVerified,
+        fundsVerifiedAt,
         deadlineAt,
         publishedAt: now,
         status: "ACTIVE",
@@ -269,6 +282,7 @@ export async function POST(request: Request) {
           reputation: repMap.get(user.id) ?? EMPTY_REPUTATION,
         },
         fundsVerified,
+        fundsVerifiedAt,
         proofOfFunds,
       },
       { status: 201 }

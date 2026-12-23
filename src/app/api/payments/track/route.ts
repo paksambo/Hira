@@ -9,8 +9,11 @@ import { getDb } from "@/db";
 import { invoices, milestones, paymentAttempts } from "@/db/schema";
 import { HIRA_PLATFORM_FEE_BPS } from "@/lib/lifi";
 import { toBigIntUnits } from "@/lib/money";
-
-const TX_HASH_REGEX = /^0x[0-9a-fA-F]{64}$/;
+import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
+import {
+  TX_HASH_REGEX,
+  verifySourceTransactionOnChain,
+} from "@/lib/payment-verification";
 
 const trackPaymentSchema = z.object({
   milestoneId: z.string().trim().min(1, "Milestone ID is required."),
@@ -34,6 +37,15 @@ const trackPaymentSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    const rate = checkRateLimit({
+      key: `payments-track:${getClientIp(request)}`,
+      limit: 20,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
+
     let rawBody: unknown;
     try {
       rawBody = await request.json();
@@ -153,6 +165,15 @@ export async function POST(request: Request) {
         { status: 409 }
       );
     }
+    if (milestone.status === "PROCESSING") {
+      return NextResponse.json(
+        {
+          error: "A payment attempt is already being verified for this milestone.",
+          code: "MILESTONE_PROCESSING",
+        },
+        { status: 409 }
+      );
+    }
     if (
       invoice.status === "EXPIRED" ||
       invoice.status === "CANCELLED" ||
@@ -164,6 +185,27 @@ export async function POST(request: Request) {
           code: "INVOICE_EXPIRED",
         },
         { status: 409 }
+      );
+    }
+
+    // Verify on-chain transaction existence, sender ownership, recency, and token transfer
+    // before mutating milestone state to PROCESSING (prevents anonymous DoS locking).
+    const sourceVerification = await verifySourceTransactionOnChain({
+      sourceChainId: body.sourceChainId,
+      sourceTxHash: normalizedTxHash as `0x${string}`,
+      expectedSenderAddress: body.senderAddress,
+      sourceTokenAddress: sourceToken.address,
+      expectedSourceAmountUnits: sourceAmountUnits,
+      invoiceCreatedAt: invoice.createdAt,
+    });
+
+    if (!sourceVerification.ok) {
+      return NextResponse.json(
+        {
+          error: sourceVerification.message,
+          code: sourceVerification.code,
+        },
+        { status: sourceVerification.status }
       );
     }
 

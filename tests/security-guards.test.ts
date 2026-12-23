@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import { assertSameOriginForCookieMutation } from "@/lib/auth";
 import { verifyProofOfFunds } from "@/lib/proof-of-funds";
+import {
+  checkRateLimit,
+  rateLimitResponse,
+  resetRateLimiterForTests,
+} from "@/lib/rate-limit";
 import { checkSanctions } from "@/lib/sanctions";
 import { verifySafeUrl } from "@/lib/url-safety";
 
@@ -183,5 +189,156 @@ describe("URL allowlist & safety scan (T-07)", () => {
     });
     expect(res.safe).toBe(false);
     expect(res.reason).toBe("SAFETY_SCAN_FAILED");
+  });
+
+  it("submits unindexed URLs to VirusTotal on 404 and fails closed if submission fails (OFF-03)", async () => {
+    const vtFetcher = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("not found", { status: 404 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ data: { type: "analysis", id: "an_123" } }),
+          { status: 200 }
+        )
+      );
+
+    const submitted = await verifySafeUrl("https://github.com/org/new-release", {
+      fetcher: vtFetcher as unknown as typeof fetch,
+      safeBrowsingApiKey: "",
+      virusTotalApiKey: "vt-key",
+    });
+
+    expect(submitted.safe).toBe(true);
+    expect(submitted.scanStatus).toBe("SUBMITTED_FOR_SCAN");
+    expect(vtFetcher).toHaveBeenCalledTimes(2);
+    expect(vtFetcher.mock.calls[1]?.[0]).toBe(
+      "https://www.virustotal.com/api/v3/urls"
+    );
+    expect(vtFetcher.mock.calls[1]?.[1]).toMatchObject({
+      method: "POST",
+    });
+
+    const failedSubmitFetcher = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("not found", { status: 404 }))
+      .mockResolvedValueOnce(new Response("rate limit", { status: 429 }));
+
+    const failed = await verifySafeUrl("https://github.com/org/new-release", {
+      fetcher: failedSubmitFetcher as unknown as typeof fetch,
+      safeBrowsingApiKey: "",
+      virusTotalApiKey: "vt-key",
+    });
+
+    expect(failed.safe).toBe(false);
+    expect(failed.reason).toBe("SAFETY_SCAN_FAILED");
+  });
+
+  it("fails closed when scanner keys are missing in required/production mode (OFF-03)", async () => {
+    const res = await verifySafeUrl("https://drive.google.com/file/d/abc", {
+      safeBrowsingApiKey: "",
+      virusTotalApiKey: "",
+      requireScanner: true,
+    });
+
+    expect(res.safe).toBe(false);
+    expect(res.scanStatus).toBe("ALLOWLIST_ONLY");
+    expect(res.reason).toBe("SAFETY_SCAN_UNCONFIGURED");
+  });
+
+  it("rejects embedded credentials and lookalike subdomains", async () => {
+    const creds = await verifySafeUrl("https://user:pass@github.com/org/repo");
+    expect(creds.safe).toBe(false);
+
+    const lookalike = await verifySafeUrl("https://github.com.evil.example/repo");
+    expect(lookalike.safe).toBe(false);
+    expect(lookalike.reason).toBe("DOMAIN_NOT_ALLOWLISTED");
+  });
+});
+
+describe("CSRF cookie mutation protection & rate limiting (OFF-04 / OUT-02)", () => {
+  it("blocks cross-origin and unverified cookie mutations while allowing Bearer and same-origin requests", () => {
+    expect(() =>
+      assertSameOriginForCookieMutation(
+        new Request("https://app.hira.work/api/invoices", {
+          method: "POST",
+          headers: {
+            host: "app.hira.work",
+            origin: "https://evil.example",
+            cookie: "privy-token=abc",
+          },
+        })
+      )
+    ).toThrow(/Cross-origin cookie mutation blocked/);
+
+    expect(() =>
+      assertSameOriginForCookieMutation(
+        new Request("https://app.hira.work/api/invoices", {
+          method: "PATCH",
+          headers: {
+            host: "app.hira.work",
+            origin: "https://app.hira.work",
+            "sec-fetch-site": "cross-site",
+            cookie: "privy-token=abc",
+          },
+        })
+      )
+    ).toThrow(/Cross-origin cookie mutation blocked/);
+
+    expect(() =>
+      assertSameOriginForCookieMutation(
+        new Request("https://app.hira.work/api/invoices", {
+          method: "DELETE",
+          headers: {
+            host: "app.hira.work",
+            cookie: "privy-token=abc",
+          },
+        })
+      )
+    ).toThrow(/Origin verification required/);
+
+    expect(() =>
+      assertSameOriginForCookieMutation(
+        new Request("https://app.hira.work/api/invoices", {
+          method: "POST",
+          headers: {
+            host: "app.hira.work",
+            origin: "https://app.hira.work",
+            "sec-fetch-site": "same-origin",
+            cookie: "privy-token=abc",
+          },
+        })
+      )
+    ).not.toThrow();
+
+    expect(() =>
+      assertSameOriginForCookieMutation(
+        new Request("https://app.hira.work/api/invoices", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer privy_jwt_token",
+          },
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("enforces fixed-window rate limits and builds 429 responses", async () => {
+    resetRateLimiterForTests();
+    const now = 1_700_000_000_000;
+
+    const r1 = checkRateLimit({ key: "test:ip", limit: 2, windowMs: 10_000, now });
+    const r2 = checkRateLimit({ key: "test:ip", limit: 2, windowMs: 10_000, now: now + 100 });
+    const r3 = checkRateLimit({ key: "test:ip", limit: 2, windowMs: 10_000, now: now + 200 });
+
+    expect(r1.allowed).toBe(true);
+    expect(r2.allowed).toBe(true);
+    expect(r3.allowed).toBe(false);
+
+    const res429 = rateLimitResponse(r3);
+    expect(res429.status).toBe(429);
+    expect(res429.headers.get("Retry-After")).toBe("10");
+
+    const r4 = checkRateLimit({ key: "test:ip", limit: 2, windowMs: 10_000, now: now + 10_001 });
+    expect(r4.allowed).toBe(true);
   });
 });

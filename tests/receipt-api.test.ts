@@ -186,12 +186,59 @@ describe("PDF Receipt & Transactions APIs (T-16)", () => {
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("application/pdf");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
     expect(res.headers.get("content-disposition")).toContain(
       `hira-receipt-${SAMPLE_RECEIPT.attemptId}.pdf`
     );
 
     const bytes = Buffer.from(await res.arrayBuffer());
     expect(bytes.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+
+    // Mismatched ?slug= must fail with 404 (OFF-06)
+    vi.spyOn(dbModule, "getDb").mockReturnValue(
+      createReceiptDbMock([
+        {
+          attempt: {
+            id: SAMPLE_RECEIPT.attemptId,
+            status: "COMPLETED",
+            senderAddress: SAMPLE_RECEIPT.senderAddress,
+            sourceChainId: SAMPLE_RECEIPT.sourceChainId,
+            sourceTokenAddress: SAMPLE_RECEIPT.sourceTokenAddress,
+            sourceAmountUnits: SAMPLE_RECEIPT.sourceAmountUnits,
+            minAmountOutUnits: SAMPLE_RECEIPT.minAmountOutUnits,
+            platformFeeBps: SAMPLE_RECEIPT.platformFeeBps,
+            lifiTool: SAMPLE_RECEIPT.lifiTool,
+            sourceTxHash: SAMPLE_RECEIPT.sourceTxHash,
+            destTxHash: SAMPLE_RECEIPT.destTxHash,
+            updatedAt: now,
+          },
+          milestone: {
+            id: "ms_2",
+            title: SAMPLE_RECEIPT.milestoneTitle,
+            sequenceOrder: 2,
+            amountUnits: SAMPLE_RECEIPT.targetAmountUnits,
+            unlockedAt: now,
+          },
+          invoice: {
+            id: "inv_1",
+            slug: SAMPLE_RECEIPT.invoiceSlug,
+            title: SAMPLE_RECEIPT.invoiceTitle,
+            mode: "INVOICE",
+            recipientAddress: SAMPLE_RECEIPT.recipientAddress,
+            targetChainId: SAMPLE_RECEIPT.targetChainId,
+            targetTokenAddress: SAMPLE_RECEIPT.targetTokenAddress,
+            targetTokenSymbol: SAMPLE_RECEIPT.targetTokenSymbol,
+            targetTokenDecimals: SAMPLE_RECEIPT.targetTokenDecimals,
+          },
+        },
+      ]) as unknown as ReturnType<typeof dbModule.getDb>
+    );
+    const mismatchRes = await getReceipt(
+      new Request(`http://localhost/api/receipt/${SAMPLE_RECEIPT.attemptId}?slug=wrong-slug`),
+      { params: Promise.resolve({ attemptId: SAMPLE_RECEIPT.attemptId }) }
+    );
+    expect(mismatchRes.status).toBe(404);
   });
 
   it("GET /api/transactions returns 401 when unauthenticated and sanitized rows when authenticated", async () => {
@@ -217,6 +264,7 @@ describe("PDF Receipt & Transactions APIs (T-16)", () => {
       telegramHandle: null,
       telegramChatId: null,
       telegramLinkToken: null,
+      telegramLinkTokenExpiresAt: null,
       createdAt: new Date("2026-12-23T09:00:00.000Z"),
     });
 

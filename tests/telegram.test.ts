@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as dbModule from "@/db";
 import {
   extractStartToken,
+  linkTelegramChatByToken,
   sendTelegramMessage,
   verifyTelegramWebhookSecret,
 } from "@/lib/telegram";
@@ -102,5 +104,40 @@ describe("Telegram bot helper & webhook (T-09)", () => {
     });
     expect(sent).toEqual({ ok: true });
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects and clears expired telegramLinkToken (OUT-04)", async () => {
+    const expiredAt = new Date(Date.now() - 60_000);
+    const updateWhere = vi.fn(async () => []);
+    const updateSet = vi.fn(() => ({ where: updateWhere }));
+
+    vi.spyOn(dbModule, "getDb").mockReturnValue({
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [
+              {
+                id: "user_tg_1",
+                telegramHandle: null,
+                telegramLinkTokenExpiresAt: expiredAt,
+              },
+            ],
+          }),
+        }),
+      }),
+      update: () => ({ set: updateSet }),
+    } as unknown as ReturnType<typeof dbModule.getDb>);
+
+    const result = await linkTelegramChatByToken({
+      token: "expired_token_1234",
+      chatId: "999111",
+      username: "late_user",
+    });
+
+    expect(result).toEqual({ linked: false, expired: true });
+    expect(updateSet).toHaveBeenCalledWith({
+      telegramLinkToken: null,
+      telegramLinkTokenExpiresAt: null,
+    });
   });
 });

@@ -70,6 +70,7 @@ interface OpportunityDetail {
   compensationText: string | null;
   budgetUnits: string | null;
   fundsVerified: boolean;
+  fundsVerifiedAt?: string | null;
   deadlineAt: string | null;
   publishedAt: string | null;
   status: string;
@@ -248,6 +249,7 @@ function OpportunityDetailInner({
   const [winnerTokenSymbol, setWinnerTokenSymbol] =
     useState<SupportedTokenSymbol>("USDC");
   const [selectingWinnerId, setSelectingWinnerId] = useState<string | null>(null);
+  const [verifyingFunds, setVerifyingFunds] = useState(false);
   const [actionBanner, setActionBanner] = useState<{
     message: string;
     paymentUrl?: string;
@@ -449,6 +451,50 @@ function OpportunityDetailInner({
       setSubmissionError("Network error while submitting work.");
     } finally {
       setSubmittingWork(false);
+    }
+  }
+
+  async function handleVerifyFunds() {
+    setActionError(null);
+    setActionBanner(null);
+    setVerifyingFunds(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        router.push(`/auth?returnTo=/opportunities/${opportunityId}`);
+        return;
+      }
+
+      const res = await fetch(`/api/opportunities/${opportunityId}/verify-funds`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({}),
+      });
+
+      const json = (await res.json()) as {
+        fundsVerified?: boolean;
+        proofOfFunds?: { reason?: string; tokenSymbol?: string };
+        error?: string;
+      };
+
+      if (!res.ok) {
+        setActionError(json.error ?? "Unable to verify bounty funds.");
+        return;
+      }
+
+      setActionBanner({
+        message: json.fundsVerified
+          ? "Balance check passed. Funds Verified timestamp updated."
+          : `Balance check did not confirm sufficient ${json.proofOfFunds?.tokenSymbol ?? "stablecoin"} funds.`,
+      });
+      await loadDetail();
+    } catch {
+      setActionError("Network error while verifying funds.");
+    } finally {
+      setVerifyingFunds(false);
     }
   }
 
@@ -807,9 +853,19 @@ function OpportunityDetailInner({
 
                 <div className="flex flex-wrap items-center gap-2">
                   {opp.fundsVerified ? (
-                    <span className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-3 py-1 text-xs font-medium text-[var(--hira-status-paid-fg)]">
+                    <span
+                      title={
+                        opp.fundsVerifiedAt
+                          ? `Verified ${new Date(opp.fundsVerifiedAt).toLocaleString()}`
+                          : "Verified at creation"
+                      }
+                      className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-3 py-1 text-xs font-medium text-[var(--hira-status-paid-fg)]"
+                    >
                       <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                       Funds Verified
+                      {opp.fundsVerifiedAt
+                        ? ` (${new Date(opp.fundsVerifiedAt).toLocaleDateString()})`
+                        : ""}
                     </span>
                   ) : null}
                   {opp.origin === "NATIVE" ? (
@@ -887,12 +943,33 @@ function OpportunityDetailInner({
                     </a>
                   ) : null
                 ) : viewer?.isCreator ? (
-                  <p className="text-sm font-medium text-[var(--hira-ink-secondary)]">
-                    You posted this {opp.jobType.toLowerCase()}. Review incoming entries below.
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-3 w-full">
+                    <p className="text-sm font-medium text-[var(--hira-ink-secondary)]">
+                      You posted this {opp.jobType.toLowerCase()}. Review incoming entries below.
+                    </p>
+                    {opp.jobType === "BOUNTY" && opp.status === "ACTIVE" ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={verifyingFunds}
+                        onClick={handleVerifyFunds}
+                      >
+                        <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                        {verifyingFunds
+                          ? "Checking Balance..."
+                          : opp.fundsVerified
+                            ? "Re-verify Funds"
+                            : "Verify Funds"}
+                      </Button>
+                    ) : null}
+                  </div>
                 ) : opp.status !== "ACTIVE" ? (
                   <p className="text-sm text-[var(--hira-ink-muted)]">
                     This opportunity is closed to new entries.
+                  </p>
+                ) : opp.deadlineAt && new Date(opp.deadlineAt).getTime() <= Date.now() ? (
+                  <p className="text-sm text-[var(--hira-ink-muted)]">
+                    The deadline for this opportunity has passed.
                   </p>
                 ) : !authenticated ? (
                   <Link

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { invoices, milestones } from "@/db/schema";
+import { invoices, milestones, paymentAttempts } from "@/db/schema";
 
 const SENDER = "0x1111111111111111111111111111111111111111";
 const RECIPIENT = "0x2222222222222222222222222222222222222222";
@@ -225,6 +225,26 @@ describe("Quote API strict guardrail order (T-13)", () => {
     const json = await res.json();
     expect(json.code).toBe("HIGH_PRICE_IMPACT");
     expect(json.priceImpactPct).toBe(3.5);
+
+    mocks.getHiraQuote.mockResolvedValueOnce({
+      ok: false,
+      code: "UNVERIFIED_PRICE_IMPACT",
+      message: "Route blocked: USD valuation metadata is unavailable for this cross-currency route.",
+    });
+    const unverifiedRes = await POST(
+      new Request("http://localhost/api/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          invoiceSlug: "slug_1",
+          fromAddress: SENDER,
+          fromChainId: 42161,
+          fromTokenAddress: ARB_USDT,
+        }),
+      })
+    );
+    expect(unverifiedRes.status).toBe(422);
+    expect((await unverifiedRes.json()).code).toBe("UNVERIFIED_PRICE_IMPACT");
   });
 
   it("returns 200 quote with +45s expiresAt on happy path", async () => {
@@ -246,5 +266,79 @@ describe("Quote API strict guardrail order (T-13)", () => {
     expect(json.quote.platformFeeBps).toBe(30);
     expect(json.quote.expiresAt).toBeTruthy();
     expect(json.milestone.id).toBe("ms_1");
+  });
+
+  it("OFF-01 regression: recovers stale PROCESSING milestone when latest attempt exceeded TTL", async () => {
+    const invoiceRow = {
+      id: "inv_1",
+      slug: "slug_1",
+      title: "UI Audit",
+      recipientAddress: RECIPIENT,
+      targetChainId: 8453,
+      targetTokenAddress: BASE_USDC,
+      targetTokenSymbol: "USDC",
+      targetTokenDecimals: 6,
+      status: "AWAITING_PAYMENT",
+      expiresAt: new Date(Date.now() + 3_600_000),
+    };
+    const milestoneRow = {
+      id: "ms_1",
+      invoiceId: "inv_1",
+      sequenceOrder: 1,
+      title: "Audit Report",
+      amountUnits: "500000000",
+      status: "PROCESSING",
+    };
+    const staleAttemptRow = {
+      id: "att_stale",
+      milestoneId: "ms_1",
+      status: "SUBMITTED",
+      createdAt: new Date(Date.now() - 20 * 60_000),
+    };
+
+    const batchMock = vi.fn(async () => [[staleAttemptRow], [milestoneRow]]);
+    mocks.getDb.mockReturnValue({
+      select: () => ({
+        from: (table: unknown) => {
+          const rows =
+            table === invoices
+              ? [invoiceRow]
+              : table === milestones
+                ? [milestoneRow]
+                : table === paymentAttempts
+                  ? [staleAttemptRow]
+                  : [];
+          const chain = {
+            where: () => chain,
+            orderBy: () => chain,
+            limit: (n: number) => Promise.resolve(rows.slice(0, n)),
+            then: (resolve: (r: unknown[]) => void) => resolve(rows),
+          };
+          return chain;
+        },
+      }),
+      update: () => ({
+        set: () => ({
+          where: () => ({}),
+        }),
+      }),
+      batch: batchMock,
+    });
+
+    const res = await POST(
+      new Request("http://localhost/api/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          invoiceSlug: "slug_1",
+          fromAddress: SENDER,
+          fromChainId: 42161,
+          fromTokenAddress: ARB_USDT,
+        }),
+      })
+    );
+
+    expect(res.status).toBe(200);
+    expect(batchMock).toHaveBeenCalledTimes(1);
   });
 });

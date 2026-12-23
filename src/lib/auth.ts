@@ -40,13 +40,89 @@ function readCookieValue(cookieHeader: string | null, name: string): string | nu
   return null;
 }
 
-export function extractAccessToken(request: Request): string | null {
+const SAFE_HTTP_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+function extractBearerToken(request: Request): string | null {
   const authHeader = request.headers.get("authorization");
   if (authHeader?.toLowerCase().startsWith("bearer ")) {
     const token = authHeader.slice(7).trim();
     if (token) return token;
   }
+  return null;
+}
+
+export function extractAccessToken(request: Request): string | null {
+  const bearer = extractBearerToken(request);
+  if (bearer) return bearer;
   return readCookieValue(request.headers.get("cookie"), "privy-token");
+}
+
+function resolveExpectedRequestHost(request: Request): string {
+  const forwardedHost = request.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim();
+  if (forwardedHost) return forwardedHost.toLowerCase();
+
+  const hostHeader = request.headers.get("host")?.trim();
+  if (hostHeader) return hostHeader.toLowerCase();
+
+  return new URL(request.url).host.toLowerCase();
+}
+
+/**
+ * Blocks cross-origin state-changing requests authenticated solely via the
+ * `privy-token` cookie (CSRF defense-in-depth).
+ */
+export function assertSameOriginForCookieMutation(request: Request): void {
+  const method = request.method.toUpperCase();
+  if (SAFE_HTTP_METHODS.has(method)) return;
+  if (extractBearerToken(request)) return;
+
+  const cookieToken = readCookieValue(request.headers.get("cookie"), "privy-token");
+  if (!cookieToken) return;
+
+  const secFetchSite = request.headers.get("sec-fetch-site")?.toLowerCase().trim();
+  if (secFetchSite && secFetchSite !== "same-origin" && secFetchSite !== "none") {
+    throw new AuthError("Cross-origin cookie mutation blocked.", 403);
+  }
+
+  const expectedHost = resolveExpectedRequestHost(request);
+  const originHeader = request.headers.get("origin")?.trim();
+  if (originHeader) {
+    if (originHeader === "null") {
+      throw new AuthError("Cross-origin cookie mutation blocked.", 403);
+    }
+    try {
+      const originHost = new URL(originHeader).host.toLowerCase();
+      if (originHost !== expectedHost) {
+        throw new AuthError("Cross-origin cookie mutation blocked.", 403);
+      }
+      return;
+    } catch (err) {
+      if (err instanceof AuthError) throw err;
+      throw new AuthError("Invalid request origin.", 403);
+    }
+  }
+
+  const refererHeader = request.headers.get("referer")?.trim();
+  if (refererHeader) {
+    try {
+      const refererHost = new URL(refererHeader).host.toLowerCase();
+      if (refererHost !== expectedHost) {
+        throw new AuthError("Cross-origin cookie mutation blocked.", 403);
+      }
+      return;
+    } catch (err) {
+      if (err instanceof AuthError) throw err;
+      throw new AuthError("Invalid request referer.", 403);
+    }
+  }
+
+  throw new AuthError(
+    "Origin verification required for cookie-authenticated mutations.",
+    403
+  );
 }
 
 function extractPrimaryEvmWallet(privyUser: PrivyUser): string {
@@ -79,6 +155,7 @@ function extractPrimaryEmail(privyUser: PrivyUser): string | null {
 export async function verifyPrivyRequest(
   request: Request
 ): Promise<{ privyUserId: string }> {
+  assertSameOriginForCookieMutation(request);
   const token = extractAccessToken(request);
   if (!token) {
     throw new AuthError("Missing authentication token.", 401);

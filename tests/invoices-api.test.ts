@@ -15,6 +15,7 @@ const USER_1 = {
   telegramHandle: "raka_dev",
   telegramChatId: "1001",
   telegramLinkToken: null,
+  telegramLinkTokenExpiresAt: null,
   createdAt: new Date("2026-01-01T00:00:00Z"),
 };
 

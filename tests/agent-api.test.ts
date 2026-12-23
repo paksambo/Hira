@@ -9,6 +9,7 @@ import {
   generateAgentApiKey,
 } from "@/lib/agent-auth";
 import { sha256Hex } from "@/lib/crypto";
+import { resetRateLimiterForTests } from "@/lib/rate-limit";
 import * as urlSafetyModule from "@/lib/url-safety";
 import { PATCH as patchProfile } from "@/app/api/settings/profile/route";
 import { POST as postTelegram } from "@/app/api/settings/telegram/route";
@@ -37,6 +38,7 @@ const SAMPLE_USER: User = {
   telegramHandle: "nadia_dev",
   telegramChatId: null,
   telegramLinkToken: null,
+  telegramLinkTokenExpiresAt: null,
   createdAt: new Date("2026-12-01T00:00:00Z"),
 };
 
@@ -56,6 +58,7 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
   const prevEncKey = process.env.HANDOVER_ENCRYPTION_KEY;
 
   beforeEach(() => {
+    resetRateLimiterForTests();
     process.env.HANDOVER_ENCRYPTION_KEY = "a".repeat(64);
   });
 
@@ -222,10 +225,12 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
       token: string;
       deepLink: string;
       command: string;
+      expiresAt: string;
     };
     expect(json.token.length).toBe(24);
     expect(json.deepLink).toContain(`start=${json.token}`);
     expect(json.command).toBe(`/start ${json.token}`);
+    expect(Date.parse(json.expiresAt)).toBeGreaterThan(Date.now());
   });
 
   it("lists, creates (1-time plainKey), and revokes agent API keys without leaking keyHash", async () => {
@@ -363,10 +368,11 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     expect(okRes.status).toBe(200);
     const json = (await okRes.json()) as {
       opportunities: Array<{ id: string }>;
-      agentContext: { mode: string };
+      agentContext: { mode: string; untrustedFieldsWarning?: string };
     };
     expect(json.opportunities).toHaveLength(1);
     expect(json.agentContext.mode).toBe("READ_AND_DRAFT_ONLY");
+    expect(json.agentContext.untrustedFieldsWarning).toContain("untrusted data");
   });
 
   it("drafts invoices with BigInt amounts, URL safety, encrypted handover, and returns /pay/[slug]", async () => {
@@ -592,5 +598,156 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     const json = (await res.json()) as { proposal: { id: string; status: string } };
     expect(json.proposal.id).toBe("prop_1");
     expect(json.proposal.status).toBe("PENDING");
+  });
+
+  it("parses proposedBudget using dynamic token decimals (DAI 18, IDRX 2) on POST /api/agent/proposals (OUT-03)", async () => {
+    vi.spyOn(agentAuthModule, "authenticateAgentRequest").mockResolvedValue({
+      user: SAMPLE_USER,
+      apiKey: {
+        id: "key_decimals",
+        userId: SAMPLE_USER.id,
+        name: "Bot",
+        keyPrefix: "hira_sk_1234",
+        keyHash: "hash",
+        scopes: ["proposals:write"],
+        lastUsedAt: new Date(),
+        revokedAt: null,
+        createdAt: new Date(),
+      },
+    });
+    vi.spyOn(urlSafetyModule, "verifySafeUrl").mockResolvedValue({
+      safe: true,
+      normalizedUrl: "https://github.com/nadia",
+      scanStatus: "ALLOWLIST_ONLY",
+    });
+
+    const insertedPayloads: Array<Record<string, unknown>> = [];
+    vi.spyOn(dbModule, "getDb").mockReturnValue({
+      select: vi.fn(() =>
+        makeSelectChain([
+          {
+            id: "opp_contract_2",
+            origin: "NATIVE",
+            jobType: "CONTRACT",
+            status: "ACTIVE",
+            creatorId: "company_user_2",
+            compensationText: "1500 DAI",
+          },
+        ])
+      ),
+      insert: vi.fn(() => ({
+        values: vi.fn((vals: Record<string, unknown>) => {
+          insertedPayloads.push(vals);
+          return {
+            returning: vi.fn(async () => [vals]),
+          };
+        }),
+      })),
+    } as unknown as ReturnType<typeof dbModule.getDb>);
+
+    // DAI (18 decimals) inferred from tokenSymbol or compensationText
+    const daiRes = await postAgentProposal(
+      new Request("http://localhost/api/agent/proposals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          opportunityId: "opp_contract_2",
+          pitch: "Delivering full smart integration and documentation.",
+          portfolioUrl: "https://github.com/nadia",
+          proposedBudget: "12.5",
+          chainId: 8453,
+          tokenSymbol: "DAI",
+        }),
+      })
+    );
+    expect(daiRes.status).toBe(201);
+    expect(insertedPayloads[0]?.proposedBudgetUnits).toBe("12500000000000000000");
+
+    // IDRX (2 decimals) on Base (8453)
+    const idrxRes = await postAgentProposal(
+      new Request("http://localhost/api/agent/proposals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          opportunityId: "opp_contract_2",
+          pitch: "Delivering full smart integration and documentation.",
+          portfolioUrl: "https://github.com/nadia",
+          proposedBudget: "50000",
+          chainId: 8453,
+          tokenSymbol: "IDRX",
+        }),
+      })
+    );
+    expect(idrxRes.status).toBe(201);
+    expect(insertedPayloads[1]?.proposedBudgetUnits).toBe("5000000");
+
+    // Unsupported chain/token combination (IDRX on Ethereum 1) -> 400
+    const badRes = await postAgentProposal(
+      new Request("http://localhost/api/agent/proposals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          opportunityId: "opp_contract_2",
+          pitch: "Delivering full smart integration and documentation.",
+          portfolioUrl: "https://github.com/nadia",
+          proposedBudget: "50000",
+          chainId: 1,
+          tokenSymbol: "IDRX",
+        }),
+      })
+    );
+    expect(badRes.status).toBe(400);
+  });
+
+  it("rejects proposals after opportunity deadlineAt with 409 on POST /api/agent/proposals (OFF-05)", async () => {
+    vi.spyOn(agentAuthModule, "authenticateAgentRequest").mockResolvedValue({
+      user: SAMPLE_USER,
+      apiKey: {
+        id: "key_deadline",
+        userId: SAMPLE_USER.id,
+        name: "Bot",
+        keyPrefix: "hira_sk_1234",
+        keyHash: "hash",
+        scopes: ["proposals:write"],
+        lastUsedAt: new Date(),
+        revokedAt: null,
+        createdAt: new Date(),
+      },
+    });
+    vi.spyOn(urlSafetyModule, "verifySafeUrl").mockResolvedValue({
+      safe: true,
+      normalizedUrl: "https://github.com/nadia",
+      scanStatus: "ALLOWLIST_ONLY",
+    });
+
+    vi.spyOn(dbModule, "getDb").mockReturnValue({
+      select: vi.fn(() =>
+        makeSelectChain([
+          {
+            id: "opp_expired",
+            origin: "NATIVE",
+            jobType: "CONTRACT",
+            status: "ACTIVE",
+            creatorId: "company_user_2",
+            compensationText: "1000 USDC",
+            deadlineAt: new Date(Date.now() - 60_000),
+          },
+        ])
+      ),
+    } as unknown as ReturnType<typeof dbModule.getDb>);
+
+    const res = await postAgentProposal(
+      new Request("http://localhost/api/agent/proposals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          opportunityId: "opp_expired",
+          pitch: "Attempting to submit after contract deadline.",
+          portfolioUrl: "https://github.com/nadia",
+          proposedBudgetUnits: "1000000000",
+        }),
+      })
+    );
+    expect(res.status).toBe(409);
   });
 });

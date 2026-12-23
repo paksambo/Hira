@@ -97,8 +97,11 @@ export async function syncOpportunities(
     }
   }
 
-  let inserted = 0;
-  let updated = 0;
+  const toInsert: Array<typeof opportunities.$inferInsert> = [];
+  const toUpdate: Array<{
+    id: string;
+    patch: Partial<typeof opportunities.$inferInsert>;
+  }> = [];
 
   for (const item of batch) {
     const category =
@@ -118,9 +121,9 @@ export async function syncOpportunities(
       bySourceUrl.get(item.sourceUrl);
 
     if (existing) {
-      await db
-        .update(opportunities)
-        .set({
+      toUpdate.push({
+        id: existing.id,
+        patch: {
           title: item.title,
           companyName: item.companyName,
           description: item.description,
@@ -132,12 +135,11 @@ export async function syncOpportunities(
           deadlineAt: item.deadlineAt ?? null,
           status: targetStatus,
           scrapedAt: now,
-        })
-        .where(eq(opportunities.id, existing.id));
-      updated += 1;
+        },
+      });
     } else {
       const id = nanoid();
-      await db.insert(opportunities).values({
+      toInsert.push({
         id,
         origin: "EXTERNAL",
         creatorId: null,
@@ -153,6 +155,7 @@ export async function syncOpportunities(
         compensationText: item.compensationText,
         budgetUnits: null,
         fundsVerified: false,
+        fundsVerifiedAt: null,
         deadlineAt: item.deadlineAt ?? null,
         publishedAt: item.publishedAt,
         status: targetStatus,
@@ -167,8 +170,35 @@ export async function syncOpportunities(
       };
       bySourceExternal.set(`${item.sourceName}:${item.externalId}`, created);
       bySourceUrl.set(item.sourceUrl, created);
-      inserted += 1;
     }
+  }
+
+  const BATCH_SIZE = 50;
+  let inserted = 0;
+  let updated = 0;
+
+  for (let i = 0; i < toInsert.length; i += BATCH_SIZE) {
+    const chunk = toInsert.slice(i, i + BATCH_SIZE);
+    await db.insert(opportunities).values(chunk).onConflictDoNothing();
+    inserted += chunk.length;
+  }
+
+  for (let i = 0; i < toUpdate.length; i += BATCH_SIZE) {
+    const chunk = toUpdate.slice(i, i + BATCH_SIZE);
+    const updateQueries = chunk.map((entry) =>
+      db
+        .update(opportunities)
+        .set(entry.patch)
+        .where(eq(opportunities.id, entry.id))
+    );
+    if (typeof db.batch === "function") {
+      await db.batch(
+        updateQueries as unknown as Parameters<typeof db.batch>[0]
+      );
+    } else {
+      await Promise.all(updateQueries);
+    }
+    updated += chunk.length;
   }
 
   const archivedRows = await db

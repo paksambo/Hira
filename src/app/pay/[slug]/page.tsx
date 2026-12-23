@@ -454,7 +454,7 @@ function CheckoutInner({ slug }: { slug: string }) {
     async function poll() {
       try {
         const res = await fetch(
-          `/api/payments/${encodeURIComponent(activeAttemptId!)}/status`,
+          `/api/payments/${encodeURIComponent(activeAttemptId!)}/status?slug=${encodeURIComponent(slug)}`,
           { cache: "no-store" }
         );
         if (!res.ok) return;
@@ -495,7 +495,7 @@ function CheckoutInner({ slug }: { slug: string }) {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [activeAttemptId, liveAttemptStatus, fetchInvoice]);
+  }, [activeAttemptId, liveAttemptStatus, fetchInvoice, slug]);
 
   const approvalSpender =
     quote?.approvalAddress && isAddress(quote.approvalAddress)
@@ -613,6 +613,17 @@ function CheckoutInner({ slug }: { slug: string }) {
       });
 
       setTxStage("TRACKING");
+      if (publicClient) {
+        try {
+          await publicClient.waitForTransactionReceipt({
+            hash: sourceTxHash,
+            timeout: 15_000,
+          });
+        } catch {
+          // Proceed to /api/payments/track; server also verifies pending mempool transactions.
+        }
+      }
+
       const trackRes = await fetch("/api/payments/track", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -924,7 +935,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                   {isCompleted && ms.latestAttempt?.status === "COMPLETED" ? (
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--hira-accent-border)] pt-2.5 text-xs">
                       <a
-                        href={`/api/receipt/${encodeURIComponent(ms.latestAttempt.id)}`}
+                        href={`/api/receipt/${encodeURIComponent(ms.latestAttempt.id)}?slug=${encodeURIComponent(invoice.slug)}`}
                         className="inline-flex min-h-9 items-center gap-1.5 font-medium text-[var(--hira-status-paid-fg)] hover:underline"
                       >
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1285,7 +1296,7 @@ function CheckoutInner({ slug }: { slug: string }) {
             Settlement complete
           </span>
           <a
-            href={`/api/receipt/${encodeURIComponent(activeAttemptId)}`}
+            href={`/api/receipt/${encodeURIComponent(activeAttemptId)}?slug=${encodeURIComponent(invoice.slug)}`}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--hira-accent-hover)]"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />

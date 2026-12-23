@@ -14,6 +14,7 @@ import {
   toBigIntUnits,
 } from "@/lib/money";
 import { verifySafeUrl } from "@/lib/url-safety";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 const EVM_ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;
 
@@ -86,7 +87,10 @@ async function prepareEncryptedHandover(
     if (!safety.safe || !safety.normalizedUrl) {
       return {
         ok: false,
-        error: "Handover URL failed allowlist or safety verification.",
+        error:
+          safety.reason === "SAFETY_SCAN_UNCONFIGURED"
+            ? "URL safety verification service is not configured."
+            : "Handover URL failed allowlist or safety verification.",
         reason: safety.reason,
       };
     }
@@ -105,7 +109,18 @@ async function prepareEncryptedHandover(
 
 export async function GET(request: Request) {
   try {
-    const { user } = await authenticateAgentRequest(request, "invoices:read");
+    const { user, apiKey } = await authenticateAgentRequest(
+      request,
+      "invoices:read"
+    );
+    const rate = checkRateLimit({
+      key: `agent-invoices-read:${apiKey.id}`,
+      limit: 60,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
     const db = getDb();
 
     const wallet = user.walletAddress?.toLowerCase();
@@ -193,7 +208,18 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const { user } = await authenticateAgentRequest(request, "invoices:write");
+    const { user, apiKey } = await authenticateAgentRequest(
+      request,
+      "invoices:write"
+    );
+    const rate = checkRateLimit({
+      key: `agent-invoices-write:${apiKey.id}`,
+      limit: 30,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
 
     let rawBody: unknown;
     try {
@@ -275,7 +301,7 @@ export async function POST(request: Request) {
         if (!handover.ok) {
           return NextResponse.json(
             { error: handover.error, reason: handover.reason },
-            { status: 400 }
+            { status: handover.reason === "SAFETY_SCAN_UNCONFIGURED" ? 503 : 400 }
           );
         }
 
@@ -307,7 +333,7 @@ export async function POST(request: Request) {
       if (!handover.ok) {
         return NextResponse.json(
           { error: handover.error, reason: handover.reason },
-          { status: 400 }
+          { status: handover.reason === "SAFETY_SCAN_UNCONFIGURED" ? 503 : 400 }
         );
       }
 

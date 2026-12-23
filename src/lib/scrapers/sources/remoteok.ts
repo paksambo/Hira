@@ -1,6 +1,7 @@
 import {
   fetchTextWithTimeout,
   inferJobType,
+  normalizeSafeHttpUrl,
   normalizeTags,
   parseOptionalDate,
   stripHtml,
@@ -49,8 +50,8 @@ export function normalizeRemoteOkItems(
     const externalId = row.id !== undefined ? String(row.id).trim() : "";
     const title = (row.position ?? "").trim();
     const companyName = (row.company ?? "").trim();
-    const sourceUrl = (row.url ?? "").trim();
-    if (!externalId || !title || !companyName || !sourceUrl.startsWith("https://")) {
+    const sourceUrl = normalizeSafeHttpUrl(row.url);
+    if (!externalId || !title || !companyName || !sourceUrl) {
       continue;
     }
 

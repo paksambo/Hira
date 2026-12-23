@@ -30,6 +30,49 @@ export interface ScraperAdapter {
 const MAX_DESCRIPTION_CHARS = 4000;
 const DEFAULT_TIMEOUT_MS = 12_000;
 
+function isPrivateOrLocalHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (
+    lower === "localhost" ||
+    lower === "0.0.0.0" ||
+    lower === "::1" ||
+    lower === "[::1]" ||
+    lower.endsWith(".local") ||
+    lower.endsWith(".internal") ||
+    !lower.includes(".")
+  ) {
+    return true;
+  }
+
+  const ipv4Match = lower.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!ipv4Match) return false;
+  const a = Number(ipv4Match[1]);
+  const b = Number(ipv4Match[2]);
+  if (a === 10 || a === 127 || a === 0) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  return false;
+}
+
+/**
+ * Parses and validates an external opportunity URL.
+ * Requires HTTPS, rejects embedded credentials, and rejects local/private hosts.
+ */
+export function normalizeSafeHttpUrl(raw: string | null | undefined): string | null {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    if (isPrivateOrLocalHostname(parsed.hostname)) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function stripHtml(raw: string | null | undefined): string {
   if (!raw) return "";
   const $ = cheerio.load(raw);

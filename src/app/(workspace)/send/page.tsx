@@ -439,6 +439,17 @@ export default function DirectSendPage() {
       });
 
       setTxStage("TRACKING");
+      if (publicClient) {
+        try {
+          await publicClient.waitForTransactionReceipt({
+            hash: sourceTxHash,
+            timeout: 15_000,
+          });
+        } catch {
+          // Proceed to /api/payments/track; server also verifies pending mempool transactions.
+        }
+      }
+
       const trackRes = await fetch("/api/payments/track", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

@@ -103,6 +103,12 @@ export async function POST(request: Request, context: RouteContext) {
         { status: 404 }
       );
     }
+    if (sub.status !== "SUBMITTED") {
+      return NextResponse.json(
+        { error: "This submission has already been processed." },
+        { status: 409 }
+      );
+    }
 
     const [winner] = await db
       .select()
@@ -139,63 +145,95 @@ export async function POST(request: Request, context: RouteContext) {
     const totalAmountUnits = unitsRes.units.toString();
     const expiresAt = new Date(Date.now() + 7 * 86_400_000);
 
-    const [createdInvoices, , updatedSubmissions] = await db.batch([
-      db
-        .insert(invoices)
-        .values({
-          id: invoiceId,
-          slug: invoiceSlug,
-          creatorId: user.id,
-          opportunityId: opp.id,
-          mode: "INVOICE",
-          paymentType: "FULL",
-          title: `Bounty Payout: ${opp.title}`,
-          description: opp.description.slice(0, 500),
-          recipientAddress: winner.walletAddress.toLowerCase(),
-          targetChainId: tokenRes.token.chainId,
-          targetTokenAddress: tokenRes.token.address,
-          targetTokenSymbol: tokenRes.token.symbol,
-          targetTokenDecimals: tokenRes.token.decimals,
-          totalAmountUnits,
-          status: "AWAITING_PAYMENT",
-          expiresAt,
-        })
-        .returning(),
-      db.insert(milestones).values({
-        id: milestoneId,
-        invoiceId,
-        sequenceOrder: 1,
-        title: "Bounty Master Handover",
-        amountUnits: totalAmountUnits,
-        status: "AWAITING_PAYMENT",
-        handoverCiphertext: sub.masterCiphertext,
-        handoverIv: sub.masterIv,
-        handoverAuthTag: sub.masterAuthTag,
-        unlockedAt: null,
-      }),
-      db
-        .update(submissions)
-        .set({
-          status: "WINNER_SELECTED",
+    // Atomically claim the ACTIVE bounty before creating payout records (prevents TOCTOU double-winner).
+    const claimedOpps = await db
+      .update(opportunities)
+      .set({ status: "CLOSED" })
+      .where(and(eq(opportunities.id, opp.id), eq(opportunities.status, "ACTIVE")))
+      .returning({ id: opportunities.id });
+
+    if (claimedOpps.length === 0) {
+      return NextResponse.json(
+        { error: "A winner has already been selected or this bounty is closed." },
+        { status: 409 }
+      );
+    }
+
+    let createdInvoices: Array<typeof invoices.$inferSelect>;
+    let updatedSubmissions: Array<{
+      id: string;
+      opportunityId: string;
+      talentId: string;
+      previewUrl: string;
+      previewSummary: string | null;
+      proofSha256: string;
+      status: string;
+      invoiceId: string | null;
+      createdAt: Date;
+    }>;
+
+    try {
+      [createdInvoices, , updatedSubmissions] = await db.batch([
+        db
+          .insert(invoices)
+          .values({
+            id: invoiceId,
+            slug: invoiceSlug,
+            creatorId: user.id,
+            opportunityId: opp.id,
+            mode: "INVOICE",
+            paymentType: "FULL",
+            title: `Bounty Payout: ${opp.title}`,
+            description: opp.description.slice(0, 500),
+            recipientAddress: winner.walletAddress.toLowerCase(),
+            targetChainId: tokenRes.token.chainId,
+            targetTokenAddress: tokenRes.token.address,
+            targetTokenSymbol: tokenRes.token.symbol,
+            targetTokenDecimals: tokenRes.token.decimals,
+            totalAmountUnits,
+            status: "AWAITING_PAYMENT",
+            expiresAt,
+          })
+          .returning(),
+        db.insert(milestones).values({
+          id: milestoneId,
           invoiceId,
-        })
-        .where(eq(submissions.id, sub.id))
-        .returning({
-          id: submissions.id,
-          opportunityId: submissions.opportunityId,
-          talentId: submissions.talentId,
-          previewUrl: submissions.previewUrl,
-          previewSummary: submissions.previewSummary,
-          proofSha256: submissions.proofSha256,
-          status: submissions.status,
-          invoiceId: submissions.invoiceId,
-          createdAt: submissions.createdAt,
+          sequenceOrder: 1,
+          title: "Bounty Master Handover",
+          amountUnits: totalAmountUnits,
+          status: "AWAITING_PAYMENT",
+          handoverCiphertext: sub.masterCiphertext,
+          handoverIv: sub.masterIv,
+          handoverAuthTag: sub.masterAuthTag,
+          unlockedAt: null,
         }),
-      db
+        db
+          .update(submissions)
+          .set({
+            status: "WINNER_SELECTED",
+            invoiceId,
+          })
+          .where(and(eq(submissions.id, sub.id), eq(submissions.status, "SUBMITTED")))
+          .returning({
+            id: submissions.id,
+            opportunityId: submissions.opportunityId,
+            talentId: submissions.talentId,
+            previewUrl: submissions.previewUrl,
+            previewSummary: submissions.previewSummary,
+            proofSha256: submissions.proofSha256,
+            status: submissions.status,
+            invoiceId: submissions.invoiceId,
+            createdAt: submissions.createdAt,
+          }),
+      ]);
+    } catch (batchError) {
+      await db
         .update(opportunities)
-        .set({ status: "CLOSED" })
-        .where(eq(opportunities.id, opp.id)),
-    ]);
+        .set({ status: "ACTIVE" })
+        .where(and(eq(opportunities.id, opp.id), eq(opportunities.status, "CLOSED")))
+        .catch(() => undefined);
+      throw batchError;
+    }
 
     return NextResponse.json(
       {

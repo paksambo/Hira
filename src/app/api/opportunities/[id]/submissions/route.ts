@@ -51,6 +51,12 @@ export async function POST(request: Request, context: RouteContext) {
         { status: 409 }
       );
     }
+    if (opp.deadlineAt && opp.deadlineAt.getTime() <= Date.now()) {
+      return NextResponse.json(
+        { error: "This bounty submission deadline has passed." },
+        { status: 409 }
+      );
+    }
 
     let rawBody: unknown;
     try {
@@ -89,12 +95,16 @@ export async function POST(request: Request, context: RouteContext) {
     } else {
       const previewCheck = await verifySafeUrl(previewUrl);
       if (!previewCheck.safe || !previewCheck.normalizedUrl) {
+        const isUnconfigured =
+          previewCheck.reason === "SAFETY_SCAN_UNCONFIGURED";
         return NextResponse.json(
           {
-            error: "Preview link must be an allowlisted, verified safe HTTPS URL.",
+            error: isUnconfigured
+              ? "URL safety verification service is not configured."
+              : "Preview link must be an allowlisted, verified safe HTTPS URL.",
             reason: previewCheck.reason,
           },
-          { status: 400 }
+          { status: isUnconfigured ? 503 : 400 }
         );
       }
       normalizedPreviewUrl = previewCheck.normalizedUrl;
@@ -102,12 +112,15 @@ export async function POST(request: Request, context: RouteContext) {
 
     const masterCheck = await verifySafeUrl(masterUrl);
     if (!masterCheck.safe || !masterCheck.normalizedUrl) {
+      const isUnconfigured = masterCheck.reason === "SAFETY_SCAN_UNCONFIGURED";
       return NextResponse.json(
         {
-          error: "Master file link must be an allowlisted, verified safe HTTPS URL.",
+          error: isUnconfigured
+            ? "URL safety verification service is not configured."
+            : "Master file link must be an allowlisted, verified safe HTTPS URL.",
           reason: masterCheck.reason,
         },
-        { status: 400 }
+        { status: isUnconfigured ? 503 : 400 }
       );
     }
 

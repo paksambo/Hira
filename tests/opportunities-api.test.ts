@@ -25,6 +25,7 @@ const COMPANY_USER = {
   telegramHandle: "acmelabs",
   telegramChatId: null,
   telegramLinkToken: null,
+  telegramLinkTokenExpiresAt: null,
   createdAt: new Date("2026-12-01T00:00:00Z"),
 };
 
@@ -41,6 +42,7 @@ const TALENT_USER = {
   telegramHandle: "rakadev",
   telegramChatId: null,
   telegramLinkToken: null,
+  telegramLinkTokenExpiresAt: null,
   createdAt: new Date("2026-12-01T00:00:00Z"),
 };
 
@@ -283,6 +285,7 @@ function createMockDb() {
         where: (condition: unknown) => {
           const params = extractEqParams(condition);
           const id = params[0];
+          const expectedStatus = typeof params[1] === "string" ? params[1] : undefined;
           const execute = () => {
             const targetList =
               tableName === "opportunities"
@@ -292,7 +295,11 @@ function createMockDb() {
                   : tableName === "proposals"
                     ? state.proposals
                     : [];
-            const row = targetList.find((r) => r.id === id);
+            const row = targetList.find(
+              (r) =>
+                r.id === id &&
+                (expectedStatus === undefined || r.status === expectedStatus)
+            );
             if (row) Object.assign(row, patch);
             return row ? [row] : [];
           };
@@ -376,6 +383,7 @@ import { POST as postSubmission } from "@/app/api/opportunities/[id]/submissions
 import { POST as postSelectWinner } from "@/app/api/opportunities/[id]/select-winner/route";
 import { POST as postProposal } from "@/app/api/opportunities/[id]/proposals/route";
 import { POST as postHire } from "@/app/api/opportunities/[id]/hire/route";
+import { POST as postVerifyFunds } from "@/app/api/opportunities/[id]/verify-funds/route";
 
 describe("Opportunities API end-to-end flows (T-18)", () => {
   const prevKey = process.env.HANDOVER_ENCRYPTION_KEY;
@@ -638,5 +646,228 @@ describe("Opportunities API end-to-end flows (T-18)", () => {
       )
     ).json();
     expect(otherDetail.proposals).toHaveLength(0);
+  });
+
+  it("prevents TOCTOU race conditions on parallel select-winner and hire requests (OFF-02)", async () => {
+    state.activeUser = COMPANY_USER;
+
+    // 1. Parallel select-winner on a single active bounty
+    const bountyRes = await postOpportunity(
+      new Request("http://localhost/api/opportunities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({
+          title: "Security Icon Pack",
+          companyName: "Acme Labs",
+          description: "Deliver 12 crisp icons.",
+          category: "NON_TECH",
+          jobType: "BOUNTY",
+          budgetAmount: "300",
+          chainId: 8453,
+          tokenSymbol: "USDC",
+        }),
+      })
+    );
+    const { opportunity: bounty } = await bountyRes.json();
+
+    state.activeUser = TALENT_USER;
+    const subRes = await postSubmission(
+      new Request(`http://localhost/api/opportunities/${bounty.id}/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer talent" },
+        body: JSON.stringify({
+          previewUrl: "data:image/png;base64,iVBORw0KGgo=",
+          masterUrl: "https://github.com/raka/icons",
+        }),
+      }),
+      { params: Promise.resolve({ id: bounty.id }) }
+    );
+    const { submission } = await subRes.json();
+
+    state.activeUser = COMPANY_USER;
+    const [winA, winB] = await Promise.all([
+      postSelectWinner(
+        new Request(`http://localhost/api/opportunities/${bounty.id}/select-winner`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+          body: JSON.stringify({ submissionId: submission.id }),
+        }),
+        { params: Promise.resolve({ id: bounty.id }) }
+      ),
+      postSelectWinner(
+        new Request(`http://localhost/api/opportunities/${bounty.id}/select-winner`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+          body: JSON.stringify({ submissionId: submission.id }),
+        }),
+        { params: Promise.resolve({ id: bounty.id }) }
+      ),
+    ]);
+
+    expect([winA.status, winB.status].sort()).toEqual([201, 409]);
+    expect(state.invoices).toHaveLength(1);
+
+    // 2. Parallel hire on a single active contract
+    const contractRes = await postOpportunity(
+      new Request("http://localhost/api/opportunities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({
+          title: "Backend API Hardening",
+          companyName: "Acme Labs",
+          description: "Harden API routes and add regression tests.",
+          category: "TECH",
+          jobType: "CONTRACT",
+          budgetAmount: "1000",
+          chainId: 8453,
+          tokenSymbol: "USDC",
+        }),
+      })
+    );
+    const { opportunity: contract } = await contractRes.json();
+
+    state.activeUser = TALENT_USER;
+    const propRes = await postProposal(
+      new Request(`http://localhost/api/opportunities/${contract.id}/proposals`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer talent" },
+        body: JSON.stringify({
+          pitch: "Ready to implement full API hardening immediately.",
+          portfolioUrl: "https://github.com/raka/security",
+          proposedBudgetAmount: "1000",
+        }),
+      }),
+      { params: Promise.resolve({ id: contract.id }) }
+    );
+    const { proposal } = await propRes.json();
+
+    state.activeUser = COMPANY_USER;
+    const [hireA, hireB] = await Promise.all([
+      postHire(
+        new Request(`http://localhost/api/opportunities/${contract.id}/hire`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+          body: JSON.stringify({ proposalId: proposal.id }),
+        }),
+        { params: Promise.resolve({ id: contract.id }) }
+      ),
+      postHire(
+        new Request(`http://localhost/api/opportunities/${contract.id}/hire`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+          body: JSON.stringify({ proposalId: proposal.id }),
+        }),
+        { params: Promise.resolve({ id: contract.id }) }
+      ),
+    ]);
+
+    expect([hireA.status, hireB.status].sort()).toEqual([201, 409]);
+    expect(state.invoices).toHaveLength(2);
+  });
+
+  it("enforces deadlineAt on submissions & proposals (OFF-05) and supports bounty funds re-verification with timestamp (ON-04)", async () => {
+    // Expired bounty and expired contract seeded directly
+    state.opportunities.push(
+      {
+        id: "opp_expired_bounty",
+        origin: "NATIVE",
+        creatorId: COMPANY_USER.id,
+        sourceName: "Hira",
+        externalId: null,
+        sourceUrl: null,
+        title: "Expired Bounty",
+        companyName: "Acme Labs",
+        description: "Bounty past deadline.",
+        category: "TECH",
+        jobType: "BOUNTY",
+        tags: [],
+        compensationText: "500 USDC (Base)",
+        budgetUnits: "500000000",
+        fundsVerified: false,
+        fundsVerifiedAt: null,
+        deadlineAt: new Date(Date.now() - 60_000),
+        publishedAt: new Date(),
+        status: "ACTIVE",
+        scrapedAt: new Date(),
+      },
+      {
+        id: "opp_expired_contract",
+        origin: "NATIVE",
+        creatorId: COMPANY_USER.id,
+        sourceName: "Hira",
+        externalId: null,
+        sourceUrl: null,
+        title: "Expired Contract",
+        companyName: "Acme Labs",
+        description: "Contract past deadline.",
+        category: "TECH",
+        jobType: "CONTRACT",
+        tags: [],
+        compensationText: "1000 USDC",
+        budgetUnits: "1000000000",
+        fundsVerified: false,
+        fundsVerifiedAt: null,
+        deadlineAt: new Date(Date.now() - 60_000),
+        publishedAt: new Date(),
+        status: "ACTIVE",
+        scrapedAt: new Date(),
+      }
+    );
+
+    state.activeUser = TALENT_USER;
+    const subExpiredRes = await postSubmission(
+      new Request("http://localhost/api/opportunities/opp_expired_bounty/submissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer talent" },
+        body: JSON.stringify({
+          previewUrl: "data:image/png;base64,iVBORw0KGgo=",
+          masterUrl: "https://github.com/raka/late-bounty",
+        }),
+      }),
+      { params: Promise.resolve({ id: "opp_expired_bounty" }) }
+    );
+    expect(subExpiredRes.status).toBe(409);
+
+    const propExpiredRes = await postProposal(
+      new Request("http://localhost/api/opportunities/opp_expired_contract/proposals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer talent" },
+        body: JSON.stringify({
+          pitch: "Submitting after deadline should be rejected.",
+          portfolioUrl: "https://github.com/raka/late-contract",
+          proposedBudgetAmount: "1000",
+        }),
+      }),
+      { params: Promise.resolve({ id: "opp_expired_contract" }) }
+    );
+    expect(propExpiredRes.status).toBe(409);
+
+    // Non-creator cannot re-verify funds -> 403
+    const forbiddenVerify = await postVerifyFunds(
+      new Request("http://localhost/api/opportunities/opp_expired_bounty/verify-funds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer talent" },
+        body: JSON.stringify({}),
+      }),
+      { params: Promise.resolve({ id: "opp_expired_bounty" }) }
+    );
+    expect(forbiddenVerify.status).toBe(403);
+
+    // Creator re-verifies funds -> updates fundsVerified + fundsVerifiedAt timestamp
+    state.activeUser = COMPANY_USER;
+    const okVerify = await postVerifyFunds(
+      new Request("http://localhost/api/opportunities/opp_expired_bounty/verify-funds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({}),
+      }),
+      { params: Promise.resolve({ id: "opp_expired_bounty" }) }
+    );
+    expect(okVerify.status).toBe(200);
+    const verifyJson = await okVerify.json();
+    expect(verifyJson.fundsVerified).toBe(true);
+    expect(typeof verifyJson.fundsVerifiedAt).toBe("string");
+    expect(state.opportunities[0]?.fundsVerified).toBe(true);
+    expect(state.opportunities[0]?.fundsVerifiedAt).toBeInstanceOf(Date);
   });
 });

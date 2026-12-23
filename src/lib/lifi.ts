@@ -71,7 +71,8 @@ export interface HiraQuoteFailure {
     | "INVALID_ADDRESS"
     | "INVALID_AMOUNT"
     | "NO_ROUTE"
-    | "HIGH_PRICE_IMPACT";
+    | "HIGH_PRICE_IMPACT"
+    | "UNVERIFIED_PRICE_IMPACT";
   readonly message: string;
   readonly priceImpactPct?: number;
 }
@@ -98,14 +99,116 @@ export function getAllowedSlippage(
   return fromToken.peggedCurrency === toToken.peggedCurrency ? 0.005 : 0.01;
 }
 
-export function computePriceImpactPct(step: LiFiStep): number {
-  const fromUsd = Number(step.estimate?.fromAmountUSD ?? "");
-  const toUsd = Number(step.estimate?.toAmountUSD ?? "");
-  if (!Number.isFinite(fromUsd) || !Number.isFinite(toUsd) || fromUsd <= 0) {
-    return 0;
+export type PriceImpactEvaluation =
+  | { readonly ok: true; readonly priceImpactPct: number }
+  | {
+      readonly ok: false;
+      readonly code: "HIGH_PRICE_IMPACT" | "UNVERIFIED_PRICE_IMPACT";
+      readonly priceImpactPct?: number;
+      readonly message: string;
+    };
+
+function computeSamePegUnitImpactPct(
+  step: LiFiStep,
+  fromToken: TokenConfig,
+  toToken: TokenConfig
+): number | null {
+  try {
+    const fromUnits = toBigIntUnits(step.estimate?.fromAmount ?? "");
+    const toUnits = toBigIntUnits(step.estimate?.toAmount ?? "");
+    if (fromUnits <= 0n || toUnits <= 0n) return null;
+
+    const maxDecimals = Math.max(fromToken.decimals, toToken.decimals);
+    const normFrom = fromUnits * 10n ** BigInt(maxDecimals - fromToken.decimals);
+    const normTo = toUnits * 10n ** BigInt(maxDecimals - toToken.decimals);
+    const netFromAfterFee =
+      (normFrom * BigInt(10_000 - HIRA_PLATFORM_FEE_BPS)) / 10_000n;
+    if (netFromAfterFee <= 0n) return null;
+    if (normTo >= netFromAfterFee) return 0;
+
+    const scaledBps =
+      ((netFromAfterFee - normTo) * 1_000_000n) / netFromAfterFee;
+    return Number(scaledBps) / 10_000;
+  } catch {
+    return null;
   }
-  const rawPct = ((fromUsd - toUsd) / fromUsd) * 100;
-  return rawPct > 0 ? Number(rawPct.toFixed(4)) : 0;
+}
+
+export function evaluatePriceImpact(
+  step: LiFiStep,
+  fromToken?: TokenConfig,
+  toToken?: TokenConfig
+): PriceImpactEvaluation {
+  const fromUsdRaw = String(step.estimate?.fromAmountUSD ?? "").trim();
+  const toUsdRaw = String(step.estimate?.toAmountUSD ?? "").trim();
+  const fromUsd = fromUsdRaw ? Number(fromUsdRaw) : NaN;
+  const toUsd = toUsdRaw ? Number(toUsdRaw) : NaN;
+
+  if (
+    Number.isFinite(fromUsd) &&
+    Number.isFinite(toUsd) &&
+    fromUsd > 0 &&
+    toUsd > 0
+  ) {
+    const rawPct = ((fromUsd - toUsd) / fromUsd) * 100;
+    const pct = rawPct > 0 ? Number(rawPct.toFixed(4)) : 0;
+    if (pct > MAX_PRICE_IMPACT_PCT) {
+      return {
+        ok: false,
+        code: "HIGH_PRICE_IMPACT",
+        priceImpactPct: pct,
+        message: `Route blocked: price impact (${pct.toFixed(2)}%) exceeds the ${MAX_PRICE_IMPACT_PCT}% safety cap.`,
+      };
+    }
+    return { ok: true, priceImpactPct: pct };
+  }
+
+  if (!fromToken || !toToken) {
+    return {
+      ok: false,
+      code: "UNVERIFIED_PRICE_IMPACT",
+      message: "Route blocked: price impact metadata could not be verified.",
+    };
+  }
+
+  if (fromToken.peggedCurrency !== toToken.peggedCurrency) {
+    return {
+      ok: false,
+      code: "UNVERIFIED_PRICE_IMPACT",
+      message:
+        "Route blocked: USD valuation metadata is unavailable for this cross-currency route.",
+    };
+  }
+
+  const unitImpactPct = computeSamePegUnitImpactPct(step, fromToken, toToken);
+  if (unitImpactPct === null) {
+    return {
+      ok: false,
+      code: "UNVERIFIED_PRICE_IMPACT",
+      message: "Route blocked: quote amounts could not be verified.",
+    };
+  }
+
+  if (unitImpactPct > MAX_PRICE_IMPACT_PCT) {
+    return {
+      ok: false,
+      code: "HIGH_PRICE_IMPACT",
+      priceImpactPct: unitImpactPct,
+      message: `Route blocked: price impact (${unitImpactPct.toFixed(2)}%) exceeds the ${MAX_PRICE_IMPACT_PCT}% safety cap.`,
+    };
+  }
+
+  return { ok: true, priceImpactPct: unitImpactPct };
+}
+
+export function computePriceImpactPct(
+  step: LiFiStep,
+  fromToken?: TokenConfig,
+  toToken?: TokenConfig
+): number {
+  const evaluated = evaluatePriceImpact(step, fromToken, toToken);
+  if (evaluated.ok) return evaluated.priceImpactPct;
+  return evaluated.priceImpactPct ?? 0;
 }
 
 function scaleSamePegAmount(
@@ -228,6 +331,28 @@ export async function getHiraQuote(
             fromAmount: fallbackFromUnits.toString(),
           });
           quoteMode = "EXACT_INPUT_FALLBACK";
+
+          // Ensure fallback guaranteed minimum output still covers invoice target (FR-06).
+          if (step?.estimate) {
+            const minOut = toBigIntUnits(step.estimate.toAmountMin);
+            if (minOut < requestedToUnits) {
+              if (minOut > 0n && minOut * 100n >= requestedToUnits * 95n) {
+                const adjustedFromUnits =
+                  (fallbackFromUnits * requestedToUnits + minOut - 1n) / minOut;
+                try {
+                  const retryStep = await callQuote({
+                    ...baseParams,
+                    fromAmount: adjustedFromUnits.toString(),
+                  });
+                  step = retryStep;
+                } catch {
+                  step = undefined;
+                }
+              } else {
+                step = undefined;
+              }
+            }
+          }
         } catch {
           step = undefined;
         }
@@ -252,15 +377,38 @@ export async function getHiraQuote(
     };
   }
 
-  const priceImpactPct = computePriceImpactPct(step);
-  if (priceImpactPct > MAX_PRICE_IMPACT_PCT) {
+  if (requestedToUnits !== undefined) {
+    try {
+      const guaranteedOut = toBigIntUnits(step.estimate.toAmountMin);
+      if (guaranteedOut < requestedToUnits) {
+        return {
+          ok: false,
+          code: "NO_ROUTE",
+          message:
+            "No route guarantees the full requested payout amount after slippage.",
+        };
+      }
+    } catch {
+      return {
+        ok: false,
+        code: "NO_ROUTE",
+        message: "Quote returned an invalid minimum payout amount.",
+      };
+    }
+  }
+
+  const priceImpact = evaluatePriceImpact(step, fromToken, toToken);
+  if (!priceImpact.ok) {
     return {
       ok: false,
-      code: "HIGH_PRICE_IMPACT",
-      priceImpactPct,
-      message: `Route blocked: price impact (${priceImpactPct.toFixed(2)}%) exceeds the ${MAX_PRICE_IMPACT_PCT}% safety cap.`,
+      code: priceImpact.code,
+      ...(priceImpact.priceImpactPct !== undefined
+        ? { priceImpactPct: priceImpact.priceImpactPct }
+        : {}),
+      message: priceImpact.message,
     };
   }
+  const priceImpactPct = priceImpact.priceImpactPct;
 
   const nowMs = (deps.now ?? Date.now)();
   return {
@@ -289,11 +437,20 @@ export async function getHiraQuote(
 }
 
 export type NormalizedTransferStatus =
+  | "NOT_FOUND"
   | "SUBMITTED"
   | "BRIDGING"
   | "COMPLETED"
   | "FAILED"
   | "REFUNDED";
+
+export interface TransferEndpointDetails {
+  readonly chainId?: number;
+  readonly txHash?: string;
+  readonly tokenAddress?: string;
+  readonly amount?: string;
+  readonly address?: string;
+}
 
 export interface TransferStatusResult {
   readonly status: NormalizedTransferStatus;
@@ -301,6 +458,46 @@ export interface TransferStatusResult {
   readonly message?: string;
   readonly destTxHash?: string;
   readonly explorerLink?: string;
+  readonly sending?: TransferEndpointDetails;
+  readonly receiving?: TransferEndpointDetails;
+}
+
+function extractTransferEndpoint(
+  raw: unknown,
+  fallbackAddress: unknown,
+  addressField: "fromAddress" | "toAddress"
+): TransferEndpointDetails | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const obj = raw as Record<string, unknown>;
+  const token =
+    obj.token && typeof obj.token === "object"
+      ? (obj.token as Record<string, unknown>)
+      : undefined;
+
+  const chainId = typeof obj.chainId === "number" ? obj.chainId : undefined;
+  const txHash = typeof obj.txHash === "string" ? obj.txHash : undefined;
+  const tokenAddress =
+    token && typeof token.address === "string" ? token.address : undefined;
+  const amount = typeof obj.amount === "string" ? obj.amount : undefined;
+  const directAddr =
+    typeof obj[addressField] === "string"
+      ? (obj[addressField] as string)
+      : undefined;
+  const address =
+    directAddr ??
+    (typeof fallbackAddress === "string" ? fallbackAddress : undefined);
+
+  if (
+    chainId === undefined &&
+    txHash === undefined &&
+    tokenAddress === undefined &&
+    amount === undefined &&
+    address === undefined
+  ) {
+    return undefined;
+  }
+
+  return { chainId, txHash, tokenAddress, amount, address };
 }
 
 export async function getTransferStatus(
@@ -328,15 +525,21 @@ export async function getTransferStatus(
   } else if (response.status === "FAILED" || response.status === "INVALID") {
     status = "FAILED";
   } else if (response.status === "NOT_FOUND") {
-    status = "SUBMITTED";
+    status = "NOT_FOUND";
   }
 
-  const receiving =
-    "receiving" in response ? response.receiving : undefined;
-  const rawDestTxHash =
-    receiving && "txHash" in receiving ? receiving.txHash : undefined;
-  const destTxHash =
-    typeof rawDestTxHash === "string" ? rawDestTxHash : undefined;
+  const record = response as unknown as Record<string, unknown>;
+  const sending = extractTransferEndpoint(
+    record.sending,
+    record.fromAddress,
+    "fromAddress"
+  );
+  const receiving = extractTransferEndpoint(
+    record.receiving,
+    record.toAddress,
+    "toAddress"
+  );
+  const destTxHash = receiving?.txHash;
   const rawExplorerLink =
     "lifiExplorerLink" in response ? response.lifiExplorerLink : undefined;
   const explorerLink =
@@ -348,5 +551,7 @@ export async function getTransferStatus(
     message: response.substatusMessage,
     destTxHash,
     explorerLink,
+    sending,
+    receiving,
   };
 }

@@ -213,13 +213,27 @@ describe("LI.FI wrapper & liquidity gate (T-08)", () => {
     }
   });
 
-  it("normalizes LI.FI status polling states", async () => {
+  it("normalizes LI.FI status polling states and extracts endpoint details", async () => {
     const doneResponse = {
       status: "DONE",
       substatus: "COMPLETED",
       tool: "stargateV2",
-      sending: { txHash: "0xsrc", chainId: 42161, txLink: "" },
-      receiving: { txHash: "0xdest", chainId: 8453, txLink: "" },
+      fromAddress: SENDER,
+      toAddress: RECIPIENT,
+      sending: {
+        txHash: "0xsrc",
+        chainId: 42161,
+        amount: "502000000",
+        token: { address: ARB_USDT },
+        txLink: "",
+      },
+      receiving: {
+        txHash: "0xdest",
+        chainId: 8453,
+        amount: "500000000",
+        token: { address: BASE_USDC },
+        txLink: "",
+      },
       lifiExplorerLink: "https://scan.li.fi/tx/0xsrc",
     } as unknown as StatusResponse;
 
@@ -229,6 +243,33 @@ describe("LI.FI wrapper & liquidity gate (T-08)", () => {
     );
     expect(done.status).toBe("COMPLETED");
     expect(done.destTxHash).toBe("0xdest");
+    expect(done.sending).toMatchObject({
+      chainId: 42161,
+      tokenAddress: ARB_USDT,
+      amount: "502000000",
+      address: SENDER,
+    });
+    expect(done.receiving).toMatchObject({
+      chainId: 8453,
+      txHash: "0xdest",
+      tokenAddress: BASE_USDC,
+      amount: "500000000",
+      address: RECIPIENT,
+    });
+
+    const notFound = await getTransferStatus(
+      { txHash: "0xmissing", fromChainId: 42161, toChainId: 8453 },
+      {
+        getStatus: async () =>
+          ({
+            status: "NOT_FOUND",
+            tool: "stargateV2",
+            sending: { txHash: "0xmissing", chainId: 42161, txLink: "" },
+            receiving: { chainId: 8453 },
+          }) as unknown as StatusResponse,
+      }
+    );
+    expect(notFound.status).toBe("NOT_FOUND");
 
     const refunded = await getTransferStatus(
       { txHash: "0xsrc", fromChainId: 42161, toChainId: 8453 },
@@ -259,5 +300,174 @@ describe("LI.FI wrapper & liquidity gate (T-08)", () => {
       }
     );
     expect(pending.status).toBe("BRIDGING");
+  });
+
+  it("blocks same-peg routes > 2% unit deviation when USD metadata is empty (ON-02)", async () => {
+    const getQuote = vi.fn(async () =>
+      makeMockStep({
+        fromAmount: "500000000",
+        fromAmountUSD: "",
+        toAmount: "480000000", // ~3.71% below net input after 30 bps fee
+        toAmountMin: "479000000",
+        toAmountUSD: "",
+      })
+    );
+
+    const blocked = await getHiraQuote(
+      {
+        fromChainId: 42161,
+        fromTokenAddress: ARB_USDT,
+        fromAddress: SENDER,
+        toChainId: 8453,
+        toTokenAddress: BASE_USDC,
+        toAddress: RECIPIENT,
+        fromAmountUnits: "500000000",
+      },
+      { getQuote }
+    );
+
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) {
+      expect(blocked.code).toBe("HIGH_PRICE_IMPACT");
+      expect(blocked.priceImpactPct).toBeGreaterThan(2);
+    }
+
+    const healthyDaiQuote = vi.fn(async () =>
+      makeMockStep({
+        fromAmount: "501504514000000000000", // 501.50 DAI (18 dec)
+        fromAmountUSD: "",
+        toAmount: "500000000", // 500 USDC (6 dec)
+        toAmountMin: "500000000",
+        toAmountUSD: "",
+      })
+    );
+
+    const allowed = await getHiraQuote(
+      {
+        fromChainId: 8453,
+        fromTokenAddress: BASE_DAI,
+        fromAddress: SENDER,
+        toChainId: 8453,
+        toTokenAddress: BASE_USDC,
+        toAddress: RECIPIENT,
+        fromAmountUnits: "501504514000000000000",
+      },
+      { getQuote: healthyDaiQuote }
+    );
+    expect(allowed.ok).toBe(true);
+  });
+
+  it("blocks cross-peg routes when USD valuation metadata is unavailable (ON-02)", async () => {
+    const getQuote = vi.fn(async () =>
+      makeMockStep({
+        tool: "1inch",
+        fromAmount: "100300000",
+        fromAmountUSD: "",
+        toAmount: "160000000",
+        toAmountMin: "158400000",
+        toAmountUSD: "",
+      })
+    );
+
+    const result = await getHiraQuote(
+      {
+        fromChainId: 8453,
+        fromTokenAddress: BASE_USDC,
+        fromAddress: SENDER,
+        toChainId: 8453,
+        toTokenAddress: BASE_IDRX,
+        toAddress: RECIPIENT,
+        fromAmountUnits: "100300000",
+      },
+      { getQuote }
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.code).toBe("UNVERIFIED_PRICE_IMPACT");
+    }
+  });
+
+  it("enforces minAmountOutUnits >= requestedToUnits in EXACT_INPUT_FALLBACK (ON-03)", async () => {
+    const underpayingFallback = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("toAmount unsupported"))
+      .mockResolvedValueOnce(
+        makeMockStep({
+          fromAmount: "501504514000000000000",
+          fromAmountUSD: "501.50",
+          toAmount: "500000000",
+          toAmountMin: "497500000",
+          toAmountUSD: "500.00",
+        })
+      )
+      .mockResolvedValueOnce(
+        makeMockStep({
+          fromAmount: "504024637185929648242",
+          fromAmountUSD: "504.02",
+          toAmount: "502500000",
+          toAmountMin: "499000000", // still short of 500_000_000
+          toAmountUSD: "502.50",
+        })
+      );
+
+    const rejected = await getHiraQuote(
+      {
+        fromChainId: 8453,
+        fromTokenAddress: BASE_DAI,
+        fromAddress: SENDER,
+        toChainId: 8453,
+        toTokenAddress: BASE_USDC,
+        toAddress: RECIPIENT,
+        toAmountUnits: "500000000",
+      },
+      { getQuote: underpayingFallback }
+    );
+
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) {
+      expect(rejected.code).toBe("NO_ROUTE");
+    }
+
+    const adjustedFallback = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("toAmount unsupported"))
+      .mockResolvedValueOnce(
+        makeMockStep({
+          fromAmount: "501504514000000000000",
+          fromAmountUSD: "501.50",
+          toAmount: "500000000",
+          toAmountMin: "497500000",
+          toAmountUSD: "500.00",
+        })
+      )
+      .mockResolvedValueOnce(
+        makeMockStep({
+          fromAmount: "504024637185929648242",
+          fromAmountUSD: "504.02",
+          toAmount: "502512562",
+          toAmountMin: "500000000",
+          toAmountUSD: "502.51",
+        })
+      );
+
+    const succeeded = await getHiraQuote(
+      {
+        fromChainId: 8453,
+        fromTokenAddress: BASE_DAI,
+        fromAddress: SENDER,
+        toChainId: 8453,
+        toTokenAddress: BASE_USDC,
+        toAddress: RECIPIENT,
+        toAmountUnits: "500000000",
+      },
+      { getQuote: adjustedFallback }
+    );
+
+    expect(succeeded.ok).toBe(true);
+    if (succeeded.ok) {
+      expect(succeeded.quoteMode).toBe("EXACT_INPUT_FALLBACK");
+      expect(BigInt(succeeded.minAmountOutUnits)).toBeGreaterThanOrEqual(500_000_000n);
+    }
   });
 });

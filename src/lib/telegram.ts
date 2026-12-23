@@ -6,6 +6,8 @@ import { sha256Hex } from "./crypto";
 
 const START_TOKEN_REGEX = /^\/start(?:@[A-Za-z0-9_]+)?\s+([A-Za-z0-9_-]{8,128})$/;
 
+export const TELEGRAM_LINK_TOKEN_TTL_MS = 15 * 60 * 1000;
+
 export function verifyTelegramWebhookSecret(
   headerValue: string | null,
   expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET
@@ -64,6 +66,7 @@ export async function sendTelegramMessage(
 
 export interface TelegramLinkResult {
   readonly linked: boolean;
+  readonly expired?: boolean;
   readonly userId?: string;
 }
 
@@ -71,12 +74,14 @@ export async function linkTelegramChatByToken(params: {
   readonly token: string;
   readonly chatId: string;
   readonly username?: string | null;
+  readonly now?: Date;
 }): Promise<TelegramLinkResult> {
   const db = getDb();
   const [user] = await db
     .select({
       id: users.id,
       telegramHandle: users.telegramHandle,
+      telegramLinkTokenExpiresAt: users.telegramLinkTokenExpiresAt,
     })
     .from(users)
     .where(eq(users.telegramLinkToken, params.token))
@@ -86,6 +91,21 @@ export async function linkTelegramChatByToken(params: {
     return { linked: false };
   }
 
+  const now = params.now ?? new Date();
+  if (
+    user.telegramLinkTokenExpiresAt &&
+    user.telegramLinkTokenExpiresAt.getTime() <= now.getTime()
+  ) {
+    await db
+      .update(users)
+      .set({
+        telegramLinkToken: null,
+        telegramLinkTokenExpiresAt: null,
+      })
+      .where(eq(users.id, user.id));
+    return { linked: false, expired: true };
+  }
+
   const cleanUsername = params.username?.replace(/^@/, "").trim() || null;
 
   await db
@@ -93,6 +113,7 @@ export async function linkTelegramChatByToken(params: {
     .set({
       telegramChatId: params.chatId,
       telegramLinkToken: null,
+      telegramLinkTokenExpiresAt: null,
       telegramHandle: user.telegramHandle ?? cleanUsername,
     })
     .where(eq(users.id, user.id));

@@ -1,6 +1,7 @@
 import {
   fetchTextWithTimeout,
   inferJobType,
+  normalizeSafeHttpUrl,
   normalizeTags,
   parseOptionalDate,
   stripHtml,
@@ -39,8 +40,8 @@ export function normalizeRemotivePayload(
     const externalId = job.id !== undefined ? String(job.id).trim() : "";
     const title = (job.title ?? "").trim();
     const companyName = (job.company_name ?? "").trim();
-    const sourceUrl = (job.url ?? "").trim();
-    if (!externalId || !title || !companyName || !sourceUrl.startsWith("https://")) {
+    const sourceUrl = normalizeSafeHttpUrl(job.url);
+    if (!externalId || !title || !companyName || !sourceUrl) {
       continue;
     }
 

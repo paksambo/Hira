@@ -449,14 +449,16 @@ export async function POST(request: Request) {
       if (rawUrl) {
         const safety = await verifySafeUrl(rawUrl);
         if (!safety.safe || !safety.normalizedUrl) {
+          const isUnconfigured = safety.reason === "SAFETY_SCAN_UNCONFIGURED";
           return NextResponse.json(
             {
-              error:
-                "Handover link must use an approved HTTPS cloud domain and pass safety verification.",
+              error: isUnconfigured
+                ? "URL safety verification service is not configured."
+                : "Handover link must use an approved HTTPS cloud domain and pass safety verification.",
               reason: safety.reason,
               milestoneIndex: i,
             },
-            { status: 400 }
+            { status: isUnconfigured ? 503 : 400 }
           );
         }
         const encrypted = encryptHandover(

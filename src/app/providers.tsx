@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useState } from "react";
+import { usePathname } from "next/navigation";
 import { PrivyProvider } from "@privy-io/react-auth";
 import { createConfig, WagmiProvider } from "@privy-io/wagmi";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -25,6 +26,7 @@ export function usePrivyConfigured(): boolean {
 }
 
 export function Providers({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -38,8 +40,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
   );
 
   const privyAppId = process.env.NEXT_PUBLIC_PRIVY_APP_ID?.trim();
+  // Defer Privy/WalletConnect initialization off the public landing page (/)
+  // to avoid pre-consent third-party telemetry on initial marketing visits.
+  const shouldMountWalletAuth = Boolean(privyAppId) && pathname !== "/";
 
-  if (!privyAppId) {
+  if (!shouldMountWalletAuth || !privyAppId) {
     return (
       <PrivyConfiguredContext.Provider value={false}>
         <QueryClientProvider client={queryClient}>

@@ -156,7 +156,13 @@ export async function GET(
         invoice: sanitizedInvoice,
         milestones: sanitizedMilestones,
       },
-      { headers: { "Cache-Control": "no-store" } }
+      {
+        headers: {
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow",
+          "Referrer-Policy": "no-referrer",
+        },
+      }
     );
   } catch {
     return NextResponse.json(

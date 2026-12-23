@@ -115,6 +115,12 @@ export async function POST(request: Request, context: RouteContext) {
         { status: 404 }
       );
     }
+    if (prop.status !== "PENDING") {
+      return NextResponse.json(
+        { error: "This proposal has already been processed." },
+        { status: 409 }
+      );
+    }
 
     const [talent] = await db
       .select()
@@ -179,55 +185,77 @@ export async function POST(request: Request, context: RouteContext) {
     const invoiceSlug = nanoid(21);
     const expiresAt = new Date(Date.now() + 7 * 86_400_000);
 
-    const [createdInvoices, , updatedProposals] = await db.batch([
-      db
-        .insert(invoices)
-        .values({
-          id: invoiceId,
-          slug: invoiceSlug,
-          creatorId: user.id,
-          opportunityId: opp.id,
-          mode: "INVOICE",
-          paymentType: "MILESTONE",
-          title: `Contract: ${opp.title}`,
-          description: opp.description.slice(0, 500),
-          recipientAddress: talent.walletAddress.toLowerCase(),
-          targetChainId: tokenRes.token.chainId,
-          targetTokenAddress: tokenRes.token.address,
-          targetTokenSymbol: tokenRes.token.symbol,
-          targetTokenDecimals: tokenRes.token.decimals,
-          totalAmountUnits,
-          status: "AWAITING_PAYMENT",
-          expiresAt,
-        })
-        .returning(),
-      db.insert(milestones).values(
-        milestoneSpecs.map((m, idx) => ({
-          id: nanoid(),
-          invoiceId,
-          sequenceOrder: idx + 1,
-          title: m.title,
-          amountUnits: m.amountUnits,
-          status: idx === 0 ? ("AWAITING_PAYMENT" as const) : ("LOCKED" as const),
-          handoverCiphertext: null,
-          handoverIv: null,
-          handoverAuthTag: null,
-          unlockedAt: null,
-        }))
-      ),
-      db
-        .update(proposals)
-        .set({
-          status: "HIRED",
-          invoiceId,
-        })
-        .where(eq(proposals.id, prop.id))
-        .returning(),
-      db
+    // Atomically claim the ACTIVE contract before creating invoice/milestones (prevents TOCTOU double-hire).
+    const claimedOpps = await db
+      .update(opportunities)
+      .set({ status: "CLOSED" })
+      .where(and(eq(opportunities.id, opp.id), eq(opportunities.status, "ACTIVE")))
+      .returning({ id: opportunities.id });
+
+    if (claimedOpps.length === 0) {
+      return NextResponse.json(
+        { error: "This contract has already hired a candidate or is closed." },
+        { status: 409 }
+      );
+    }
+
+    let createdInvoices: Array<typeof invoices.$inferSelect>;
+    let updatedProposals: Array<typeof proposals.$inferSelect>;
+
+    try {
+      [createdInvoices, , updatedProposals] = await db.batch([
+        db
+          .insert(invoices)
+          .values({
+            id: invoiceId,
+            slug: invoiceSlug,
+            creatorId: user.id,
+            opportunityId: opp.id,
+            mode: "INVOICE",
+            paymentType: "MILESTONE",
+            title: `Contract: ${opp.title}`,
+            description: opp.description.slice(0, 500),
+            recipientAddress: talent.walletAddress.toLowerCase(),
+            targetChainId: tokenRes.token.chainId,
+            targetTokenAddress: tokenRes.token.address,
+            targetTokenSymbol: tokenRes.token.symbol,
+            targetTokenDecimals: tokenRes.token.decimals,
+            totalAmountUnits,
+            status: "AWAITING_PAYMENT",
+            expiresAt,
+          })
+          .returning(),
+        db.insert(milestones).values(
+          milestoneSpecs.map((m, idx) => ({
+            id: nanoid(),
+            invoiceId,
+            sequenceOrder: idx + 1,
+            title: m.title,
+            amountUnits: m.amountUnits,
+            status: idx === 0 ? ("AWAITING_PAYMENT" as const) : ("LOCKED" as const),
+            handoverCiphertext: null,
+            handoverIv: null,
+            handoverAuthTag: null,
+            unlockedAt: null,
+          }))
+        ),
+        db
+          .update(proposals)
+          .set({
+            status: "HIRED",
+            invoiceId,
+          })
+          .where(and(eq(proposals.id, prop.id), eq(proposals.status, "PENDING")))
+          .returning(),
+      ]);
+    } catch (batchError) {
+      await db
         .update(opportunities)
-        .set({ status: "CLOSED" })
-        .where(eq(opportunities.id, opp.id)),
-    ]);
+        .set({ status: "ACTIVE" })
+        .where(and(eq(opportunities.id, opp.id), eq(opportunities.status, "CLOSED")))
+        .catch(() => undefined);
+      throw batchError;
+    }
 
     const talentContact = {
       displayName: talent.displayName,

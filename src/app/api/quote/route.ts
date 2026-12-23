@@ -1,11 +1,13 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, ne } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isSupportedChainId } from "@/config/chains";
 import { getTokenByAddress } from "@/config/tokens";
 import { getDb } from "@/db";
-import { invoices, milestones } from "@/db/schema";
+import { invoices, milestones, paymentAttempts } from "@/db/schema";
 import { getHiraQuote } from "@/lib/lifi";
+import { STALE_PROCESSING_TTL_MS } from "@/lib/payment-verification";
+import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
 import { checkSanctions } from "@/lib/sanctions";
 
 const baseQuoteFields = {
@@ -38,6 +40,15 @@ const quoteRequestSchema = z.union([invoiceQuoteSchema, directQuoteSchema]);
 
 export async function POST(request: Request) {
   try {
+    const rate = checkRateLimit({
+      key: `quote:${getClientIp(request)}`,
+      limit: 30,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
+
     let rawBody: unknown;
     try {
       rawBody = await request.json();
@@ -203,6 +214,49 @@ export async function POST(request: Request) {
           { status: 409 }
         );
       }
+      if (milestoneRecord.status === "PROCESSING") {
+        const [latestAttempt] = await db
+          .select()
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.milestoneId, milestoneRecord.id))
+          .orderBy(desc(paymentAttempts.createdAt))
+          .limit(1);
+
+        if (
+          latestAttempt &&
+          latestAttempt.status !== "COMPLETED" &&
+          Date.now() - latestAttempt.createdAt.getTime() >=
+            STALE_PROCESSING_TTL_MS
+        ) {
+          await db.batch([
+            db
+              .update(paymentAttempts)
+              .set({
+                status: "FAILED",
+                failureReason:
+                  "Payment tracking window expired before settlement confirmation.",
+                updatedAt: new Date(),
+              })
+              .where(
+                and(
+                  eq(paymentAttempts.id, latestAttempt.id),
+                  ne(paymentAttempts.status, "COMPLETED")
+                )
+              ),
+            db
+              .update(milestones)
+              .set({ status: "AWAITING_PAYMENT" })
+              .where(
+                and(
+                  eq(milestones.id, milestoneRecord.id),
+                  eq(milestones.status, "PROCESSING")
+                )
+              ),
+          ]);
+          milestoneRecord = { ...milestoneRecord, status: "AWAITING_PAYMENT" };
+        }
+      }
+
       if (milestoneRecord.status !== "AWAITING_PAYMENT") {
         const isLocked = milestoneRecord.status === "LOCKED";
         return NextResponse.json(
@@ -254,7 +308,9 @@ export async function POST(request: Request) {
 
     if (!quote.ok) {
       const status =
-        quote.code === "NO_ROUTE" || quote.code === "HIGH_PRICE_IMPACT"
+        quote.code === "NO_ROUTE" ||
+        quote.code === "HIGH_PRICE_IMPACT" ||
+        quote.code === "UNVERIFIED_PRICE_IMPACT"
           ? 422
           : 400;
       return NextResponse.json(

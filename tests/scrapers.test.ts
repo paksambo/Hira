@@ -32,9 +32,11 @@ interface StoredOpp {
 
 function createInMemorySyncDb(initialRows: StoredOpp[] = []) {
   const rows = [...initialRows];
+  let batchCalls = 0;
 
   const db = {
     rows,
+    getBatchCalls: () => batchCalls,
     select: () => ({
       from: () => ({
         where: async () =>
@@ -50,20 +52,35 @@ function createInMemorySyncDb(initialRows: StoredOpp[] = []) {
       }),
     }),
     insert: () => ({
-      values: async (val: StoredOpp) => {
-        const duplicateUrl = rows.some(
-          (r) => r.sourceUrl && val.sourceUrl && r.sourceUrl === val.sourceUrl
-        );
-        const duplicateExternal = rows.some(
-          (r) =>
-            r.sourceName === val.sourceName &&
-            r.externalId &&
-            r.externalId === val.externalId
-        );
-        if (duplicateUrl || duplicateExternal) {
-          throw new Error("Unique constraint violation");
-        }
-        rows.push({ ...val });
+      values: (vals: StoredOpp | StoredOpp[]) => {
+        const items = Array.isArray(vals) ? vals : [vals];
+        const executeInsert = (ignoreConflicts: boolean) => {
+          for (const val of items) {
+            const duplicateUrl = rows.some(
+              (r) => r.sourceUrl && val.sourceUrl && r.sourceUrl === val.sourceUrl
+            );
+            const duplicateExternal = rows.some(
+              (r) =>
+                r.sourceName === val.sourceName &&
+                r.externalId &&
+                r.externalId === val.externalId
+            );
+            if (duplicateUrl || duplicateExternal) {
+              if (ignoreConflicts) continue;
+              throw new Error("Unique constraint violation");
+            }
+            rows.push({ ...val });
+          }
+        };
+        return {
+          onConflictDoNothing: async () => {
+            executeInsert(true);
+          },
+          then: (
+            resolve: (v: void) => unknown,
+            reject?: (e: unknown) => unknown
+          ) => Promise.resolve().then(() => executeInsert(false)).then(resolve, reject),
+        };
       },
     }),
     update: () => ({
@@ -99,14 +116,30 @@ function createInMemorySyncDb(initialRows: StoredOpp[] = []) {
             (c) => typeof c === "object" && c !== null && "value" in c && "encoder" in c
           );
           const targetId = paramObj?.value;
-          const target = rows.find((r) => r.id === targetId);
-          if (target) {
-            Object.assign(target, patch);
-          }
-          return Promise.resolve();
+          const exec = async () => {
+            const target = rows.find((r) => r.id === targetId);
+            if (target) {
+              Object.assign(target, patch);
+            }
+          };
+          return {
+            _exec: exec,
+            then: (resolve: (v: void) => void) => exec().then(resolve),
+          };
         },
       }),
     }),
+    batch: async (queries: Array<{ _exec?: () => Promise<void> } | Promise<void>>) => {
+      batchCalls += 1;
+      for (const q of queries) {
+        if (q && typeof q === "object" && "_exec" in q && typeof q._exec === "function") {
+          await q._exec();
+        } else {
+          await q;
+        }
+      }
+      return [];
+    },
   };
 
   return db;
@@ -240,6 +273,56 @@ describe("public scraper adapters (T-17)", () => {
       jobType: "REMOTE",
     });
   });
+
+  it("rejects non-HTTPS, credentialed, and localhost/private scraper URLs (OUT-03)", async () => {
+    const okItems = normalizeRemoteOkItems([
+      {
+        id: 1,
+        url: "https://user:pass@remoteok.com/jobs/1",
+        position: "Bad Creds",
+        company: "Evil",
+      },
+      {
+        id: 2,
+        url: "https://localhost/jobs/2",
+        position: "Localhost",
+        company: "Evil",
+      },
+      {
+        id: 3,
+        url: "https://169.254.169.254/latest/meta-data",
+        position: "Metadata SSRF",
+        company: "Evil",
+      },
+      {
+        id: 4,
+        url: "http://remoteok.com/jobs/4",
+        position: "Insecure HTTP",
+        company: "Evil",
+      },
+    ]);
+    expect(okItems).toHaveLength(0);
+
+    const remotiveItems = normalizeRemotivePayload({
+      jobs: [
+        {
+          id: 10,
+          url: "https://admin:secret@remotive.com/job/10",
+          title: "Creds",
+          company_name: "Evil",
+        },
+      ],
+    });
+    expect(remotiveItems).toHaveLength(0);
+
+    const wwrXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0"><channel><item>
+        <title>Evil: SSRF</title>
+        <link>https://127.0.0.1/admin</link>
+        <guid>127</guid>
+      </item></channel></rss>`;
+    expect(await normalizeWeWorkRemotelyRss(wwrXml)).toHaveLength(0);
+  });
 });
 
 describe("syncOpportunities dedup and auto-archive (T-17)", () => {
@@ -350,6 +433,7 @@ describe("syncOpportunities dedup and auto-archive (T-17)", () => {
     expect(secondRun.fetched).toBe(2);
     expect(secondRun.inserted).toBe(0);
     expect(secondRun.updated).toBe(2);
+    expect(db.getBatchCalls()).toBe(1);
     expect(db.rows).toHaveLength(3);
   });
 });

@@ -4,16 +4,21 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { users } from "@/db/schema";
 import { AuthError, getOrCreateAuthenticatedUser } from "@/lib/auth";
+import { TELEGRAM_LINK_TOKEN_TTL_MS } from "@/lib/telegram";
 
 export async function POST(request: Request) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
     const token = nanoid(24);
+    const expiresAt = new Date(Date.now() + TELEGRAM_LINK_TOKEN_TTL_MS);
 
     const db = getDb();
     await db
       .update(users)
-      .set({ telegramLinkToken: token })
+      .set({
+        telegramLinkToken: token,
+        telegramLinkTokenExpiresAt: expiresAt,
+      })
       .where(eq(users.id, user.id));
 
     const botUsername =
@@ -34,6 +39,7 @@ export async function POST(request: Request) {
         botUsername,
         deepLink,
         command,
+        expiresAt: expiresAt.toISOString(),
         connected: Boolean(user.telegramChatId),
       },
       { headers: { "Cache-Control": "no-store" } }

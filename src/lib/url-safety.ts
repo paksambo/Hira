@@ -7,18 +7,27 @@ export interface UrlSafetyResult {
   readonly safe: boolean;
   readonly normalizedUrl?: string;
   readonly hostname?: string;
-  readonly scanStatus?: "VERIFIED" | "ALLOWLIST_ONLY";
+  readonly scanStatus?: "VERIFIED" | "SUBMITTED_FOR_SCAN" | "ALLOWLIST_ONLY";
   readonly provider?: "safe_browsing" | "virustotal";
   readonly reason?:
     | NonNullable<AllowlistValidationResult["reason"]>
     | "UNSAFE_URL"
-    | "SAFETY_SCAN_FAILED";
+    | "SAFETY_SCAN_FAILED"
+    | "SAFETY_SCAN_UNCONFIGURED";
 }
 
 export interface UrlSafetyOptions {
   readonly fetcher?: typeof fetch;
   readonly safeBrowsingApiKey?: string;
   readonly virusTotalApiKey?: string;
+  readonly requireScanner?: boolean;
+}
+
+export function isUrlSafetyScannerConfigured(): boolean {
+  return Boolean(
+    process.env.SAFE_BROWSING_API_KEY?.trim() ||
+      process.env.VIRUSTOTAL_API_KEY?.trim()
+  );
 }
 
 async function scanWithSafeBrowsing(
@@ -62,7 +71,7 @@ async function scanWithVirusTotal(
   url: string,
   apiKey: string,
   fetcher: typeof fetch
-): Promise<{ ok: boolean; flagged: boolean }> {
+): Promise<{ ok: boolean; flagged: boolean; submittedForScan?: boolean }> {
   const urlId = Buffer.from(url, "utf8").toString("base64url");
   const endpoint = `https://www.virustotal.com/api/v3/urls/${urlId}`;
   const response = await fetcher(endpoint, {
@@ -72,8 +81,20 @@ async function scanWithVirusTotal(
   });
 
   if (response.status === 404) {
-    // Allowlisted URL not yet indexed in VirusTotal; submit for async analysis without failing clean links.
-    return { ok: true, flagged: false };
+    // Allowlisted URL not yet indexed in VirusTotal; submit for async analysis.
+    const submitResponse = await fetcher("https://www.virustotal.com/api/v3/urls", {
+      method: "POST",
+      headers: {
+        "x-apikey": apiKey,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({ url }).toString(),
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!submitResponse.ok) {
+      return { ok: false, flagged: false };
+    }
+    return { ok: true, flagged: false, submittedForScan: true };
   }
 
   if (!response.ok) {
@@ -194,7 +215,7 @@ export async function verifySafeUrl(
         normalizedUrl: allowlist.normalizedUrl,
         hostname: allowlist.hostname,
         provider: "virustotal",
-        scanStatus: "VERIFIED",
+        scanStatus: scan.submittedForScan ? "SUBMITTED_FOR_SCAN" : "VERIFIED",
       };
     } catch {
       return {
@@ -205,6 +226,21 @@ export async function verifySafeUrl(
         reason: "SAFETY_SCAN_FAILED",
       };
     }
+  }
+
+  const requireScanner =
+    options.requireScanner ??
+    (process.env.NODE_ENV === "production" ||
+      process.env.VERCEL_ENV === "production");
+
+  if (requireScanner) {
+    return {
+      safe: false,
+      normalizedUrl: allowlist.normalizedUrl,
+      hostname: allowlist.hostname,
+      scanStatus: "ALLOWLIST_ONLY",
+      reason: "SAFETY_SCAN_UNCONFIGURED",
+    };
   }
 
   return {

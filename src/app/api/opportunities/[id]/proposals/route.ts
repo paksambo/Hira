@@ -70,6 +70,12 @@ export async function POST(request: Request, context: RouteContext) {
         { status: 409 }
       );
     }
+    if (opp.deadlineAt && opp.deadlineAt.getTime() <= Date.now()) {
+      return NextResponse.json(
+        { error: "This contract proposal deadline has passed." },
+        { status: 409 }
+      );
+    }
 
     let rawBody: unknown;
     try {
@@ -91,12 +97,16 @@ export async function POST(request: Request, context: RouteContext) {
 
     const portfolioCheck = await verifySafeUrl(parsed.data.portfolioUrl);
     if (!portfolioCheck.safe || !portfolioCheck.normalizedUrl) {
+      const isUnconfigured =
+        portfolioCheck.reason === "SAFETY_SCAN_UNCONFIGURED";
       return NextResponse.json(
         {
-          error: "Portfolio link must be an allowlisted, verified safe HTTPS URL.",
+          error: isUnconfigured
+            ? "URL safety verification service is not configured."
+            : "Portfolio link must be an allowlisted, verified safe HTTPS URL.",
           reason: portfolioCheck.reason,
         },
-        { status: 400 }
+        { status: isUnconfigured ? 503 : 400 }
       );
     }
 
