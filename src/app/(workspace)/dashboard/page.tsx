@@ -328,7 +328,7 @@ export default function DashboardPage() {
               </div>
               <Link
                 href="/invoices"
-                className="text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
               >
                 All invoices
               </Link>
@@ -357,14 +357,14 @@ export default function DashboardPage() {
             <div className="mt-5 flex flex-wrap items-center gap-3">
               <Link
                 href="/invoices/new"
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Create Invoice
               </Link>
               <Link
                 href="/transactions"
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
               >
                 View Receipts
               </Link>
@@ -379,7 +379,7 @@ export default function DashboardPage() {
               </h2>
               <Link
                 href="/invoices"
-                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
               >
                 Manage
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -398,7 +398,7 @@ export default function DashboardPage() {
                 </p>
                 <Link
                   href="/invoices/new"
-                  className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+                  className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   Create Payment Link
@@ -444,7 +444,7 @@ export default function DashboardPage() {
                         <button
                           type="button"
                           onClick={() => void handleCopyPayLink(inv.slug)}
-                          className="inline-flex min-h-9 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)] cursor-pointer"
+                          className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)] cursor-pointer"
                         >
                           {copiedSlug === inv.slug ? (
                             <>
@@ -474,7 +474,7 @@ export default function DashboardPage() {
               </h2>
               <Link
                 href="/opportunities"
-                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
               >
                 Explore all
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -493,7 +493,7 @@ export default function DashboardPage() {
                 </p>
                 <Link
                   href="/opportunities"
-                  className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                  className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                 >
                   Open Opportunities
                 </Link>
@@ -540,7 +540,7 @@ export default function DashboardPage() {
                         {isNative ? (
                           <Link
                             href={href}
-                            className="inline-flex min-h-9 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                            className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                           >
                             View
                           </Link>
@@ -549,7 +549,7 @@ export default function DashboardPage() {
                             href={href}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex min-h-9 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                            className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                           >
                             Apply
                             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -572,7 +572,7 @@ export default function DashboardPage() {
             <div className="mt-4 space-y-2.5">
               <Link
                 href="/settings?tab=telegram"
-                className="flex items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs hover:bg-[var(--hira-subtle)]"
+                className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs hover:bg-[var(--hira-subtle)]"
               >
                 <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
                   <span
@@ -593,7 +593,7 @@ export default function DashboardPage() {
 
               <Link
                 href="/settings?tab=agent"
-                className="flex items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs hover:bg-[var(--hira-subtle)]"
+                className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs hover:bg-[var(--hira-subtle)]"
               >
                 <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
                   <Bot className="h-3.5 w-3.5 text-[var(--hira-ink-muted)]" aria-hidden="true" />
@@ -610,7 +610,7 @@ export default function DashboardPage() {
                 </h3>
                 <Link
                   href="/transactions"
-                  className="text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                  className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
                 >
                   History
                 </Link>
@@ -730,7 +730,7 @@ export default function DashboardPage() {
               </h2>
               <Link
                 href="/invoices?tab=payables"
-                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
               >
                 All payables
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -750,7 +750,7 @@ export default function DashboardPage() {
                 </p>
                 <Link
                   href="/opportunities/new"
-                  className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                  className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                 >
                   Post a Bounty or Contract
                 </Link>
@@ -784,7 +784,7 @@ export default function DashboardPage() {
                       </span>
                       <Link
                         href={`/pay/${inv.slug}`}
-                        className="inline-flex min-h-9 items-center gap-1 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3 py-1.5 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+                        className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-1.5 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
                       >
                         Review &amp; Pay
                       </Link>
@@ -814,7 +814,7 @@ export default function DashboardPage() {
                       ) : null}
                       <Link
                         href={`/opportunities/${opp.id}`}
-                        className="inline-flex min-h-9 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                        className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                       >
                         Review
                         <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -834,7 +834,7 @@ export default function DashboardPage() {
               </h2>
               <Link
                 href="/transactions"
-                className="text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
               >
                 All receipts
               </Link>
@@ -867,7 +867,7 @@ export default function DashboardPage() {
                     </div>
                     <Link
                       href={`/pay/${inv.slug}`}
-                      className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2.5 py-1.5 text-xs font-medium text-[var(--hira-status-paid-fg)]"
+                      className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-3 py-1.5 text-xs font-medium text-[var(--hira-status-paid-fg)]"
                     >
                       Unlocked
                     </Link>

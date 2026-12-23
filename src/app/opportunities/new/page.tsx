@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { SkipLink } from "@/components/ui/skip-link";
 import { Textarea } from "@/components/ui/textarea";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { CHAIN_LIST, type SupportedChainId } from "@/config/chains";
@@ -34,16 +35,17 @@ type NativeJobType = "BOUNTY" | "CONTRACT";
 function NewOpportunityShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-dvh bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
+      <SkipLink />
       <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
-        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3.5 sm:px-6">
-          <Link href="/" className="inline-flex items-center">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+          <Link href="/" className="inline-flex min-h-11 items-center">
             <HiraLogo width={88} height={28} priority />
           </Link>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <ThemeToggle variant="compact" />
             <Link
               href="/opportunities"
-              className="inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] px-2 text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               Back to Opportunities
@@ -51,7 +53,7 @@ function NewOpportunityShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-10">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-10">
         {children}
       </main>
     </div>

@@ -612,7 +612,7 @@ export default function DirectSendPage() {
                 <button
                   type="button"
                   onClick={handleConnect}
-                  className="inline-flex items-center gap-1.5 font-semibold text-[var(--hira-ink)] hover:underline cursor-pointer"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] px-2 font-semibold text-[var(--hira-ink)] hover:underline cursor-pointer"
                 >
                   <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
                   Connect Wallet
@@ -891,7 +891,7 @@ export default function DirectSendPage() {
                     <button
                       type="button"
                       onClick={() => void fetchDirectQuote()}
-                      className="inline-flex items-center gap-1 font-medium text-[var(--hira-ink)] hover:underline cursor-pointer"
+                      className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] px-2 font-medium text-[var(--hira-ink)] hover:underline cursor-pointer"
                     >
                       <RefreshCw className="h-3 w-3" aria-hidden="true" />
                       Refresh Quote

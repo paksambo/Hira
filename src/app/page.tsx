@@ -1,22 +1,21 @@
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, Lock, ShieldCheck } from "lucide-react";
 import { HiraLogo } from "@/components/ui/hira-logo";
+import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 
 export default function HomePage() {
   return (
     <div className="min-h-dvh bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
-      <a href="#main-content" className="visually-hidden">
-        Skip to main content
-      </a>
+      <SkipLink />
 
       <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-          <Link href="/" className="inline-flex items-center">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6 sm:py-4">
+          <Link href="/" className="inline-flex min-h-11 items-center">
             <HiraLogo width={92} height={28} priority />
           </Link>
 
-          <nav aria-label="Primary" className="flex items-center gap-3">
+          <nav aria-label="Primary" className="flex items-center gap-2 sm:gap-3">
             <ThemeToggle variant="compact" className="min-h-11" />
             <Link
               href="/auth"
@@ -29,7 +28,7 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main id="main-content" className="mx-auto max-w-5xl px-6 py-16 sm:py-24">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-24">
         <div className="grid gap-12 lg:grid-cols-12 lg:items-start">
           <section className="lg:col-span-7">
             <h1 className="font-display text-4xl font-bold tracking-tight text-[var(--hira-ink)] sm:text-5xl">

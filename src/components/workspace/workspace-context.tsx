@@ -14,6 +14,7 @@ import { usePrivy } from "@privy-io/react-auth";
 import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
 import { usePrivyConfigured } from "@/app/providers";
 import { Button } from "@/components/ui/button";
+import { SkipLink } from "@/components/ui/skip-link";
 import type { UserMode } from "@/db/schema";
 
 export interface PublicUser {
@@ -174,48 +175,62 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
 
   if (loading) {
     return (
-      <main className="flex min-h-dvh items-center justify-center bg-[var(--hira-canvas)]">
-        <div className="flex items-center gap-2 text-sm text-[var(--hira-ink-secondary)]">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          <span>Loading workspace...</span>
-        </div>
-      </main>
+      <div className="min-h-dvh bg-[var(--hira-canvas)]">
+        <SkipLink />
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex min-h-dvh items-center justify-center"
+        >
+          <div className="flex items-center gap-2 text-sm text-[var(--hira-ink-secondary)]">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <span>Loading workspace...</span>
+          </div>
+        </main>
+      </div>
     );
   }
 
   if (error) {
     return (
-      <main className="flex min-h-dvh items-center justify-center bg-[var(--hira-canvas)] px-4">
-        <div className="w-full max-w-md rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
-          <div className="flex items-start gap-2.5 text-sm text-[var(--hira-status-error-fg)]">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <div>
-              <p className="font-semibold">Workspace could not load</p>
-              <p className="mt-1 text-[var(--hira-ink-secondary)]">{error}</p>
+      <div className="min-h-dvh bg-[var(--hira-canvas)]">
+        <SkipLink />
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex min-h-dvh items-center justify-center px-4"
+        >
+          <div className="w-full max-w-md rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
+            <div className="flex items-start gap-2.5 text-sm text-[var(--hira-status-error-fg)]">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">Workspace could not load</p>
+                <p className="mt-1 text-[var(--hira-ink-secondary)]">{error}</p>
+              </div>
             </div>
-          </div>
-          <Button
-            variant="primary"
-            size="sm"
-            className="mt-4"
-            onClick={() => {
-              setLoading(true);
-              void loadUser()
-                .catch((err) =>
-                  setError(
-                    err instanceof Error
-                      ? err.message
-                      : "Unable to load your workspace profile."
+            <Button
+              variant="primary"
+              size="sm"
+              className="mt-4"
+              onClick={() => {
+                setLoading(true);
+                void loadUser()
+                  .catch((err) =>
+                    setError(
+                      err instanceof Error
+                        ? err.message
+                        : "Unable to load your workspace profile."
+                    )
                   )
-                )
-                .finally(() => setLoading(false));
-            }}
-          >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            Try again
-          </Button>
-        </div>
-      </main>
+                  .finally(() => setLoading(false));
+              }}
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              Try again
+            </Button>
+          </div>
+        </main>
+      </div>
     );
   }
 
@@ -235,12 +250,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   if (!privyConfigured) {
     return (
-      <main className="flex min-h-dvh items-center justify-center bg-[var(--hira-canvas)] px-4">
-        <div className="max-w-md rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-sm text-[var(--hira-ink-secondary)]">
-          Sign in requires Privy credentials in{" "}
-          <code className="font-mono text-xs">.env.local</code>.
-        </div>
-      </main>
+      <div className="min-h-dvh bg-[var(--hira-canvas)]">
+        <SkipLink />
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex min-h-dvh items-center justify-center px-4"
+        >
+          <div className="max-w-md rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-sm text-[var(--hira-ink-secondary)]">
+            Sign in requires Privy credentials in{" "}
+            <code className="font-mono text-xs">.env.local</code>.
+          </div>
+        </main>
+      </div>
     );
   }
 

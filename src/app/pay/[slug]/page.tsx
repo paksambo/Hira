@@ -35,6 +35,7 @@ import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { Select } from "@/components/ui/select";
+import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import {
   CHAIN_LIST,
@@ -162,7 +163,7 @@ function CopyTextButton({
         type="button"
         onClick={handleCopy}
         aria-label={label}
-        className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)] cursor-pointer"
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)] cursor-pointer"
       >
         {copied ? (
           <Check className="h-3.5 w-3.5 text-[var(--hira-accent)]" aria-hidden="true" />
@@ -189,13 +190,14 @@ function CheckoutShell({
 }) {
   return (
     <div className="min-h-dvh bg-[var(--hira-canvas)] px-4 py-8 sm:py-12">
+      <SkipLink />
       <div className="mx-auto w-full max-w-[520px]">
-        <header className="mb-6 flex items-center justify-between gap-3">
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <Link href="/" className="inline-flex items-center">
+            <Link href="/" className="inline-flex min-h-11 items-center">
               <HiraLogo width={88} height={28} priority />
             </Link>
-            <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-ink-secondary)]">
+            <span className="hidden rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-ink-secondary)] sm:inline-flex">
               Global Freelance Workspace
             </span>
           </div>
@@ -215,7 +217,11 @@ function CheckoutShell({
           </div>
         </header>
 
-        <main className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6"
+        >
           {children}
         </main>
 
@@ -920,7 +926,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                               href={ms.handover.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 font-medium text-[var(--hira-accent-text)] hover:underline"
+                              className="inline-flex min-h-11 items-center gap-1 font-medium text-[var(--hira-accent-text)] hover:underline"
                             >
                               Open link
                               <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -979,7 +985,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--hira-accent-border)] pt-2.5 text-xs">
                       <a
                         href={`/api/receipt/${encodeURIComponent(ms.latestAttempt.id)}?slug=${encodeURIComponent(invoice.slug)}`}
-                        className="inline-flex min-h-9 items-center gap-1.5 font-medium text-[var(--hira-status-paid-fg)] hover:underline"
+                        className="inline-flex min-h-11 items-center gap-1.5 font-medium text-[var(--hira-status-paid-fg)] hover:underline"
                       >
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />
                         Download PDF Receipt
@@ -992,7 +998,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                           )}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="tabular-money inline-flex items-center gap-1 text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                          className="tabular-money inline-flex min-h-11 items-center gap-1 text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
                         >
                           View tx
                           <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -1040,7 +1046,7 @@ function CheckoutInner({ slug }: { slug: string }) {
               href={getExplorerTxUrl(fromChainId, liveTxHashes.sourceTxHash)}
               target="_blank"
               rel="noopener noreferrer"
-              className="tabular-money mt-2 inline-flex items-center gap-1 text-xs underline"
+              className="tabular-money mt-2 inline-flex min-h-11 items-center gap-1 text-xs underline"
             >
               Source tx: {shortenAddress(liveTxHashes.sourceTxHash)}
               <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -1166,7 +1172,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                     <button
                       type="button"
                       onClick={() => void fetchQuote()}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--hira-ink)] hover:underline cursor-pointer"
+                      className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] px-2 text-xs font-medium text-[var(--hira-ink)] hover:underline cursor-pointer"
                     >
                       <RefreshCw className="h-3 w-3" aria-hidden="true" />
                       Refresh Quote
@@ -1340,7 +1346,7 @@ function CheckoutInner({ slug }: { slug: string }) {
           </span>
           <a
             href={`/api/receipt/${encodeURIComponent(activeAttemptId)}?slug=${encodeURIComponent(invoice.slug)}`}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3.5 py-2 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             Download PDF Receipt

@@ -197,7 +197,7 @@ export default function TransactionsPage() {
               type="button"
               onClick={() => setDirectionFilter(dir)}
               className={cn(
-                "min-h-10 rounded-[var(--hira-radius-pill)] px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                "min-h-11 rounded-[var(--hira-radius-pill)] px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
                 directionFilter === dir
                   ? "bg-[var(--hira-cta-bg)] text-[var(--hira-cta-text)]"
                   : "bg-[var(--hira-subtle)] text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
@@ -215,7 +215,7 @@ export default function TransactionsPage() {
               type="button"
               onClick={() => setStatusFilter(st)}
               className={cn(
-                "min-h-10 rounded-[var(--hira-radius-pill)] px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                "min-h-11 rounded-[var(--hira-radius-pill)] px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
                 statusFilter === st
                   ? "border border-[var(--hira-ink)] bg-[var(--hira-surface)] text-[var(--hira-ink)]"
                   : "text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)]"
@@ -241,7 +241,7 @@ export default function TransactionsPage() {
             placeholder="Search reference or tx hash..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="min-h-10 pl-9 text-base md:text-sm"
+            className="min-h-11 pl-9 text-base md:text-sm"
           />
         </div>
       </div>
@@ -410,7 +410,7 @@ export default function TransactionsPage() {
                             href={tx.sourceExplorerUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="tabular-money inline-flex min-h-9 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] px-2.5 py-1 text-xs text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+                            className="tabular-money inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] px-3 py-1.5 text-xs text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
                             title={tx.sourceTxHash}
                           >
                             {shortenHash(tx.sourceTxHash)}
@@ -423,7 +423,7 @@ export default function TransactionsPage() {
                             href={tx.destExplorerUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex min-h-9 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] px-2.5 py-1 text-xs text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+                            className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] px-3 py-1.5 text-xs text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
                           >
                             Dest tx
                             <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -433,7 +433,7 @@ export default function TransactionsPage() {
                         {tx.status === "COMPLETED" ? (
                           <a
                             href={`/api/receipt/${encodeURIComponent(tx.id)}?slug=${encodeURIComponent(tx.invoice.slug)}`}
-                            className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
+                            className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
                           >
                             <Download className="h-3.5 w-3.5" aria-hidden="true" />
                             PDF

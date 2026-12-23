@@ -518,7 +518,7 @@ export default function NewInvoicePage() {
               </Button>
               <Link
                 href={`/pay/${createdResult.slug}`}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
               >
                 Open Checkout
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -955,7 +955,7 @@ export default function NewInvoicePage() {
                           type="button"
                           onClick={() => handleRemoveMilestone(ms.id)}
                           aria-label={`Remove milestone ${index + 1}`}
-                          className="inline-flex min-h-8 items-center gap-1 rounded-[6px] px-2 text-xs text-[var(--hira-status-error-fg)] hover:bg-[var(--hira-status-error-bg)] cursor-pointer"
+                          className="inline-flex min-h-11 items-center gap-1 rounded-[6px] px-2.5 text-xs text-[var(--hira-status-error-fg)] hover:bg-[var(--hira-status-error-bg)] cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           Remove

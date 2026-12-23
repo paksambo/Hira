@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { HiraLogo } from "@/components/ui/hira-logo";
+import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import {
   WorkspaceProvider,
@@ -37,22 +38,57 @@ interface NavItem {
   readonly icon: React.ComponentType<{ className?: string }>;
 }
 
-const TALENT_NAV: readonly NavItem[] = [
-  { label: "Overview", href: "/dashboard", matchPath: "/dashboard", icon: LayoutGrid },
-  { label: "Opportunities", href: "/opportunities", matchPath: "/opportunities", icon: Briefcase },
-  { label: "My Invoices", href: "/invoices", matchPath: "/invoices", icon: FileText },
-  { label: "Transactions", href: "/transactions", matchPath: "/transactions", icon: ArrowLeftRight },
-  { label: "Settings", href: "/settings", matchPath: "/settings", icon: Settings },
+interface NavGroup {
+  readonly label: string;
+  readonly items: readonly NavItem[];
+}
+
+const TALENT_NAV_GROUPS: readonly NavGroup[] = [
+  {
+    label: "Workspace",
+    items: [
+      { label: "Overview", href: "/dashboard", matchPath: "/dashboard", icon: LayoutGrid },
+      { label: "Opportunities", href: "/opportunities", matchPath: "/opportunities", icon: Briefcase },
+    ],
+  },
+  {
+    label: "Finance",
+    items: [
+      { label: "My Invoices", href: "/invoices", matchPath: "/invoices", icon: FileText },
+      { label: "Transactions", href: "/transactions", matchPath: "/transactions", icon: ArrowLeftRight },
+    ],
+  },
+  {
+    label: "Account",
+    items: [
+      { label: "Settings", href: "/settings", matchPath: "/settings", icon: Settings },
+    ],
+  },
 ];
 
-const COMPANY_NAV: readonly NavItem[] = [
-  { label: "Overview", href: "/dashboard", matchPath: "/dashboard", icon: LayoutGrid },
-  { label: "Post Opportunity", href: "/opportunities/new", matchPath: "/opportunities/new", icon: FilePlus2 },
-  { label: "Opportunities", href: "/opportunities", matchPath: "/opportunities", icon: Briefcase },
-  { label: "Direct Send", href: "/send", matchPath: "/send", icon: Send },
-  { label: "Payables", href: "/invoices?tab=payables", matchPath: "/invoices", icon: FileText },
-  { label: "Transactions & Receipts", href: "/transactions", matchPath: "/transactions", icon: Receipt },
-  { label: "Settings", href: "/settings", matchPath: "/settings", icon: Settings },
+const COMPANY_NAV_GROUPS: readonly NavGroup[] = [
+  {
+    label: "Workspace",
+    items: [
+      { label: "Overview", href: "/dashboard", matchPath: "/dashboard", icon: LayoutGrid },
+      { label: "Post Opportunity", href: "/opportunities/new", matchPath: "/opportunities/new", icon: FilePlus2 },
+      { label: "Opportunities", href: "/opportunities", matchPath: "/opportunities", icon: Briefcase },
+    ],
+  },
+  {
+    label: "Finance",
+    items: [
+      { label: "Direct Send", href: "/send", matchPath: "/send", icon: Send },
+      { label: "Payables", href: "/invoices?tab=payables", matchPath: "/invoices", icon: FileText },
+      { label: "Transactions & Receipts", href: "/transactions", matchPath: "/transactions", icon: Receipt },
+    ],
+  },
+  {
+    label: "Account",
+    items: [
+      { label: "Settings", href: "/settings", matchPath: "/settings", icon: Settings },
+    ],
+  },
 ];
 
 function formatShortAddress(address: string): string {
@@ -65,7 +101,8 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
   const { user, activeMode, setActiveMode, logout } = useWorkspace();
   const [copiedWallet, setCopiedWallet] = useState(false);
 
-  const navItems = activeMode === "TALENT" ? TALENT_NAV : COMPANY_NAV;
+  const navGroups =
+    activeMode === "TALENT" ? TALENT_NAV_GROUPS : COMPANY_NAV_GROUPS;
 
   async function handleCopyWallet() {
     if (!user.walletAddress) return;
@@ -103,7 +140,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
         aria-pressed={active}
         onClick={() => setActiveMode(mode)}
         className={cn(
-          "flex min-h-9 items-center justify-center rounded-[6px] px-2.5 text-xs font-medium transition-colors cursor-pointer",
+          "flex min-h-11 items-center justify-center rounded-[6px] px-2.5 text-xs font-medium transition-colors cursor-pointer",
           active
             ? "bg-[var(--hira-surface)] text-[var(--hira-ink)] shadow-xs font-semibold"
             : "text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
@@ -120,7 +157,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
         <Link
           href="/dashboard"
           onClick={onNavigate}
-          className="inline-flex items-center"
+          className="inline-flex min-h-11 items-center"
         >
           <HiraLogo width={88} height={28} priority />
         </Link>
@@ -128,7 +165,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
         <div
           role="group"
           aria-label="Workspace mode"
-          className="mt-4 grid grid-cols-2 gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-subtle)] p-1"
+          className="mt-3 grid grid-cols-2 gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-subtle)] p-1"
         >
           {renderModeButton("TALENT", "Talent")}
           {renderModeButton("COMPANY", "Company")}
@@ -144,45 +181,52 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
         </Link>
       </div>
 
-      <nav aria-label="Workspace navigation" className="flex-1 overflow-y-auto px-3 py-2">
-        <ul className="space-y-1">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = isItemActive(item);
-            return (
-              <li key={item.href}>
-                <Link
-                  href={item.href}
-                  onClick={onNavigate}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "flex min-h-11 items-center gap-3 rounded-[var(--hira-radius-control)] px-3 py-2 text-sm font-medium transition-colors",
-                    active
-                      ? "bg-[var(--hira-subtle)] text-[var(--hira-ink)]"
-                      : "text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)]/70 hover:text-[var(--hira-ink)]"
-                  )}
-                >
-                  <Icon
-                    className={cn(
-                      "h-4 w-4 shrink-0",
-                      active ? "text-[var(--hira-ink)]" : "text-[var(--hira-ink-muted)]"
-                    )}
-                  />
-                  <span className="truncate">{item.label}</span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+      <nav aria-label="Workspace navigation" className="flex-1 overflow-y-auto px-3 py-2 space-y-4">
+        {navGroups.map((group) => (
+          <div key={group.label}>
+            <p className="px-3 pb-1 text-[11px] font-semibold tracking-wider text-[var(--hira-ink-muted)] uppercase">
+              {group.label}
+            </p>
+            <ul className="space-y-1">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active = isItemActive(item);
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      onClick={onNavigate}
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        "flex min-h-11 items-center gap-3 rounded-[var(--hira-radius-control)] border-l-2 px-3 py-2 text-sm transition-colors",
+                        active
+                          ? "border-[var(--hira-ink)] bg-[var(--hira-subtle)] font-semibold text-[var(--hira-ink)]"
+                          : "border-transparent font-medium text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)]/70 hover:text-[var(--hira-ink)]"
+                      )}
+                    >
+                      <Icon
+                        className={cn(
+                          "h-4 w-4 shrink-0",
+                          active ? "text-[var(--hira-ink)]" : "text-[var(--hira-ink-muted)]"
+                        )}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
       </nav>
 
-      <div className="border-t border-[var(--hira-border)] p-4 space-y-2.5">
+      <div className="border-t border-[var(--hira-border)] p-4 space-y-2">
         <button
           type="button"
           onClick={handleCopyWallet}
           disabled={!user.walletAddress}
           title={user.walletAddress || "Account address pending"}
-          className="flex min-h-10 w-full items-center justify-between gap-2 rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3 py-1.5 text-xs text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)] cursor-pointer disabled:cursor-default disabled:opacity-60"
+          className="flex min-h-11 w-full items-center justify-between gap-2 rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3 py-1.5 text-xs text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)] cursor-pointer disabled:cursor-default disabled:opacity-60"
         >
           <span className="flex items-center gap-2 min-w-0">
             <Wallet className="h-3.5 w-3.5 shrink-0 text-[var(--hira-ink-muted)]" aria-hidden="true" />
@@ -199,11 +243,11 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
           ) : null}
         </button>
 
-        <div className="flex items-center justify-between gap-2 px-1 text-xs">
+        <div className="flex items-center justify-between gap-2 text-xs">
           <Link
             href="/settings?tab=agent"
             onClick={onNavigate}
-            className="inline-flex min-h-8 items-center gap-1.5 font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] px-2 font-medium text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
           >
             <Bot className="h-3.5 w-3.5 text-[var(--hira-ink-muted)]" aria-hidden="true" />
             Connect Agent
@@ -217,7 +261,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
                 ? "Telegram alerts connected"
                 : "Connect Telegram alerts"
             }
-            className="inline-flex min-h-8 items-center gap-1.5 text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] px-2 text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
           >
             <span
               className={cn(
@@ -237,7 +281,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
         <button
           type="button"
           onClick={() => void logout()}
-          className="flex min-h-10 w-full items-center gap-2 rounded-[var(--hira-radius-control)] px-2.5 py-2 text-xs font-medium text-[var(--hira-ink-secondary)] transition-colors hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)] cursor-pointer"
+          className="flex min-h-11 w-full items-center gap-2 rounded-[var(--hira-radius-control)] px-2.5 py-2 text-xs font-medium text-[var(--hira-ink-secondary)] transition-colors hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)] cursor-pointer"
         >
           <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
           Sign out
@@ -309,6 +353,8 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-dvh bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
+      <SkipLink />
+
       {/* Desktop fixed 240px sidebar */}
       <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-[240px] lg:flex-col lg:border-r lg:border-[var(--hira-border)] lg:bg-[var(--hira-surface)]">
         <SidebarBody />
@@ -328,7 +374,7 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
           >
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
-          <Link href="/dashboard" className="inline-flex items-center">
+          <Link href="/dashboard" className="inline-flex min-h-11 items-center">
             <HiraLogo width={80} height={26} className="h-6 w-auto" />
           </Link>
         </div>
@@ -380,7 +426,11 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
       {/* Main workspace content */}
       <div className="lg:pl-[240px]">
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
+        >
           {children}
         </main>
       </div>

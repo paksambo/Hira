@@ -8,21 +8,29 @@ import { AlertCircle, Loader2, Mail, ShieldCheck, Wallet } from "lucide-react";
 import { usePrivyConfigured } from "@/app/providers";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
+import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 
 function AuthShell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center bg-[var(--hira-canvas)] px-4 py-12">
-      <div className="w-full max-w-[420px] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-8">
-        <div className="mb-6 flex items-center justify-between gap-2">
-          <Link href="/" className="inline-flex items-center">
-            <HiraLogo width={88} height={28} priority />
-          </Link>
-          <ThemeToggle variant="compact" />
+    <div className="min-h-dvh bg-[var(--hira-canvas)]">
+      <SkipLink />
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex min-h-dvh flex-col items-center justify-center px-4 py-12"
+      >
+        <div className="w-full max-w-[420px] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 sm:p-8">
+          <div className="mb-6 flex items-center justify-between gap-2">
+            <Link href="/" className="inline-flex min-h-11 items-center">
+              <HiraLogo width={88} height={28} priority />
+            </Link>
+            <ThemeToggle variant="compact" />
+          </div>
+          {children}
         </div>
-        {children}
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }
 

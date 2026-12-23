@@ -403,7 +403,7 @@ function InvoicesInner() {
 
                       <Link
                         href={`/pay/${inv.slug}`}
-                        className="inline-flex min-h-10 items-center gap-1 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+                        className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
                       >
                         {tab === "payables" &&
                         (inv.status === "AWAITING_PAYMENT" ||

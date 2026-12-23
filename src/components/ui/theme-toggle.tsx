@@ -32,7 +32,7 @@ export function ThemeToggle({
         role="group"
         aria-label="Color theme"
         className={cn(
-          "inline-grid grid-cols-3 gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-subtle)] p-1",
+          "inline-grid grid-cols-3 gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-subtle)] p-1",
           className
         )}
       >
@@ -46,7 +46,7 @@ export function ThemeToggle({
               aria-pressed={active}
               onClick={() => setTheme(opt.value)}
               className={cn(
-                "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[6px] px-3 py-1.5 text-xs font-medium transition-colors",
+                "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] px-3 py-1.5 text-xs font-medium transition-colors",
                 active
                   ? "bg-[var(--hira-surface)] text-[var(--hira-ink)] shadow-xs font-semibold"
                   : "text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
@@ -70,7 +70,7 @@ export function ThemeToggle({
       aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
       title={isDark ? "Switch to light theme" : "Switch to dark theme"}
       className={cn(
-        "inline-flex min-h-10 items-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hira-ink-secondary)] transition-colors hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]",
+        "inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hira-ink-secondary)] transition-colors hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]",
         className
       )}
     >

@@ -32,6 +32,7 @@ import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { SkipLink } from "@/components/ui/skip-link";
 import { Textarea } from "@/components/ui/textarea";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import {
@@ -808,17 +809,18 @@ function OpportunityDetailInner({
 
   return (
     <div className="min-h-dvh bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
+      <SkipLink />
       <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
-          <Link href="/" className="inline-flex items-center">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+          <Link href="/" className="inline-flex min-h-11 items-center">
             <HiraLogo width={88} height={28} priority />
           </Link>
 
-          <nav aria-label="Breadcrumb" className="flex items-center gap-3">
+          <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 sm:gap-3">
             <ThemeToggle variant="compact" />
             <Link
               href="/opportunities"
-              className="inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] px-2 text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               All Opportunities
@@ -826,14 +828,14 @@ function OpportunityDetailInner({
             {authenticated ? (
               <Link
                 href="/dashboard"
-                className="inline-flex min-h-10 items-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
               >
                 Dashboard
               </Link>
             ) : (
               <Link
                 href={`/auth?returnTo=/opportunities/${opportunityId}`}
-                className="inline-flex min-h-10 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+                className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
               >
                 Sign in
               </Link>
@@ -842,7 +844,7 @@ function OpportunityDetailInner({
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
         {loading ? (
           <div className="flex items-center gap-2 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-8 text-sm text-[var(--hira-ink-secondary)]">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -872,7 +874,7 @@ function OpportunityDetailInner({
                 {actionBanner.paymentUrl ? (
                   <Link
                     href={actionBanner.paymentUrl}
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-4 py-2 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-4 py-2 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
                   >
                     <span>Open Checkout</span>
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1107,7 +1109,7 @@ function OpportunityDetailInner({
                             setWinnerTokenSymbol(tokens[0]?.symbol ?? "USDC");
                           }
                         }}
-                        className="w-auto min-h-10 rounded-[6px] px-2.5 py-1.5 text-base md:text-xs"
+                        className="w-auto min-h-11 rounded-[6px] px-2.5 py-1.5 text-base md:text-xs"
                       >
                         {CHAIN_LIST.map((chain) => (
                           <option key={chain.id} value={chain.id}>
@@ -1121,7 +1123,7 @@ function OpportunityDetailInner({
                         onChange={(e) =>
                           setWinnerTokenSymbol(e.target.value as SupportedTokenSymbol)
                         }
-                        className="w-auto min-h-10 rounded-[6px] px-2.5 py-1.5 text-base md:text-xs"
+                        className="w-auto min-h-11 rounded-[6px] px-2.5 py-1.5 text-base md:text-xs"
                       >
                         {winnerAvailableTokens.map((t) => (
                           <option key={t.symbol} value={t.symbol}>
@@ -1177,7 +1179,7 @@ function OpportunityDetailInner({
                                 href={sub.previewUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--hira-ink)] underline"
+                                className="mt-3 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-[var(--hira-ink)] underline"
                               >
                                 <span>Open Preview Link</span>
                                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1212,7 +1214,7 @@ function OpportunityDetailInner({
                             {(viewer?.isCreator || sub.isMine) && sub.invoiceSlug ? (
                               <Link
                                 href={`/pay/${sub.invoiceSlug}`}
-                                className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
+                                className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
                               >
                                 <span>
                                   {sub.status === "PAID"
@@ -1295,7 +1297,7 @@ function OpportunityDetailInner({
                             href={prop.portfolioUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--hira-ink)] underline"
+                            className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium text-[var(--hira-ink)] underline"
                           >
                             <span>View Portfolio</span>
                             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1337,7 +1339,7 @@ function OpportunityDetailInner({
                           {prop.invoiceSlug ? (
                             <Link
                               href={`/pay/${prop.invoiceSlug}`}
-                              className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-4 py-2 text-xs font-medium text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
+                              className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-4 py-2 text-xs font-medium text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
                             >
                               <span>Open Milestone Checkout</span>
                               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1392,7 +1394,7 @@ function OpportunityDetailInner({
             type="button"
             aria-label="Close submit work modal"
             onClick={closeSubmitModal}
-            className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+            className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -1417,27 +1419,29 @@ function OpportunityDetailInner({
               <h3 className="text-sm font-semibold text-[var(--hira-ink)]">
                 1. Public Preview (Auto-Watermarked)
               </h3>
-              <div className="inline-flex rounded-[6px] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-0.5">
+              <div className="inline-flex gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-1">
                 <button
                   type="button"
+                  aria-pressed={previewMode === "upload"}
                   onClick={() => setPreviewMode("upload")}
                   className={cn(
-                    "cursor-pointer rounded-[4px] px-2.5 py-1 text-xs font-medium",
+                    "inline-flex min-h-11 cursor-pointer items-center rounded-[6px] px-3 py-2 text-xs font-medium transition-colors",
                     previewMode === "upload"
                       ? "bg-[var(--hira-cta-bg)] text-[var(--hira-cta-text)]"
-                      : "text-[var(--hira-ink-secondary)]"
+                      : "text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
                   )}
                 >
                   Upload Image
                 </button>
                 <button
                   type="button"
+                  aria-pressed={previewMode === "link"}
                   onClick={() => setPreviewMode("link")}
                   className={cn(
-                    "cursor-pointer rounded-[4px] px-2.5 py-1 text-xs font-medium",
+                    "inline-flex min-h-11 cursor-pointer items-center rounded-[6px] px-3 py-2 text-xs font-medium transition-colors",
                     previewMode === "link"
                       ? "bg-[var(--hira-cta-bg)] text-[var(--hira-cta-text)]"
-                      : "text-[var(--hira-ink-secondary)]"
+                      : "text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
                   )}
                 >
                   View-Only URL
@@ -1705,7 +1709,7 @@ function OpportunityDetailInner({
             type="button"
             aria-label="Close proposal modal"
             onClick={closeProposalModal}
-            className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+            className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -1957,7 +1961,7 @@ function OpportunityDetailInner({
             type="button"
             aria-label="Close hire modal"
             onClick={closeHireModal}
-            className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+            className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -2048,7 +2052,7 @@ function OpportunityDetailInner({
                       },
                     ])
                   }
-                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-[var(--hira-ink)] underline"
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-[var(--hira-radius-control)] px-2 text-xs font-medium text-[var(--hira-ink)] underline"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   Add milestone
@@ -2075,7 +2079,7 @@ function OpportunityDetailInner({
                     )
                   }
                   placeholder="Milestone title"
-                  className="min-h-10 flex-1 text-base md:text-sm"
+                  className="min-h-11 flex-1 text-base md:text-sm"
                 />
                 <Input
                   aria-label={`Milestone ${idx + 1} amount`}
@@ -2090,7 +2094,7 @@ function OpportunityDetailInner({
                     )
                   }
                   placeholder="500"
-                  className="tabular-money min-h-10 w-full text-base md:text-sm sm:w-28"
+                  className="tabular-money min-h-11 w-full text-base md:text-sm sm:w-28"
                 />
                 {hireMilestones.length > 2 ? (
                   <button
@@ -2101,7 +2105,7 @@ function OpportunityDetailInner({
                         prev.filter((m) => m.id !== milestone.id)
                       )
                     }
-                    className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-[var(--hira-ink-muted)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-danger-text)]"
+                    className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-[var(--hira-ink-muted)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-danger-text)]"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
