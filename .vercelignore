@@ -1,0 +1,19 @@
+# Non-production design sources and legacy archives
+_archive/
+Assets/
+*.docx
+
+# Tests and GitHub Actions cron script (not used in Vercel runtime/build)
+tests/
+vitest.config.mts
+scripts/
+.github/
+
+# Local artifacts and env secrets
+.next/
+node_modules/
+coverage/
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
