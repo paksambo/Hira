@@ -2,6 +2,8 @@ import { neon } from "@neondatabase/serverless";
 import { drizzle, type NeonHttpDatabase } from "drizzle-orm/neon-http";
 import * as schema from "./schema";
 
+export { closeRlsPool, withRlsContext, type RlsContext, type RlsDb } from "./rls";
+
 let cachedDb: NeonHttpDatabase<typeof schema> | undefined;
 
 export function getDb(): NeonHttpDatabase<typeof schema> {
