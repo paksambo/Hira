@@ -1355,4 +1355,247 @@ describe("Opportunities API end-to-end flows (T-18)", () => {
     );
     expect(dupProp.status).toBe(409);
   });
+
+  it("F-07 deep hardening: blocks same-wallet sybil submit/propose/select/hire, per-bounty cap (50), concurrent races, and rate limits", async () => {
+    const SAME_WALLET_ALT = {
+      ...TALENT_USER,
+      id: "user_company_alt",
+      privyUserId: "did:privy:company_alt",
+      walletAddress: COMPANY_USER.walletAddress,
+      displayName: "Company Alt Account",
+    };
+    state.users.push(SAME_WALLET_ALT);
+
+    state.activeUser = COMPANY_USER;
+    const bountyRes = await postOpportunity(
+      new Request("http://localhost/api/opportunities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({
+          title: "Deep F-07 Bounty",
+          companyName: "Acme Labs",
+          description: "Testing same-wallet sybil, per-bounty cap, and concurrent race guards.",
+          category: "TECH",
+          jobType: "BOUNTY",
+          budgetAmount: "400",
+          chainId: 8453,
+          tokenSymbol: "USDC",
+        }),
+      })
+    );
+    const { opportunity: bounty } = await bountyRes.json();
+
+    // Same-wallet alternate account cannot submit to creator's bounty -> 409
+    state.activeUser = SAME_WALLET_ALT;
+    const sameWalletSub = await postSubmission(
+      new Request(`http://localhost/api/opportunities/${bounty.id}/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer alt" },
+        body: JSON.stringify({
+          previewUrl: "data:image/png;base64,iVBORw0KGgo=",
+          masterUrl: "https://github.com/acme/sybil-entry",
+        }),
+      }),
+      { params: Promise.resolve({ id: bounty.id }) }
+    );
+    expect(sameWalletSub.status).toBe(409);
+
+    // Defensive check: even if a same-wallet submission exists, select-winner rejects -> 409
+    state.submissions.push({
+      id: "sub_sybil_seeded",
+      opportunityId: bounty.id,
+      talentId: SAME_WALLET_ALT.id,
+      previewUrl: "data:image/png;base64,iVBORw0KGgo=",
+      previewSummary: null,
+      masterCiphertext: "c",
+      masterIv: "i",
+      masterAuthTag: "t",
+      proofSha256: "a".repeat(64),
+      status: "SUBMITTED",
+      invoiceId: null,
+      createdAt: new Date(),
+    });
+    state.activeUser = COMPANY_USER;
+    const sybilWin = await postSelectWinner(
+      new Request(`http://localhost/api/opportunities/${bounty.id}/select-winner`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({ submissionId: "sub_sybil_seeded" }),
+      }),
+      { params: Promise.resolve({ id: bounty.id }) }
+    );
+    expect(sybilWin.status).toBe(409);
+
+    // Parallel submissions from same user serialize via in-flight guard -> [201, 409]
+    state.activeUser = TALENT_USER;
+    const [raceSubA, raceSubB] = await Promise.all([
+      postSubmission(
+        new Request(`http://localhost/api/opportunities/${bounty.id}/submissions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer talent" },
+          body: JSON.stringify({
+            previewUrl: "data:image/png;base64,iVBORw0KGgo=",
+            masterUrl: "https://github.com/raka/race-a",
+          }),
+        }),
+        { params: Promise.resolve({ id: bounty.id }) }
+      ),
+      postSubmission(
+        new Request(`http://localhost/api/opportunities/${bounty.id}/submissions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer talent" },
+          body: JSON.stringify({
+            previewUrl: "data:image/png;base64,iVBORw0KGgo=",
+            masterUrl: "https://github.com/raka/race-b",
+          }),
+        }),
+        { params: Promise.resolve({ id: bounty.id }) }
+      ),
+    ]);
+    expect([raceSubA.status, raceSubB.status].sort()).toEqual([201, 409]);
+
+    // Per-bounty total cap (50 submissions across users) -> 51st rejected with 409
+    while (state.submissions.filter((s) => s.opportunityId === bounty.id).length < 50) {
+      state.submissions.push({
+        id: `sub_fill_${state.submissions.length}`,
+        opportunityId: bounty.id,
+        talentId: `user_other_${state.submissions.length}`,
+        previewUrl: "data:image/png;base64,iVBORw0KGgo=",
+        previewSummary: null,
+        masterCiphertext: "c",
+        masterIv: "i",
+        masterAuthTag: "t",
+        proofSha256: "b".repeat(64),
+        status: "SUBMITTED",
+        invoiceId: null,
+        createdAt: new Date(),
+      });
+    }
+    state.activeUser = OTHER_USER;
+    const capExceededSub = await postSubmission(
+      new Request(`http://localhost/api/opportunities/${bounty.id}/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer other" },
+        body: JSON.stringify({
+          previewUrl: "data:image/png;base64,iVBORw0KGgo=",
+          masterUrl: "https://github.com/other/entry-51",
+        }),
+      }),
+      { params: Promise.resolve({ id: bounty.id }) }
+    );
+    expect(capExceededSub.status).toBe(409);
+
+    // Contract: same-wallet self-proposal, same-wallet hire, and parallel duplicate proposal race
+    state.activeUser = COMPANY_USER;
+    const contractRes = await postOpportunity(
+      new Request("http://localhost/api/opportunities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({
+          title: "Deep F-07 Contract",
+          companyName: "Acme Labs",
+          description: "Testing same-wallet proposal/hire and concurrent proposal race.",
+          category: "TECH",
+          jobType: "CONTRACT",
+          budgetAmount: "900",
+          chainId: 8453,
+          tokenSymbol: "USDC",
+        }),
+      })
+    );
+    const { opportunity: contract } = await contractRes.json();
+
+    state.activeUser = SAME_WALLET_ALT;
+    const sybilProp = await postProposal(
+      new Request(`http://localhost/api/opportunities/${contract.id}/proposals`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer alt" },
+        body: JSON.stringify({
+          pitch: "Same wallet alternate account trying to propose.",
+          portfolioUrl: "https://github.com/acme/alt-portfolio",
+          proposedBudgetAmount: "900",
+        }),
+      }),
+      { params: Promise.resolve({ id: contract.id }) }
+    );
+    expect(sybilProp.status).toBe(409);
+
+    // Defensive check: seeded same-wallet proposal cannot be hired -> 409
+    state.proposals.push({
+      id: "prop_sybil_seeded",
+      opportunityId: contract.id,
+      talentId: SAME_WALLET_ALT.id,
+      pitch: "Seeded sybil proposal.",
+      portfolioUrl: "https://github.com/acme/alt",
+      proposedBudgetUnits: "900000000",
+      status: "PENDING",
+      invoiceId: null,
+      createdAt: new Date(),
+    });
+    state.activeUser = COMPANY_USER;
+    const sybilHire = await postHire(
+      new Request(`http://localhost/api/opportunities/${contract.id}/hire`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({ proposalId: "prop_sybil_seeded" }),
+      }),
+      { params: Promise.resolve({ id: contract.id }) }
+    );
+    expect(sybilHire.status).toBe(409);
+
+    // Parallel duplicate proposals from the same talent -> [201, 409]
+    state.activeUser = TALENT_USER;
+    const [racePropA, racePropB] = await Promise.all([
+      postProposal(
+        new Request(`http://localhost/api/opportunities/${contract.id}/proposals`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer talent" },
+          body: JSON.stringify({
+            pitch: "Concurrent proposal attempt A for contract.",
+            portfolioUrl: "https://github.com/raka/race-prop-a",
+            proposedBudgetAmount: "900",
+          }),
+        }),
+        { params: Promise.resolve({ id: contract.id }) }
+      ),
+      postProposal(
+        new Request(`http://localhost/api/opportunities/${contract.id}/proposals`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer talent" },
+          body: JSON.stringify({
+            pitch: "Concurrent proposal attempt B for contract.",
+            portfolioUrl: "https://github.com/raka/race-prop-b",
+            proposedBudgetAmount: "900",
+          }),
+        }),
+        { params: Promise.resolve({ id: contract.id }) }
+      ),
+    ]);
+    expect([racePropA.status, racePropB.status].sort()).toEqual([201, 409]);
+
+    // Per-user rate limit on POST /api/opportunities (10/min -> 11th returns 429)
+    resetRateLimiterForTests();
+    state.activeUser = COMPANY_USER;
+    let lastStatus = 201;
+    for (let i = 0; i < 11; i += 1) {
+      const res = await postOpportunity(
+        new Request("http://localhost/api/opportunities", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+          body: JSON.stringify({
+            title: `Rate Limit Test Bounty ${i}`,
+            companyName: "Acme Labs",
+            description: "Checking authenticated write rate limit.",
+            category: "TECH",
+            jobType: "BOUNTY",
+            budgetAmount: "100",
+            chainId: 8453,
+            tokenSymbol: "USDC",
+          }),
+        })
+      );
+      lastStatus = res.status;
+    }
+    expect(lastStatus).toBe(429);
+  });
 });

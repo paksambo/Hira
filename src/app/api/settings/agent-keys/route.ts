@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -7,6 +7,8 @@ import { agentApiKeys } from "@/db/schema";
 import { AGENT_SCOPES, generateAgentApiKey } from "@/lib/agent-auth";
 import { AuthError, getOrCreateAuthenticatedUser } from "@/lib/auth";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+
+const MAX_ACTIVE_AGENT_KEYS = 10;
 
 const createAgentKeySchema = z.object({
   name: z
@@ -96,6 +98,22 @@ export async function POST(request: Request) {
 
     const { plainKey, prefix, keyHash } = generateAgentApiKey();
     const db = getDb();
+
+    const activeKeys = await db
+      .select({ id: agentApiKeys.id })
+      .from(agentApiKeys)
+      .where(
+        and(eq(agentApiKeys.userId, user.id), isNull(agentApiKeys.revokedAt))
+      );
+
+    if (activeKeys.length >= MAX_ACTIVE_AGENT_KEYS) {
+      return NextResponse.json(
+        {
+          error: `Maximum of ${MAX_ACTIVE_AGENT_KEYS} active agent API keys reached. Revoke an unused key before creating a new one.`,
+        },
+        { status: 409, headers: { "Cache-Control": "no-store" } }
+      );
+    }
 
     const [created] = await db
       .insert(agentApiKeys)

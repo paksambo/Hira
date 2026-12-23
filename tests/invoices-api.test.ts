@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { invoices, milestones, paymentAttempts } from "@/db/schema";
+import { invoices, milestones, opportunities, paymentAttempts } from "@/db/schema";
 import { resetRateLimiterForTests } from "@/lib/rate-limit";
 
 const TEST_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -28,12 +28,14 @@ function createFakeDb() {
   const store = {
     invoices: [] as Row[],
     milestones: [] as Row[],
+    opportunities: [] as Row[],
     paymentAttempts: [] as Row[],
   };
 
   function tableList(table: unknown): Row[] {
     if (table === invoices) return store.invoices;
     if (table === milestones) return store.milestones;
+    if (table === opportunities) return store.opportunities;
     if (table === paymentAttempts) return store.paymentAttempts;
     return [];
   }
@@ -320,6 +322,10 @@ describe("Invoices API (T-11)", () => {
     expect(listJson.stats.activeCount).toBe(0);
 
     // F-01: Opportunity-linked invoice with COMPLETED handover hides handover from unauthenticated viewers
+    fakeDb.store.opportunities.push({
+      id: "opp_bounty_2",
+      creatorId: USER_1.id,
+    });
     const createdReq = new Request("http://localhost/api/invoices", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -371,5 +377,64 @@ describe("Invoices API (T-11)", () => {
       url: "https://github.com/hira/bounty-master",
       note: "secret-pass",
     });
+  });
+
+  it("F-07 deep hardening: validates opportunityId existence/ownership and enforces per-user invoice creation rate limit", async () => {
+    // Nonexistent opportunityId -> 404 (no FK 500)
+    const missingOppRes = await createInvoice(
+      new Request("http://localhost/api/invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "INVOICE",
+          paymentType: "FULL",
+          title: "Missing Opportunity Invoice",
+          opportunityId: "opp_missing",
+          recipientAddress: USER_1.walletAddress,
+          targetChainId: 8453,
+          targetTokenAddress: BASE_USDC,
+          amountUnits: "100000000",
+        }),
+      })
+    );
+    expect(missingOppRes.status).toBe(404);
+
+    // Foreign opportunityId -> 403
+    fakeDb.store.opportunities.push({
+      id: "opp_foreign",
+      creatorId: "user_someone_else",
+    });
+    const foreignOppRes = await createInvoice(
+      new Request("http://localhost/api/invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "INVOICE",
+          paymentType: "FULL",
+          title: "Foreign Opportunity Invoice",
+          opportunityId: "opp_foreign",
+          recipientAddress: USER_1.walletAddress,
+          targetChainId: 8453,
+          targetTokenAddress: BASE_USDC,
+          amountUnits: "100000000",
+        }),
+      })
+    );
+    expect(foreignOppRes.status).toBe(403);
+
+    // Per-user rate limit on POST /api/invoices (20/min -> 21st returns 429)
+    resetRateLimiterForTests();
+    let lastStatus = 200;
+    for (let i = 0; i < 21; i += 1) {
+      const res = await createInvoice(
+        new Request("http://localhost/api/invoices", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ invalid: true }),
+        })
+      );
+      lastStatus = res.status;
+    }
+    expect(lastStatus).toBe(429);
   });
 });

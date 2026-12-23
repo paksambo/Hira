@@ -11,6 +11,7 @@ import {
   PAYMENT_TYPES,
   invoices,
   milestones,
+  opportunities,
   paymentAttempts,
   type Invoice,
   type InvoiceStatus,
@@ -30,7 +31,7 @@ const milestoneInputSchema = z.object({
     .max(120, "Milestone title must be 120 characters or fewer."),
   amountUnits: z.string().trim().optional(),
   amount: z.string().trim().optional(),
-  handoverUrl: z.string().trim().nullable().optional(),
+  handoverUrl: z.string().trim().max(2048).nullable().optional(),
   handoverNote: z.string().trim().max(500).nullable().optional(),
 });
 
@@ -55,7 +56,7 @@ const createInvoiceSchema = z.object({
   expiresAt: z.string().datetime().optional(),
   amountUnits: z.string().trim().optional(),
   amount: z.string().trim().optional(),
-  handoverUrl: z.string().trim().nullable().optional(),
+  handoverUrl: z.string().trim().max(2048).nullable().optional(),
   handoverNote: z.string().trim().max(500).nullable().optional(),
   milestones: z.array(milestoneInputSchema).optional(),
 });
@@ -392,6 +393,28 @@ export async function POST(request: Request) {
         { error: "Expiry timestamp must be in the future." },
         { status: 400 }
       );
+    }
+
+    if (data.opportunityId) {
+      const db = getDb();
+      const [opp] = await db
+        .select({ id: opportunities.id, creatorId: opportunities.creatorId })
+        .from(opportunities)
+        .where(eq(opportunities.id, data.opportunityId))
+        .limit(1);
+
+      if (!opp) {
+        return NextResponse.json(
+          { error: "Referenced opportunity was not found." },
+          { status: 404 }
+        );
+      }
+      if (opp.creatorId !== user.id) {
+        return NextResponse.json(
+          { error: "You can only link invoices to opportunities you created." },
+          { status: 403 }
+        );
+      }
     }
 
     let rawMilestones: z.infer<typeof milestoneInputSchema>[];

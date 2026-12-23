@@ -5,12 +5,17 @@ import { z } from "zod";
 import { isSupportedChainId } from "@/config/chains";
 import { SUPPORTED_TOKEN_SYMBOLS } from "@/config/tokens";
 import { getDb } from "@/db";
-import { opportunities, proposals } from "@/db/schema";
-import { resolveTargetToken } from "@/app/api/opportunities/_lib";
+import { opportunities, proposals, users } from "@/db/schema";
+import {
+  isUniqueViolationError,
+  resolveTargetToken,
+} from "@/app/api/opportunities/_lib";
 import { AgentAuthError, authenticateAgentRequest } from "@/lib/agent-auth";
 import { parseTokenAmount, toBigIntUnits } from "@/lib/money";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { verifySafeUrl } from "@/lib/url-safety";
+
+const inFlightAgentProposals = new Set<string>();
 
 const agentProposalSchema = z
   .object({
@@ -20,7 +25,11 @@ const agentProposalSchema = z
       .trim()
       .min(10, "Proposal pitch must be at least 10 characters.")
       .max(4000, "Proposal pitch must be 4000 characters or fewer."),
-    portfolioUrl: z.string().trim().min(1, "Portfolio URL is required."),
+    portfolioUrl: z
+      .string()
+      .trim()
+      .min(1, "Portfolio URL is required.")
+      .max(2048, "Portfolio URL is too long."),
     proposedBudgetUnits: z.string().trim().optional(),
     proposedBudget: z.string().trim().optional(),
     chainId: z
@@ -39,6 +48,7 @@ const agentProposalSchema = z
   );
 
 export async function POST(request: Request) {
+  let inFlightKey: string | null = null;
   try {
     const { user, apiKey } = await authenticateAgentRequest(
       request,
@@ -51,6 +61,16 @@ export async function POST(request: Request) {
     });
     if (!rate.allowed) {
       return rateLimitResponse(rate);
+    }
+
+    // Secondary per-user limit prevents bypassing rate limits by rotating multiple API keys.
+    const userRate = checkRateLimit({
+      key: `proposals-create:${user.id}`,
+      limit: 15,
+      windowMs: 60_000,
+    });
+    if (!userRate.allowed) {
+      return rateLimitResponse(userRate);
     }
 
     let rawBody: unknown;
@@ -75,6 +95,26 @@ export async function POST(request: Request) {
     }
 
     const data = parsed.data;
+
+    const oppRate = checkRateLimit({
+      key: `proposals-opp:${data.opportunityId}`,
+      limit: 30,
+      windowMs: 60_000,
+    });
+    if (!oppRate.allowed) {
+      return rateLimitResponse(oppRate);
+    }
+
+    const lockKey = `${data.opportunityId}:${user.id}`;
+    if (inFlightAgentProposals.has(lockKey)) {
+      return NextResponse.json(
+        { error: "A proposal for this contract is already being processed." },
+        { status: 409, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    inFlightAgentProposals.add(lockKey);
+    inFlightKey = lockKey;
+
     const safety = await verifySafeUrl(data.portfolioUrl);
     if (!safety.safe || !safety.normalizedUrl) {
       const isUnconfigured = safety.reason === "SAFETY_SCAN_UNCONFIGURED";
@@ -100,10 +140,14 @@ export async function POST(request: Request) {
         jobType: opportunities.jobType,
         status: opportunities.status,
         creatorId: opportunities.creatorId,
+        creatorWalletAddress: users.walletAddress,
+        budgetChainId: opportunities.budgetChainId,
+        budgetTokenSymbol: opportunities.budgetTokenSymbol,
         compensationText: opportunities.compensationText,
         deadlineAt: opportunities.deadlineAt,
       })
       .from(opportunities)
+      .leftJoin(users, eq(opportunities.creatorId, users.id))
       .where(eq(opportunities.id, data.opportunityId))
       .limit(1);
 
@@ -138,7 +182,13 @@ export async function POST(request: Request) {
       );
     }
 
-    if (opportunity.creatorId === user.id) {
+    if (
+      opportunity.creatorId === user.id ||
+      (opportunity.creatorWalletAddress &&
+        user.walletAddress &&
+        opportunity.creatorWalletAddress.toLowerCase() ===
+          user.walletAddress.toLowerCase())
+    ) {
       return NextResponse.json(
         { error: "You cannot submit a proposal to your own opportunity." },
         { status: 409 }
@@ -166,8 +216,9 @@ export async function POST(request: Request) {
     const tokenRes = resolveTargetToken({
       chainId: data.chainId,
       tokenSymbol: data.tokenSymbol,
-      fallbackChainId: user.defaultPayoutChainId,
-      fallbackTokenSymbol: user.defaultPayoutToken,
+      fallbackChainId: opportunity.budgetChainId ?? user.defaultPayoutChainId,
+      fallbackTokenSymbol:
+        opportunity.budgetTokenSymbol ?? user.defaultPayoutToken,
       compensationText: opportunity.compensationText,
     });
     if (!tokenRes.ok) {
@@ -205,27 +256,50 @@ export async function POST(request: Request) {
       );
     }
 
-    const [created] = await db
-      .insert(proposals)
-      .values({
-        id: nanoid(),
-        opportunityId: opportunity.id,
-        talentId: user.id,
-        pitch: data.pitch,
-        portfolioUrl: safety.normalizedUrl,
-        proposedBudgetUnits: budgetUnits.toString(),
-        status: "PENDING",
-      })
-      .returning({
-        id: proposals.id,
-        opportunityId: proposals.opportunityId,
-        talentId: proposals.talentId,
-        pitch: proposals.pitch,
-        portfolioUrl: proposals.portfolioUrl,
-        proposedBudgetUnits: proposals.proposedBudgetUnits,
-        status: proposals.status,
-        createdAt: proposals.createdAt,
-      });
+    let created:
+      | {
+          id: string;
+          opportunityId: string;
+          talentId: string;
+          pitch: string;
+          portfolioUrl: string;
+          proposedBudgetUnits: string;
+          status: string;
+          createdAt: Date;
+        }
+      | undefined;
+
+    try {
+      [created] = await db
+        .insert(proposals)
+        .values({
+          id: nanoid(),
+          opportunityId: opportunity.id,
+          talentId: user.id,
+          pitch: data.pitch,
+          portfolioUrl: safety.normalizedUrl,
+          proposedBudgetUnits: budgetUnits.toString(),
+          status: "PENDING",
+        })
+        .returning({
+          id: proposals.id,
+          opportunityId: proposals.opportunityId,
+          talentId: proposals.talentId,
+          pitch: proposals.pitch,
+          portfolioUrl: proposals.portfolioUrl,
+          proposedBudgetUnits: proposals.proposedBudgetUnits,
+          status: proposals.status,
+          createdAt: proposals.createdAt,
+        });
+    } catch (insertError) {
+      if (isUniqueViolationError(insertError)) {
+        return NextResponse.json(
+          { error: "You have already submitted a proposal to this contract." },
+          { status: 409, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+      throw insertError;
+    }
 
     return NextResponse.json(
       { proposal: created },
@@ -242,5 +316,9 @@ export async function POST(request: Request) {
       { error: "Unable to submit proposal." },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
+  } finally {
+    if (inFlightKey) {
+      inFlightAgentProposals.delete(inFlightKey);
+    }
   }
 }

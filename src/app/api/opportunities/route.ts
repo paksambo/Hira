@@ -155,6 +155,15 @@ export async function POST(request: Request) {
       return rateLimitResponse(rate);
     }
 
+    const hourlyRate = checkRateLimit({
+      key: `opportunities-create-hourly:${user.id}`,
+      limit: 50,
+      windowMs: 3_600_000,
+    });
+    if (!hourlyRate.allowed) {
+      return rateLimitResponse(hourlyRate);
+    }
+
     let rawBody: unknown;
     try {
       rawBody = await request.json();

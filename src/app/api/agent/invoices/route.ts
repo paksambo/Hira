@@ -5,7 +5,7 @@ import { z } from "zod";
 import { isSupportedChainId } from "@/config/chains";
 import { getTokenBySymbol, SUPPORTED_TOKEN_SYMBOLS } from "@/config/tokens";
 import { getDb } from "@/db";
-import { invoices, milestones, PAYMENT_TYPES } from "@/db/schema";
+import { invoices, milestones, opportunities, PAYMENT_TYPES } from "@/db/schema";
 import { AgentAuthError, authenticateAgentRequest } from "@/lib/agent-auth";
 import { encryptHandover } from "@/lib/crypto";
 import {
@@ -22,7 +22,7 @@ const milestoneInputSchema = z.object({
   title: z.string().trim().min(2).max(120),
   amount: z.string().trim().optional(),
   amountUnits: z.string().trim().optional(),
-  handoverUrl: z.string().trim().optional(),
+  handoverUrl: z.string().trim().max(2048).optional(),
   handoverNote: z.string().trim().max(500).optional(),
 });
 
@@ -42,7 +42,7 @@ const createAgentInvoiceSchema = z.object({
   paymentType: z.enum(PAYMENT_TYPES).default("FULL"),
   amount: z.string().trim().optional(),
   amountUnits: z.string().trim().optional(),
-  handoverUrl: z.string().trim().optional(),
+  handoverUrl: z.string().trim().max(2048).optional(),
   handoverNote: z.string().trim().max(500).optional(),
   milestones: z.array(milestoneInputSchema).min(2).max(5).optional(),
   expiresInDays: z.number().int().min(1).max(30).default(7),
@@ -226,6 +226,16 @@ export async function POST(request: Request) {
       return rateLimitResponse(rate);
     }
 
+    // Secondary per-user limit prevents bypassing rate limits via multiple API keys.
+    const userRate = checkRateLimit({
+      key: `invoices-create:${user.id}`,
+      limit: 20,
+      windowMs: 60_000,
+    });
+    if (!userRate.allowed) {
+      return rateLimitResponse(userRate);
+    }
+
     let rawBody: unknown;
     try {
       rawBody = await request.json();
@@ -282,6 +292,31 @@ export async function POST(request: Request) {
         },
         { status: 400 }
       );
+    }
+
+    if (data.opportunityId) {
+      const db = getDb();
+      const [opp] = await db
+        .select({ id: opportunities.id, creatorId: opportunities.creatorId })
+        .from(opportunities)
+        .where(eq(opportunities.id, data.opportunityId))
+        .limit(1);
+
+      if (!opp) {
+        return NextResponse.json(
+          { error: "Referenced opportunity was not found." },
+          { status: 404, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+      if (opp.creatorId !== user.id) {
+        return NextResponse.json(
+          {
+            error:
+              "You can only link invoices to opportunities you created.",
+          },
+          { status: 403, headers: { "Cache-Control": "no-store" } }
+        );
+      }
     }
 
     const preparedMilestones: Array<{

@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { isSupportedChainId, type SupportedChainId } from "@/config/chains";
 import {
@@ -7,7 +7,14 @@ import {
   type TokenConfig,
 } from "@/config/tokens";
 import { getDb } from "@/db";
-import { opportunities, submissions, type Opportunity, type User } from "@/db/schema";
+import {
+  invoices,
+  opportunities,
+  submissions,
+  users,
+  type Opportunity,
+  type User,
+} from "@/db/schema";
 import {
   AuthError,
   extractAccessToken,
@@ -66,10 +73,17 @@ export async function getReputationMap(
       })
       .from(submissions)
       .innerJoin(opportunities, eq(submissions.opportunityId, opportunities.id))
+      .leftJoin(users, eq(opportunities.creatorId, users.id))
+      .leftJoin(invoices, eq(submissions.invoiceId, invoices.id))
       .where(
         and(
           eq(submissions.status, "PAID"),
           ne(submissions.talentId, opportunities.creatorId),
+          or(
+            isNull(invoices.id),
+            isNull(users.id),
+            sql`lower(${invoices.recipientAddress}) <> lower(${users.walletAddress})`
+          ),
           inArray(opportunities.creatorId, uniqueIds)
         )
       )
@@ -279,6 +293,16 @@ export function resolveOpportunityPayoutUnits(
     ok: false,
     error: "A valid payout amount is required for this opportunity.",
   };
+}
+
+export function isUniqueViolationError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { code?: unknown; cause?: unknown };
+  if (err.code === "23505") return true;
+  if (err.cause && typeof err.cause === "object") {
+    return (err.cause as { code?: unknown }).code === "23505";
+  }
+  return false;
 }
 
 export function handleOpportunityApiError(

@@ -14,6 +14,7 @@ import {
   getReputationMap,
   handleOpportunityApiError,
 } from "../_lib";
+import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -21,6 +22,15 @@ interface RouteContext {
 
 export async function GET(request: Request, context: RouteContext) {
   try {
+    const rate = checkRateLimit({
+      key: `opportunities-detail-get:${getClientIp(request)}`,
+      limit: 120,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
+
     const { id } = await context.params;
     const db = getDb();
 
@@ -67,6 +77,7 @@ export async function GET(request: Request, context: RouteContext) {
             .leftJoin(invoices, eq(submissions.invoiceId, invoices.id))
             .where(eq(submissions.opportunityId, opp.id))
             .orderBy(desc(submissions.createdAt))
+            .limit(100)
         : [];
 
     const sanitizedSubmissions = submissionRows.map((row) => {

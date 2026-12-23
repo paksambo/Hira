@@ -1,9 +1,9 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { opportunities, submissions } from "@/db/schema";
+import { opportunities, submissions, users } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
 import { encryptHandover, sha256Hex } from "@/lib/crypto";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
@@ -14,11 +14,17 @@ const DATA_IMAGE_URI_REGEX =
   /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
 const MAX_DATA_URI_LENGTH = 1_500_000;
 const MAX_SUBMISSIONS_PER_USER_PER_BOUNTY = 3;
+const MAX_SUBMISSIONS_PER_BOUNTY = 50;
+const inFlightSubmissions = new Set<string>();
 
 const submissionSchema = z.object({
   previewUrl: z.string().trim().min(1, "Preview URL or watermarked image is required."),
   previewSummary: z.string().trim().max(500).optional().nullable(),
-  masterUrl: z.string().trim().min(1, "Locked master link is required."),
+  masterUrl: z
+    .string()
+    .trim()
+    .min(1, "Locked master link is required.")
+    .max(2048, "Locked master link is too long."),
   masterNote: z.string().trim().max(1000).optional().nullable(),
 });
 
@@ -27,6 +33,7 @@ interface RouteContext {
 }
 
 export async function POST(request: Request, context: RouteContext) {
+  let inFlightKey: string | null = null;
   try {
     const user = await getOrCreateAuthenticatedUser(request);
     const rate = checkRateLimit({
@@ -38,7 +45,25 @@ export async function POST(request: Request, context: RouteContext) {
       return rateLimitResponse(rate);
     }
 
+    const hourlyRate = checkRateLimit({
+      key: `submissions-create-hourly:${user.id}`,
+      limit: 30,
+      windowMs: 3_600_000,
+    });
+    if (!hourlyRate.allowed) {
+      return rateLimitResponse(hourlyRate);
+    }
+
     const { id } = await context.params;
+    const bountyRate = checkRateLimit({
+      key: `submissions-bounty:${id}`,
+      limit: 25,
+      windowMs: 60_000,
+    });
+    if (!bountyRate.allowed) {
+      return rateLimitResponse(bountyRate);
+    }
+
     const db = getDb();
 
     const [opp] = await db
@@ -62,6 +87,22 @@ export async function POST(request: Request, context: RouteContext) {
         { status: 409 }
       );
     }
+    if (opp.creatorId && user.walletAddress) {
+      const [creator] = await db
+        .select({ walletAddress: users.walletAddress })
+        .from(users)
+        .where(eq(users.id, opp.creatorId))
+        .limit(1);
+      if (
+        creator?.walletAddress &&
+        creator.walletAddress.toLowerCase() === user.walletAddress.toLowerCase()
+      ) {
+        return NextResponse.json(
+          { error: "You cannot submit work to a bounty created by your own wallet." },
+          { status: 409 }
+        );
+      }
+    }
     if (opp.status !== "ACTIVE") {
       return NextResponse.json(
         { error: "This bounty is no longer accepting submissions." },
@@ -75,17 +116,35 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
-    const existingUserSubmissions = await db
-      .select({ id: submissions.id })
-      .from(submissions)
-      .where(
-        and(
-          eq(submissions.opportunityId, opp.id),
-          eq(submissions.talentId, user.id)
-        )
+    const lockKey = `${opp.id}:${user.id}`;
+    if (inFlightSubmissions.has(lockKey)) {
+      return NextResponse.json(
+        { error: "A submission for this bounty is already being processed." },
+        { status: 409 }
       );
+    }
+    inFlightSubmissions.add(lockKey);
+    inFlightKey = lockKey;
 
-    if (existingUserSubmissions.length >= MAX_SUBMISSIONS_PER_USER_PER_BOUNTY) {
+    const existingBountySubmissions = await db
+      .select({ id: submissions.id, talentId: submissions.talentId })
+      .from(submissions)
+      .where(eq(submissions.opportunityId, opp.id));
+
+    if (existingBountySubmissions.length >= MAX_SUBMISSIONS_PER_BOUNTY) {
+      return NextResponse.json(
+        {
+          error: `This bounty has reached the maximum of ${MAX_SUBMISSIONS_PER_BOUNTY} submissions.`,
+        },
+        { status: 409 }
+      );
+    }
+
+    const existingUserCount = existingBountySubmissions.filter(
+      (row) => row.talentId === user.id
+    ).length;
+
+    if (existingUserCount >= MAX_SUBMISSIONS_PER_USER_PER_BOUNTY) {
       return NextResponse.json(
         {
           error: `You have reached the maximum of ${MAX_SUBMISSIONS_PER_USER_PER_BOUNTY} submissions for this bounty.`,
@@ -178,6 +237,34 @@ export async function POST(request: Request, context: RouteContext) {
       `${normalizedPreviewUrl}|${masterCheck.normalizedUrl}|${user.walletAddress.toLowerCase()}|${createdAt.toISOString()}`
     );
 
+    // Re-verify per-bounty and per-user quotas after async URL verification to narrow TOCTOU windows.
+    const latestBountySubmissions = await db
+      .select({ id: submissions.id, talentId: submissions.talentId })
+      .from(submissions)
+      .where(eq(submissions.opportunityId, opp.id));
+
+    if (latestBountySubmissions.length >= MAX_SUBMISSIONS_PER_BOUNTY) {
+      return NextResponse.json(
+        {
+          error: `This bounty has reached the maximum of ${MAX_SUBMISSIONS_PER_BOUNTY} submissions.`,
+        },
+        { status: 409 }
+      );
+    }
+
+    const latestUserCount = latestBountySubmissions.filter(
+      (row) => row.talentId === user.id
+    ).length;
+
+    if (latestUserCount >= MAX_SUBMISSIONS_PER_USER_PER_BOUNTY) {
+      return NextResponse.json(
+        {
+          error: `You have reached the maximum of ${MAX_SUBMISSIONS_PER_USER_PER_BOUNTY} submissions for this bounty.`,
+        },
+        { status: 409 }
+      );
+    }
+
     const [created] = await db
       .insert(submissions)
       .values({
@@ -209,5 +296,9 @@ export async function POST(request: Request, context: RouteContext) {
     return NextResponse.json({ submission: created }, { status: 201 });
   } catch (error) {
     return handleOpportunityApiError(error, "Unable to submit bounty entry.");
+  } finally {
+    if (inFlightKey) {
+      inFlightSubmissions.delete(inFlightKey);
+    }
   }
 }

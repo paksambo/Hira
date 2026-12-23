@@ -5,15 +5,18 @@ import { z } from "zod";
 import { isSupportedChainId } from "@/config/chains";
 import { SUPPORTED_TOKEN_SYMBOLS } from "@/config/tokens";
 import { getDb } from "@/db";
-import { opportunities, proposals } from "@/db/schema";
+import { opportunities, proposals, users } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { verifySafeUrl } from "@/lib/url-safety";
 import {
   handleOpportunityApiError,
+  isUniqueViolationError,
   parsePositiveUnits,
   resolveTargetToken,
 } from "../../_lib";
+
+const inFlightProposals = new Set<string>();
 
 const createProposalSchema = z
   .object({
@@ -22,7 +25,11 @@ const createProposalSchema = z
       .trim()
       .min(10, "Pitch must be at least 10 characters.")
       .max(3000),
-    portfolioUrl: z.string().trim().min(1, "Portfolio URL is required."),
+    portfolioUrl: z
+      .string()
+      .trim()
+      .min(1, "Portfolio URL is required.")
+      .max(2048, "Portfolio URL is too long."),
     proposedBudgetAmount: z.string().trim().optional().nullable(),
     proposedBudgetUnits: z.string().trim().optional().nullable(),
     chainId: z
@@ -45,6 +52,7 @@ interface RouteContext {
 }
 
 export async function POST(request: Request, context: RouteContext) {
+  let inFlightKey: string | null = null;
   try {
     const user = await getOrCreateAuthenticatedUser(request);
     const rate = checkRateLimit({
@@ -57,6 +65,15 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     const { id } = await context.params;
+    const oppRate = checkRateLimit({
+      key: `proposals-opp:${id}`,
+      limit: 30,
+      windowMs: 60_000,
+    });
+    if (!oppRate.allowed) {
+      return rateLimitResponse(oppRate);
+    }
+
     const db = getDb();
 
     const [opp] = await db
@@ -80,6 +97,22 @@ export async function POST(request: Request, context: RouteContext) {
         { status: 409 }
       );
     }
+    if (opp.creatorId && user.walletAddress) {
+      const [creator] = await db
+        .select({ walletAddress: users.walletAddress })
+        .from(users)
+        .where(eq(users.id, opp.creatorId))
+        .limit(1);
+      if (
+        creator?.walletAddress &&
+        creator.walletAddress.toLowerCase() === user.walletAddress.toLowerCase()
+      ) {
+        return NextResponse.json(
+          { error: "You cannot submit a proposal to a contract created by your own wallet." },
+          { status: 409 }
+        );
+      }
+    }
     if (opp.status !== "ACTIVE") {
       return NextResponse.json(
         { error: "This contract is no longer accepting proposals." },
@@ -92,6 +125,16 @@ export async function POST(request: Request, context: RouteContext) {
         { status: 409 }
       );
     }
+
+    const lockKey = `${opp.id}:${user.id}`;
+    if (inFlightProposals.has(lockKey)) {
+      return NextResponse.json(
+        { error: "A proposal for this contract is already being processed." },
+        { status: 409 }
+      );
+    }
+    inFlightProposals.add(lockKey);
+    inFlightKey = lockKey;
 
     const existingProposals = await db
       .select({ id: proposals.id })
@@ -164,22 +207,53 @@ export async function POST(request: Request, context: RouteContext) {
       return NextResponse.json({ error: budgetRes.error }, { status: 400 });
     }
 
-    const [created] = await db
-      .insert(proposals)
-      .values({
-        id: nanoid(),
-        opportunityId: opp.id,
-        talentId: user.id,
-        pitch: parsed.data.pitch,
-        portfolioUrl: portfolioCheck.normalizedUrl,
-        proposedBudgetUnits: budgetRes.units.toString(),
-        status: "PENDING",
-        invoiceId: null,
-      })
-      .returning();
+    // Re-check duplicate right before insert after async verifySafeUrl, plus DB unique index fallback.
+    const latestExisting = await db
+      .select({ id: proposals.id })
+      .from(proposals)
+      .where(
+        and(eq(proposals.opportunityId, opp.id), eq(proposals.talentId, user.id))
+      )
+      .limit(1);
+
+    if (latestExisting.length > 0) {
+      return NextResponse.json(
+        { error: "You have already submitted a proposal to this contract." },
+        { status: 409 }
+      );
+    }
+
+    let created: typeof proposals.$inferSelect | undefined;
+    try {
+      [created] = await db
+        .insert(proposals)
+        .values({
+          id: nanoid(),
+          opportunityId: opp.id,
+          talentId: user.id,
+          pitch: parsed.data.pitch,
+          portfolioUrl: portfolioCheck.normalizedUrl,
+          proposedBudgetUnits: budgetRes.units.toString(),
+          status: "PENDING",
+          invoiceId: null,
+        })
+        .returning();
+    } catch (insertError) {
+      if (isUniqueViolationError(insertError)) {
+        return NextResponse.json(
+          { error: "You have already submitted a proposal to this contract." },
+          { status: 409 }
+        );
+      }
+      throw insertError;
+    }
 
     return NextResponse.json({ proposal: created }, { status: 201 });
   } catch (error) {
     return handleOpportunityApiError(error, "Unable to submit proposal.");
+  } finally {
+    if (inFlightKey) {
+      inFlightProposals.delete(inFlightKey);
+    }
   }
 }

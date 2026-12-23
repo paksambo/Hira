@@ -250,7 +250,10 @@ export const submissions = pgTable(
     }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("submissions_opportunity_idx").on(t.opportunityId)]
+  (t) => [
+    index("submissions_opportunity_idx").on(t.opportunityId),
+    index("submissions_opportunity_talent_idx").on(t.opportunityId, t.talentId),
+  ]
 );
 
 export const proposals = pgTable(
@@ -272,7 +275,13 @@ export const proposals = pgTable(
     }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("proposals_opportunity_idx").on(t.opportunityId)]
+  (t) => [
+    index("proposals_opportunity_idx").on(t.opportunityId),
+    uniqueIndex("proposals_opportunity_talent_uidx").on(
+      t.opportunityId,
+      t.talentId
+    ),
+  ]
 );
 
 export const agentApiKeys = pgTable(

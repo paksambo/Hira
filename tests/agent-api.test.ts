@@ -45,6 +45,8 @@ const SAMPLE_USER: User = {
 function makeSelectChain(rows: unknown[]) {
   const chain: Record<string, unknown> = {
     from: vi.fn(() => chain),
+    innerJoin: vi.fn(() => chain),
+    leftJoin: vi.fn(() => chain),
     where: vi.fn(() => chain),
     orderBy: vi.fn(() => chain),
     limit: vi.fn(async () => rows),
@@ -265,6 +267,7 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     const insertReturning = vi.fn(async () => [safeRow]);
     const insertValues = vi.fn(() => ({ returning: insertReturning }));
     vi.spyOn(dbModule, "getDb").mockReturnValue({
+      select: vi.fn(() => makeSelectChain([])),
       insert: vi.fn(() => ({ values: insertValues })),
     } as unknown as ReturnType<typeof dbModule.getDb>);
 
@@ -833,5 +836,212 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
       })
     );
     expect(res.status).toBe(409);
+  });
+
+  it("F-07 deep hardening: caps active agent API keys at 10, enforces per-user rate limit across rotated keys, blocks same-wallet & 23505 duplicates, and validates invoice opportunityId", async () => {
+    // 1. Active agent API keys capped at 10 per user -> 409
+    vi.spyOn(authModule, "getOrCreateAuthenticatedUser").mockResolvedValue(
+      SAMPLE_USER
+    );
+    vi.spyOn(dbModule, "getDb").mockReturnValue({
+      select: vi.fn(() =>
+        makeSelectChain(Array.from({ length: 10 }, (_, i) => ({ id: `k_${i}` })))
+      ),
+    } as unknown as ReturnType<typeof dbModule.getDb>);
+
+    const capKeyRes = await postAgentKey(
+      new Request("http://localhost/api/settings/agent-keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Key 11", scopes: ["opportunities:read"] }),
+      })
+    );
+    expect(capKeyRes.status).toBe(409);
+
+    // 2. Agent proposal: same-wallet self-proposal -> 409
+    vi.spyOn(agentAuthModule, "authenticateAgentRequest").mockResolvedValue({
+      user: SAMPLE_USER,
+      apiKey: {
+        id: "key_sybil",
+        userId: SAMPLE_USER.id,
+        name: "Bot",
+        keyPrefix: "hira_sk_1234",
+        keyHash: "hash",
+        scopes: ["proposals:write"],
+        lastUsedAt: new Date(),
+        revokedAt: null,
+        createdAt: new Date(),
+      },
+    });
+    vi.spyOn(urlSafetyModule, "verifySafeUrl").mockResolvedValue({
+      safe: true,
+      normalizedUrl: "https://github.com/nadia",
+      scanStatus: "ALLOWLIST_ONLY",
+    });
+    vi.spyOn(dbModule, "getDb").mockReturnValue({
+      select: vi.fn(() =>
+        makeSelectChain([
+          {
+            id: "opp_same_wallet",
+            origin: "NATIVE",
+            jobType: "CONTRACT",
+            status: "ACTIVE",
+            creatorId: "other_user_same_wallet",
+            creatorWalletAddress: SAMPLE_USER.walletAddress.toUpperCase(),
+            budgetChainId: 8453,
+            budgetTokenSymbol: "USDC",
+            compensationText: "1000 USDC",
+            deadlineAt: null,
+          },
+        ])
+      ),
+    } as unknown as ReturnType<typeof dbModule.getDb>);
+
+    const sameWalletProp = await postAgentProposal(
+      new Request("http://localhost/api/agent/proposals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          opportunityId: "opp_same_wallet",
+          pitch: "Attempting same-wallet self-proposal via agent API.",
+          portfolioUrl: "https://github.com/nadia",
+          proposedBudgetUnits: "1000000000",
+        }),
+      })
+    );
+    expect(sameWalletProp.status).toBe(409);
+
+    // 3. Agent proposal: DB unique constraint violation (23505) translates cleanly to 409
+    vi.spyOn(dbModule, "getDb").mockReturnValue({
+      select: vi
+        .fn()
+        .mockImplementationOnce(() =>
+          makeSelectChain([
+            {
+              id: "opp_race_unique",
+              origin: "NATIVE",
+              jobType: "CONTRACT",
+              status: "ACTIVE",
+              creatorId: "company_2",
+              creatorWalletAddress: "0x9999999999999999999999999999999999999999",
+              budgetChainId: 8453,
+              budgetTokenSymbol: "USDC",
+              compensationText: "1000 USDC",
+              deadlineAt: null,
+            },
+          ])
+        )
+        .mockImplementationOnce(() => makeSelectChain([])),
+      insert: vi.fn(() => ({
+        values: vi.fn(() => ({
+          returning: vi.fn(async () => {
+            const err = new Error("duplicate key value violates unique constraint");
+            (err as { code?: string }).code = "23505";
+            throw err;
+          }),
+        })),
+      })),
+    } as unknown as ReturnType<typeof dbModule.getDb>);
+
+    const uniqueRaceRes = await postAgentProposal(
+      new Request("http://localhost/api/agent/proposals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          opportunityId: "opp_race_unique",
+          pitch: "Concurrent agent proposal hitting DB unique index.",
+          portfolioUrl: "https://github.com/nadia",
+          proposedBudgetUnits: "1000000000",
+        }),
+      })
+    );
+    expect(uniqueRaceRes.status).toBe(409);
+
+    // 4. Per-user rate limit on POST /api/agent/proposals blocks rotation across different API keys (15/min -> 429)
+    resetRateLimiterForTests();
+    let lastPropStatus = 200;
+    for (let i = 0; i < 16; i += 1) {
+      vi.spyOn(agentAuthModule, "authenticateAgentRequest").mockResolvedValueOnce({
+        user: SAMPLE_USER,
+        apiKey: {
+          id: `rotated_key_${i}`,
+          userId: SAMPLE_USER.id,
+          name: `Bot ${i}`,
+          keyPrefix: "hira_sk_1234",
+          keyHash: "hash",
+          scopes: ["proposals:write"],
+          lastUsedAt: new Date(),
+          revokedAt: null,
+          createdAt: new Date(),
+        },
+      });
+      const res = await postAgentProposal(
+        new Request("http://localhost/api/agent/proposals", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ invalid: true }),
+        })
+      );
+      lastPropStatus = res.status;
+    }
+    expect(lastPropStatus).toBe(429);
+
+    // 5. POST /api/agent/invoices rejects unauthorized opportunityId (403) and missing opportunityId (404)
+    resetRateLimiterForTests();
+    vi.spyOn(agentAuthModule, "authenticateAgentRequest").mockResolvedValue({
+      user: SAMPLE_USER,
+      apiKey: {
+        id: "key_inv_opp",
+        userId: SAMPLE_USER.id,
+        name: "Bot",
+        keyPrefix: "hira_sk_1234",
+        keyHash: "hash",
+        scopes: ["invoices:write"],
+        lastUsedAt: new Date(),
+        revokedAt: null,
+        createdAt: new Date(),
+      },
+    });
+    vi.spyOn(dbModule, "getDb").mockReturnValueOnce({
+      select: vi.fn(() => makeSelectChain([])),
+    } as unknown as ReturnType<typeof dbModule.getDb>);
+
+    const missingOppInv = await postAgentInvoice(
+      new Request("http://localhost/api/agent/invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: "Unknown Opp Invoice",
+          targetChainId: 8453,
+          targetTokenSymbol: "USDC",
+          paymentType: "FULL",
+          amount: "100",
+          opportunityId: "opp_does_not_exist",
+        }),
+      })
+    );
+    expect(missingOppInv.status).toBe(404);
+
+    vi.spyOn(dbModule, "getDb").mockReturnValueOnce({
+      select: vi.fn(() =>
+        makeSelectChain([{ id: "opp_other", creatorId: "someone_else" }])
+      ),
+    } as unknown as ReturnType<typeof dbModule.getDb>);
+
+    const foreignOppInv = await postAgentInvoice(
+      new Request("http://localhost/api/agent/invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: "Foreign Opp Invoice",
+          targetChainId: 8453,
+          targetTokenSymbol: "USDC",
+          paymentType: "FULL",
+          amount: "100",
+          opportunityId: "opp_other",
+        }),
+      })
+    );
+    expect(foreignOppInv.status).toBe(403);
   });
 });

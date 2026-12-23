@@ -150,6 +150,15 @@ export async function POST(request: Request, context: RouteContext) {
         { status: 400 }
       );
     }
+    if (
+      user.walletAddress &&
+      talent.walletAddress.toLowerCase() === user.walletAddress.toLowerCase()
+    ) {
+      return NextResponse.json(
+        { error: "You cannot hire a candidate linked to your own wallet address." },
+        { status: 409 }
+      );
+    }
 
     const tokenRes = resolveTargetToken({
       chainId: parsed.data.targetChainId,

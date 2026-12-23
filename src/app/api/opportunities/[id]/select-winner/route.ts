@@ -138,6 +138,15 @@ export async function POST(request: Request, context: RouteContext) {
         { status: 400 }
       );
     }
+    if (
+      user.walletAddress &&
+      winner.walletAddress.toLowerCase() === user.walletAddress.toLowerCase()
+    ) {
+      return NextResponse.json(
+        { error: "You cannot select a submission linked to your own wallet address." },
+        { status: 409 }
+      );
+    }
 
     const tokenRes = resolveTargetToken({
       chainId: parsed.data.targetChainId,

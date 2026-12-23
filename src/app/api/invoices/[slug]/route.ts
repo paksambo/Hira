@@ -11,6 +11,7 @@ import {
 } from "@/db/schema";
 import { getOptionalUser } from "@/app/api/opportunities/_lib";
 import { decryptHandover } from "@/lib/crypto";
+import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
 
 function sanitizeAttempt(attempt: PaymentAttempt) {
   return {
@@ -83,6 +84,15 @@ export async function GET(
   context: { params: Promise<{ slug: string }> }
 ) {
   try {
+    const rate = checkRateLimit({
+      key: `invoices-slug-get:${getClientIp(request)}`,
+      limit: 120,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
+
     const { slug } = await context.params;
     const cleanSlug = slug?.trim();
     if (!cleanSlug) {
