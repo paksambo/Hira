@@ -1,0 +1,53 @@
+import { eq } from "drizzle-orm";
+import { nanoid } from "nanoid";
+import { NextResponse } from "next/server";
+import { getDb } from "@/db";
+import { users } from "@/db/schema";
+import { AuthError, getOrCreateAuthenticatedUser } from "@/lib/auth";
+
+export async function POST(request: Request) {
+  try {
+    const user = await getOrCreateAuthenticatedUser(request);
+    const token = nanoid(24);
+
+    const db = getDb();
+    await db
+      .update(users)
+      .set({ telegramLinkToken: token })
+      .where(eq(users.id, user.id));
+
+    const botUsername =
+      (
+        process.env.TELEGRAM_BOT_USERNAME ||
+        process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ||
+        "HiraWorkspaceBot"
+      )
+        .trim()
+        .replace(/^@+/, "") || "HiraWorkspaceBot";
+
+    const deepLink = `https://t.me/${encodeURIComponent(botUsername)}?start=${encodeURIComponent(token)}`;
+    const command = `/start ${token}`;
+
+    return NextResponse.json(
+      {
+        token,
+        botUsername,
+        deepLink,
+        command,
+        connected: Boolean(user.telegramChatId),
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    return NextResponse.json(
+      { error: "Unable to generate Telegram connection link." },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+}

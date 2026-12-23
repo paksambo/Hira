@@ -1,0 +1,167 @@
+import { asc, desc, eq, inArray } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { getDb } from "@/db";
+import {
+  invoices,
+  milestones,
+  paymentAttempts,
+  type InvoiceStatus,
+  type Milestone,
+  type PaymentAttempt,
+} from "@/db/schema";
+import { decryptHandover } from "@/lib/crypto";
+
+function sanitizeAttempt(attempt: PaymentAttempt) {
+  return {
+    id: attempt.id,
+    milestoneId: attempt.milestoneId,
+    senderAddress: attempt.senderAddress,
+    sourceChainId: attempt.sourceChainId,
+    sourceTokenAddress: attempt.sourceTokenAddress,
+    sourceAmountUnits: attempt.sourceAmountUnits,
+    minAmountOutUnits: attempt.minAmountOutUnits,
+    platformFeeBps: attempt.platformFeeBps,
+    lifiTool: attempt.lifiTool,
+    sourceTxHash: attempt.sourceTxHash,
+    destTxHash: attempt.destTxHash,
+    status: attempt.status,
+    failureReason: attempt.failureReason,
+    createdAt: attempt.createdAt,
+    updatedAt: attempt.updatedAt,
+  };
+}
+
+function sanitizePublicMilestone(
+  m: Milestone,
+  latestAttempt: PaymentAttempt | null
+) {
+  const hasHandover = Boolean(
+    m.handoverCiphertext && m.handoverIv && m.handoverAuthTag
+  );
+  let handover: { url: string | null; note?: string | null } | null = null;
+
+  // Handover payload stays encrypted until this milestone reaches COMPLETED.
+  if (m.status === "COMPLETED" && hasHandover) {
+    try {
+      const plaintext = decryptHandover({
+        ciphertext: m.handoverCiphertext!,
+        iv: m.handoverIv!,
+        authTag: m.handoverAuthTag!,
+      });
+      handover = JSON.parse(plaintext) as {
+        url: string | null;
+        note?: string | null;
+      };
+    } catch {
+      handover = null;
+    }
+  }
+
+  return {
+    id: m.id,
+    invoiceId: m.invoiceId,
+    sequenceOrder: m.sequenceOrder,
+    title: m.title,
+    amountUnits: m.amountUnits,
+    status: m.status,
+    unlockedAt: m.unlockedAt,
+    hasHandover,
+    handover,
+    latestAttempt: latestAttempt ? sanitizeAttempt(latestAttempt) : null,
+  };
+}
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ slug: string }> }
+) {
+  try {
+    const { slug } = await context.params;
+    const cleanSlug = slug?.trim();
+    if (!cleanSlug) {
+      return NextResponse.json({ error: "Invoice not found." }, { status: 404 });
+    }
+
+    const db = getDb();
+    const [invoice] = await db
+      .select()
+      .from(invoices)
+      .where(eq(invoices.slug, cleanSlug))
+      .limit(1);
+
+    if (!invoice) {
+      return NextResponse.json(
+        { error: "Invoice not found." },
+        { status: 404, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const invoiceMilestones = await db
+      .select()
+      .from(milestones)
+      .where(eq(milestones.invoiceId, invoice.id))
+      .orderBy(asc(milestones.sequenceOrder));
+
+    const milestoneIds = invoiceMilestones.map((m) => m.id);
+    const attempts =
+      milestoneIds.length > 0
+        ? await db
+            .select()
+            .from(paymentAttempts)
+            .where(inArray(paymentAttempts.milestoneId, milestoneIds))
+            .orderBy(desc(paymentAttempts.createdAt))
+        : [];
+
+    const latestByMilestone = new Map<string, PaymentAttempt>();
+    for (const attempt of attempts) {
+      if (!latestByMilestone.has(attempt.milestoneId)) {
+        latestByMilestone.set(attempt.milestoneId, attempt);
+      }
+    }
+
+    const effectiveStatus: InvoiceStatus =
+      invoice.status !== "COMPLETED" &&
+      invoice.status !== "CANCELLED" &&
+      invoice.expiresAt.getTime() <= Date.now()
+        ? "EXPIRED"
+        : invoice.status;
+
+    const sanitizedMilestones = invoiceMilestones.map((m) =>
+      sanitizePublicMilestone(m, latestByMilestone.get(m.id) ?? null)
+    );
+
+    const paymentUrl = `/pay/${invoice.slug}`;
+    const sanitizedInvoice = {
+      id: invoice.id,
+      slug: invoice.slug,
+      mode: invoice.mode,
+      paymentType: invoice.paymentType,
+      title: invoice.title,
+      description: invoice.description,
+      recipientAddress: invoice.recipientAddress,
+      targetChainId: invoice.targetChainId,
+      targetTokenAddress: invoice.targetTokenAddress,
+      targetTokenSymbol: invoice.targetTokenSymbol,
+      targetTokenDecimals: invoice.targetTokenDecimals,
+      totalAmountUnits: invoice.totalAmountUnits,
+      status: effectiveStatus,
+      expiresAt: invoice.expiresAt,
+      createdAt: invoice.createdAt,
+      paymentUrl,
+      milestones: sanitizedMilestones,
+    };
+
+    return NextResponse.json(
+      {
+        invoice: sanitizedInvoice,
+        milestones: sanitizedMilestones,
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch {
+    return NextResponse.json(
+      { error: "Unable to load invoice details." },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+}

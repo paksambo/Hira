@@ -1,0 +1,137 @@
+import { desc, eq } from "drizzle-orm";
+import { nanoid } from "nanoid";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { getDb } from "@/db";
+import { agentApiKeys } from "@/db/schema";
+import { AGENT_SCOPES, generateAgentApiKey } from "@/lib/agent-auth";
+import { AuthError, getOrCreateAuthenticatedUser } from "@/lib/auth";
+
+const createAgentKeySchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "Key name must be at least 2 characters.")
+    .max(60, "Key name must be 60 characters or fewer."),
+  scopes: z
+    .array(z.enum(AGENT_SCOPES))
+    .min(1, "Select at least one permission scope.")
+    .optional(),
+});
+
+export async function GET(request: Request) {
+  try {
+    const user = await getOrCreateAuthenticatedUser(request);
+    const db = getDb();
+
+    const keys = await db
+      .select({
+        id: agentApiKeys.id,
+        name: agentApiKeys.name,
+        keyPrefix: agentApiKeys.keyPrefix,
+        scopes: agentApiKeys.scopes,
+        lastUsedAt: agentApiKeys.lastUsedAt,
+        revokedAt: agentApiKeys.revokedAt,
+        createdAt: agentApiKeys.createdAt,
+      })
+      .from(agentApiKeys)
+      .where(eq(agentApiKeys.userId, user.id))
+      .orderBy(desc(agentApiKeys.createdAt));
+
+    return NextResponse.json(
+      { keys },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    return NextResponse.json(
+      { error: "Unable to load agent API keys." },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await getOrCreateAuthenticatedUser(request);
+
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON payload." },
+        { status: 400 }
+      );
+    }
+
+    const parsed = createAgentKeySchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          error: "Please provide a valid key name and scope selection.",
+          fieldErrors: parsed.error.flatten().fieldErrors,
+        },
+        { status: 400 }
+      );
+    }
+
+    const scopes = parsed.data.scopes
+      ? Array.from(new Set(parsed.data.scopes))
+      : [...AGENT_SCOPES];
+
+    const { plainKey, prefix, keyHash } = generateAgentApiKey();
+    const db = getDb();
+
+    const [created] = await db
+      .insert(agentApiKeys)
+      .values({
+        id: nanoid(),
+        userId: user.id,
+        name: parsed.data.name,
+        keyPrefix: prefix,
+        keyHash,
+        scopes,
+      })
+      .returning({
+        id: agentApiKeys.id,
+        name: agentApiKeys.name,
+        keyPrefix: agentApiKeys.keyPrefix,
+        scopes: agentApiKeys.scopes,
+        lastUsedAt: agentApiKeys.lastUsedAt,
+        revokedAt: agentApiKeys.revokedAt,
+        createdAt: agentApiKeys.createdAt,
+      });
+
+    if (!created) {
+      return NextResponse.json(
+        { error: "Unable to generate agent API key." },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json(
+      {
+        key: created,
+        plainKey,
+      },
+      { status: 201, headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    return NextResponse.json(
+      { error: "Unable to generate agent API key." },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+}

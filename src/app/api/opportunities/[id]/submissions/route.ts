@@ -1,0 +1,158 @@
+import { eq } from "drizzle-orm";
+import { nanoid } from "nanoid";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { getDb } from "@/db";
+import { opportunities, submissions } from "@/db/schema";
+import { getOrCreateAuthenticatedUser } from "@/lib/auth";
+import { encryptHandover, sha256Hex } from "@/lib/crypto";
+import { verifySafeUrl } from "@/lib/url-safety";
+import { handleOpportunityApiError } from "../../_lib";
+
+const DATA_IMAGE_URI_REGEX =
+  /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
+const MAX_DATA_URI_LENGTH = 1_500_000;
+
+const submissionSchema = z.object({
+  previewUrl: z.string().trim().min(1, "Preview URL or watermarked image is required."),
+  previewSummary: z.string().trim().max(500).optional().nullable(),
+  masterUrl: z.string().trim().min(1, "Locked master link is required."),
+  masterNote: z.string().trim().max(1000).optional().nullable(),
+});
+
+interface RouteContext {
+  params: Promise<{ id: string }>;
+}
+
+export async function POST(request: Request, context: RouteContext) {
+  try {
+    const user = await getOrCreateAuthenticatedUser(request);
+    const { id } = await context.params;
+    const db = getDb();
+
+    const [opp] = await db
+      .select()
+      .from(opportunities)
+      .where(eq(opportunities.id, id))
+      .limit(1);
+
+    if (!opp) {
+      return NextResponse.json({ error: "Opportunity not found." }, { status: 404 });
+    }
+    if (opp.origin !== "NATIVE" || opp.jobType !== "BOUNTY") {
+      return NextResponse.json(
+        { error: "Submissions are only supported on native bounty postings." },
+        { status: 400 }
+      );
+    }
+    if (opp.status !== "ACTIVE") {
+      return NextResponse.json(
+        { error: "This bounty is no longer accepting submissions." },
+        { status: 409 }
+      );
+    }
+
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
+    }
+
+    const parsed = submissionSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          error: "Please review the submission fields.",
+          fieldErrors: parsed.error.flatten().fieldErrors,
+        },
+        { status: 400 }
+      );
+    }
+
+    const { previewUrl, previewSummary, masterUrl, masterNote } = parsed.data;
+
+    let normalizedPreviewUrl = previewUrl;
+    if (previewUrl.startsWith("data:")) {
+      if (
+        previewUrl.length > MAX_DATA_URI_LENGTH ||
+        !DATA_IMAGE_URI_REGEX.test(previewUrl)
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "Preview image must be a valid PNG, JPEG, or WebP watermarked image under 1 MB.",
+          },
+          { status: 400 }
+        );
+      }
+    } else {
+      const previewCheck = await verifySafeUrl(previewUrl);
+      if (!previewCheck.safe || !previewCheck.normalizedUrl) {
+        return NextResponse.json(
+          {
+            error: "Preview link must be an allowlisted, verified safe HTTPS URL.",
+            reason: previewCheck.reason,
+          },
+          { status: 400 }
+        );
+      }
+      normalizedPreviewUrl = previewCheck.normalizedUrl;
+    }
+
+    const masterCheck = await verifySafeUrl(masterUrl);
+    if (!masterCheck.safe || !masterCheck.normalizedUrl) {
+      return NextResponse.json(
+        {
+          error: "Master file link must be an allowlisted, verified safe HTTPS URL.",
+          reason: masterCheck.reason,
+        },
+        { status: 400 }
+      );
+    }
+
+    const encrypted = encryptHandover(
+      JSON.stringify({
+        url: masterCheck.normalizedUrl,
+        note: masterNote ?? "",
+      })
+    );
+
+    const createdAt = new Date();
+    const proofSha256 = sha256Hex(
+      `${normalizedPreviewUrl}|${masterCheck.normalizedUrl}|${user.walletAddress.toLowerCase()}|${createdAt.toISOString()}`
+    );
+
+    const [created] = await db
+      .insert(submissions)
+      .values({
+        id: nanoid(),
+        opportunityId: opp.id,
+        talentId: user.id,
+        previewUrl: normalizedPreviewUrl,
+        previewSummary: previewSummary || null,
+        masterCiphertext: encrypted.ciphertext,
+        masterIv: encrypted.iv,
+        masterAuthTag: encrypted.authTag,
+        proofSha256,
+        status: "SUBMITTED",
+        invoiceId: null,
+        createdAt,
+      })
+      .returning({
+        id: submissions.id,
+        opportunityId: submissions.opportunityId,
+        talentId: submissions.talentId,
+        previewUrl: submissions.previewUrl,
+        previewSummary: submissions.previewSummary,
+        proofSha256: submissions.proofSha256,
+        status: submissions.status,
+        invoiceId: submissions.invoiceId,
+        createdAt: submissions.createdAt,
+      });
+
+    return NextResponse.json({ submission: created }, { status: 201 });
+  } catch (error) {
+    return handleOpportunityApiError(error, "Unable to submit bounty entry.");
+  }
+}

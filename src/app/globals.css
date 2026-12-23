@@ -1,0 +1,162 @@
+@import "tailwindcss";
+
+/* Hira UI/UX Design Tokens (v0.1) — synced from Assets/ui-ux/hira-tokens.css */
+:root {
+  /* 60% Surfaces */
+  --hira-canvas: #FAFAFA;
+  --hira-surface: #FFFFFF;
+  --hira-subtle: #F4F4F5;
+  --hira-border: #E4E4E7;
+
+  /* 30% Ink & Primary Action */
+  --hira-ink: #09090B;
+  --hira-ink-secondary: #52525B;
+  --hira-ink-muted: #71717A;
+  --hira-cta-bg: #09090B;
+  --hira-cta-hover: #27272A;
+  --hira-cta-text: #FFFFFF;
+
+  /* 10% Brand Settlement Accent */
+  --hira-accent: #059669;
+  --hira-accent-hover: #047857;
+  --hira-accent-soft: #ECFDF5;
+  --hira-accent-border: #A7F3D0;
+
+  /* Semantic Status */
+  --hira-status-paid-bg: #ECFDF5;
+  --hira-status-paid-fg: #065F46;
+  --hira-status-pending-bg: #FFFBEB;
+  --hira-status-pending-fg: #92400E;
+  --hira-status-error-bg: #FEF2F2;
+  --hira-status-error-fg: #991B1B;
+  --hira-status-locked-bg: #F4F4F5;
+  --hira-status-locked-fg: #3F3F46;
+
+  /* Radii & Spacing */
+  --hira-radius-card: 12px;
+  --hira-radius-control: 8px;
+  --hira-radius-pill: 9999px;
+
+  /* shadcn/ui semantic bridge */
+  --background: var(--hira-canvas);
+  --foreground: var(--hira-ink);
+  --card: var(--hira-surface);
+  --card-foreground: var(--hira-ink);
+  --popover: var(--hira-surface);
+  --popover-foreground: var(--hira-ink);
+  --primary: var(--hira-cta-bg);
+  --primary-foreground: var(--hira-cta-text);
+  --secondary: var(--hira-subtle);
+  --secondary-foreground: var(--hira-ink);
+  --muted: var(--hira-subtle);
+  --muted-foreground: var(--hira-ink-muted);
+  --accent: var(--hira-accent-soft);
+  --accent-foreground: var(--hira-accent);
+  --destructive: #DC2626;
+  --destructive-foreground: #FFFFFF;
+  --border: var(--hira-border);
+  --input: var(--hira-border);
+  --ring: var(--hira-ink);
+  --radius: 0.5rem;
+}
+
+.dark {
+  --hira-canvas: #09090B;
+  --hira-surface: #111114;
+  --hira-subtle: #18181B;
+  --hira-border: #27272A;
+  --hira-ink: #FAFAFA;
+  --hira-ink-secondary: #A1A1AA;
+  --hira-ink-muted: #71717A;
+  --hira-cta-bg: #FAFAFA;
+  --hira-cta-hover: #E4E4E7;
+  --hira-cta-text: #09090B;
+  --hira-accent: #10B981;
+  --hira-accent-hover: #059669;
+  --hira-accent-soft: #064E3B;
+  --hira-accent-border: #065F46;
+}
+
+@theme inline {
+  --color-canvas: var(--hira-canvas);
+  --color-surface: var(--hira-surface);
+  --color-subtle: var(--hira-subtle);
+  --color-border: var(--hira-border);
+  --color-ink: var(--hira-ink);
+  --color-ink-secondary: var(--hira-ink-secondary);
+  --color-ink-muted: var(--hira-ink-muted);
+  --color-cta: var(--hira-cta-bg);
+  --color-cta-hover: var(--hira-cta-hover);
+  --color-cta-text: var(--hira-cta-text);
+  --color-emerald-brand: var(--hira-accent);
+  --color-emerald-brand-hover: var(--hira-accent-hover);
+  --color-emerald-soft: var(--hira-accent-soft);
+  --color-emerald-border: var(--hira-accent-border);
+  --font-display: var(--font-plus-jakarta-sans), "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: var(--font-inter), "Inter", system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    background-color: var(--hira-canvas);
+    color: var(--hira-ink);
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    accent-color: var(--hira-accent);
+    caret-color: var(--hira-ink);
+    scrollbar-color: #D4D4D8 transparent;
+    scrollbar-width: thin;
+  }
+
+  body {
+    background-color: var(--hira-canvas);
+    color: var(--hira-ink);
+    min-height: 100dvh;
+    line-height: 1.6;
+  }
+
+  ::selection {
+    background-color: var(--hira-accent-soft);
+    color: var(--hira-ink);
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  a {
+    text-underline-offset: 0.2em;
+  }
+
+  :where(a:any-link, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--hira-ink);
+    outline-offset: 2px;
+  }
+
+  input:user-invalid,
+  select:user-invalid,
+  textarea:user-invalid {
+    border-color: #DC2626;
+  }
+}
+
+.tabular-money {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}

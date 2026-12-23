@@ -1,0 +1,203 @@
+"use client";
+
+import { Suspense, useEffect, useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { usePrivy } from "@privy-io/react-auth";
+import { AlertCircle, Loader2, Mail, ShieldCheck, Wallet } from "lucide-react";
+import { usePrivyConfigured } from "@/app/providers";
+import { Button } from "@/components/ui/button";
+
+function AuthShell({ children }: { children: React.ReactNode }) {
+  return (
+    <main className="flex min-h-dvh flex-col items-center justify-center bg-[var(--hira-canvas)] px-4 py-12">
+      <div className="w-full max-w-[420px] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-8">
+        <div className="mb-6 flex items-center justify-between">
+          <Link href="/" className="inline-flex items-center">
+            <Image
+              src="/brand/hira-logo-light.svg"
+              alt="Hira"
+              width={88}
+              height={28}
+              priority
+              className="h-7 w-auto"
+            />
+          </Link>
+        </div>
+        {children}
+      </div>
+    </main>
+  );
+}
+
+function AuthInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const returnTo = searchParams.get("returnTo");
+
+  const { ready, authenticated, login, getAccessToken } = usePrivy();
+  const [routing, setRouting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!ready || !authenticated) return;
+
+    let cancelled = false;
+    async function syncAndRoute() {
+      setRouting(true);
+      setError(null);
+      try {
+        const token = await getAccessToken();
+        if (!token) {
+          throw new Error("Could not retrieve session token. Try signing in again.");
+        }
+        const query = returnTo
+          ? `?returnTo=${encodeURIComponent(returnTo)}`
+          : "";
+        const res = await fetch(`/api/me${query}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+        const data = (await res.json()) as {
+          redirectTo?: string;
+          error?: string;
+        };
+
+        if (!res.ok || !data.redirectTo) {
+          throw new Error(data.error ?? "Unable to load your workspace.");
+        }
+
+        if (!cancelled) {
+          router.replace(data.redirectTo);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Something went wrong while signing in."
+          );
+          setRouting(false);
+        }
+      }
+    }
+
+    void syncAndRoute();
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, authenticated, getAccessToken, returnTo, router]);
+
+  const busy = !ready || routing;
+
+  return (
+    <AuthShell>
+      <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
+        Continue to Hira
+      </h1>
+      <p className="mt-2 text-sm text-[var(--hira-ink-secondary)]">
+        One workspace for global remote work and instant cross-border payouts.
+      </p>
+
+      {error ? (
+        <div
+          role="alert"
+          className="mt-5 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-error-fg)]"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      ) : null}
+
+      <div className="mt-6 space-y-3">
+        <Button
+          variant="primary"
+          size="lg"
+          className="w-full"
+          disabled={busy}
+          onClick={() => {
+            setError(null);
+            login({ loginMethods: ["wallet"] });
+          }}
+        >
+          {busy ? (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Wallet className="h-4 w-4" aria-hidden="true" />
+          )}
+          {routing ? "Opening your workspace..." : "Continue with Wallet"}
+        </Button>
+
+        <Button
+          variant="outline"
+          size="lg"
+          className="w-full"
+          disabled={busy}
+          onClick={() => {
+            setError(null);
+            login({ loginMethods: ["google", "email"] });
+          }}
+        >
+          <Mail className="h-4 w-4" aria-hidden="true" />
+          Continue with Google / Email
+        </Button>
+      </div>
+
+      <p className="mt-6 flex items-start gap-2 border-t border-[var(--hira-border)] pt-5 text-xs leading-relaxed text-[var(--hira-ink-muted)]">
+        <ShieldCheck
+          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]"
+          aria-hidden="true"
+        />
+        <span>
+          New accounts go through a 30-second profile setup. Returning accounts
+          open directly in your dashboard.
+        </span>
+      </p>
+    </AuthShell>
+  );
+}
+
+function UnconfiguredNotice() {
+  return (
+    <AuthShell>
+      <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
+        Continue to Hira
+      </h1>
+      <div
+        role="alert"
+        className="mt-5 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[#FDE68A] bg-[var(--hira-status-pending-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-pending-fg)]"
+      >
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>
+          Set <code className="font-mono text-xs">NEXT_PUBLIC_PRIVY_APP_ID</code>{" "}
+          and <code className="font-mono text-xs">PRIVY_APP_SECRET</code> in{" "}
+          <code className="font-mono text-xs">.env.local</code> to enable sign-in.
+        </span>
+      </div>
+    </AuthShell>
+  );
+}
+
+export default function AuthPage() {
+  const privyConfigured = usePrivyConfigured();
+
+  if (!privyConfigured) {
+    return <UnconfiguredNotice />;
+  }
+
+  return (
+    <Suspense
+      fallback={
+        <AuthShell>
+          <div className="flex items-center gap-2 text-sm text-[var(--hira-ink-secondary)]">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <span>Loading sign-in...</span>
+          </div>
+        </AuthShell>
+      }
+    >
+      <AuthInner />
+    </Suspense>
+  );
+}

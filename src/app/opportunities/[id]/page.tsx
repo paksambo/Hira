@@ -1,0 +1,1892 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { usePrivy } from "@privy-io/react-auth";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  Award,
+  CheckCircle2,
+  ExternalLink,
+  FileCheck2,
+  ImagePlus,
+  Loader2,
+  Lock,
+  Mail,
+  MessageSquare,
+  Plus,
+  Send,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  UserCheck,
+  X,
+} from "lucide-react";
+import { usePrivyConfigured } from "@/app/providers";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  CLOUD_DOMAIN_ALLOWLIST,
+  validateCloudAllowlistUrl,
+} from "@/config/allowlist";
+import { CHAIN_LIST, type SupportedChainId } from "@/config/chains";
+import {
+  getTokensForChain,
+  type SupportedTokenSymbol,
+} from "@/config/tokens";
+import type {
+  OpportunityCategory,
+  OpportunityJobType,
+  OpportunityOrigin,
+  ProposalStatus,
+  SubmissionStatus,
+} from "@/db/schema";
+import { formatTokenAmount, parseTokenAmount } from "@/lib/money";
+import { cn } from "@/lib/utils";
+import {
+  WATERMARK_TEXT,
+  computeProofOfAuthorship,
+  createWatermarkedPreview,
+  type WatermarkedPreviewResult,
+} from "@/lib/watermark";
+
+interface OpportunityDetail {
+  id: string;
+  origin: OpportunityOrigin;
+  creatorId: string | null;
+  sourceName: string;
+  sourceUrl: string | null;
+  title: string;
+  companyName: string;
+  description: string;
+  category: OpportunityCategory;
+  jobType: OpportunityJobType;
+  tags: string[];
+  compensationText: string | null;
+  budgetUnits: string | null;
+  fundsVerified: boolean;
+  deadlineAt: string | null;
+  publishedAt: string | null;
+  status: string;
+  reputation: {
+    paidCount: number;
+    totalBounties: number;
+  };
+}
+
+interface SubmissionItem {
+  id: string;
+  opportunityId: string;
+  talentId: string;
+  talentName: string | null;
+  talentWalletAddress: string | null;
+  previewUrl: string;
+  previewSummary: string | null;
+  proofSha256: string;
+  status: SubmissionStatus;
+  invoiceId: string | null;
+  invoiceSlug: string | null;
+  isMine: boolean;
+  createdAt: string;
+}
+
+interface ProposalContact {
+  displayName: string | null;
+  email: string | null;
+  telegramHandle: string | null;
+  walletAddress: string | null;
+}
+
+interface ProposalItem {
+  id: string;
+  opportunityId: string;
+  talentId: string;
+  talentName: string | null;
+  talentWalletAddress: string | null;
+  pitch: string;
+  portfolioUrl: string;
+  proposedBudgetUnits: string;
+  status: ProposalStatus;
+  invoiceId: string | null;
+  invoiceSlug: string | null;
+  isMine: boolean;
+  contact: ProposalContact | null;
+  createdAt: string;
+}
+
+interface OpportunityDetailResponse {
+  opportunity: OpportunityDetail;
+  viewer: {
+    userId: string | null;
+    isCreator: boolean;
+  };
+  submissions: SubmissionItem[];
+  proposals: ProposalItem[];
+  counts: {
+    submissions: number;
+    proposals: number;
+  };
+}
+
+interface MilestoneDraft {
+  id: string;
+  title: string;
+  amount: string;
+}
+
+function shortAddress(addr: string | null): string {
+  if (!addr || addr.length < 10) return addr ?? "Unknown";
+  return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
+}
+
+function formatUnitsSmart(units: string | null): string {
+  if (!units) return "0";
+  const decimals = units.length >= 18 ? 18 : 6;
+  return formatTokenAmount(units, decimals, 2);
+}
+
+function formatCompensation(opp: OpportunityDetail): string {
+  if (opp.compensationText && opp.compensationText.trim().length > 0) {
+    return opp.compensationText;
+  }
+  if (opp.budgetUnits) {
+    return `$${formatUnitsSmart(opp.budgetUnits)}`;
+  }
+  return "Open rate";
+}
+
+function splitTwoMilestones(units: string | null): MilestoneDraft[] {
+  if (!units || !/^\d+$/.test(units) || BigInt(units) <= 0n) {
+    return [
+      { id: "m1", title: "Milestone 1: Kickoff & Initial Delivery", amount: "500" },
+      { id: "m2", title: "Milestone 2: Final Sign-Off", amount: "500" },
+    ];
+  }
+  const total = BigInt(units);
+  const first = total / 2n;
+  const second = total - first;
+  const decimals = units.length >= 18 ? 18 : 6;
+  return [
+    {
+      id: "m1",
+      title: "Milestone 1: Initial Delivery",
+      amount: formatTokenAmount(first, decimals, 2),
+    },
+    {
+      id: "m2",
+      title: "Milestone 2: Final Handover",
+      amount: formatTokenAmount(second, decimals, 2),
+    },
+  ];
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const normalized = status.toUpperCase();
+  const isPositive =
+    normalized === "PAID" ||
+    normalized === "HIRED" ||
+    normalized === "WINNER_SELECTED" ||
+    normalized === "ACTIVE";
+  const isNegative = normalized === "REJECTED" || normalized === "ARCHIVED";
+
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-[var(--hira-radius-pill)] border px-2.5 py-0.5 text-xs font-medium",
+        isPositive
+          ? "border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] text-[var(--hira-status-paid-fg)]"
+          : isNegative
+            ? "border-[#FECACA] bg-[var(--hira-status-error-bg)] text-[var(--hira-status-error-fg)]"
+            : "border-[var(--hira-border)] bg-[var(--hira-subtle)] text-[var(--hira-ink-secondary)]"
+      )}
+    >
+      {normalized.replaceAll("_", " ")}
+    </span>
+  );
+}
+
+function OpportunityDetailInner({
+  authReady,
+  authenticated,
+  getAccessToken,
+}: {
+  authReady: boolean;
+  authenticated: boolean;
+  getAccessToken: () => Promise<string | null>;
+}) {
+  const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const opportunityId = params.id;
+
+  const [data, setData] = useState<OpportunityDetailResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // Bounty Submit Work Modal state
+  const submitDialogRef = useRef<HTMLDialogElement>(null);
+  const [submitOpen, setSubmitOpen] = useState(false);
+  const [previewMode, setPreviewMode] = useState<"upload" | "link">("upload");
+  const [watermarkResult, setWatermarkResult] =
+    useState<WatermarkedPreviewResult | null>(null);
+  const [watermarkedLoading, setWatermarkedLoading] = useState(false);
+  const [previewLinkInput, setPreviewLinkInput] = useState("");
+  const [previewSummary, setPreviewSummary] = useState("");
+  const [masterUrl, setMasterUrl] = useState("");
+  const [masterNote, setMasterNote] = useState("");
+  const [computedProofHash, setComputedProofHash] = useState<string | null>(null);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const [submittingWork, setSubmittingWork] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+
+  // Company Select Winner state
+  const [winnerChainId, setWinnerChainId] = useState<SupportedChainId>(8453);
+  const [winnerTokenSymbol, setWinnerTokenSymbol] =
+    useState<SupportedTokenSymbol>("USDC");
+  const [selectingWinnerId, setSelectingWinnerId] = useState<string | null>(null);
+  const [actionBanner, setActionBanner] = useState<{
+    message: string;
+    paymentUrl?: string;
+  } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  // Contract Proposal Modal state
+  const proposalDialogRef = useRef<HTMLDialogElement>(null);
+  const [proposalOpen, setProposalOpen] = useState(false);
+  const [pitch, setPitch] = useState("");
+  const [portfolioUrl, setPortfolioUrl] = useState("");
+  const [proposedBudgetAmount, setProposedBudgetAmount] = useState("");
+  const [proposalChainId, setProposalChainId] = useState<SupportedChainId>(8453);
+  const [proposalTokenSymbol, setProposalTokenSymbol] =
+    useState<SupportedTokenSymbol>("USDC");
+  const [proposalError, setProposalError] = useState<string | null>(null);
+  const [submittingProposal, setSubmittingProposal] = useState(false);
+
+  // Company Hire & Set Milestones Modal state
+  const hireDialogRef = useRef<HTMLDialogElement>(null);
+  const [hireTargetProposal, setHireTargetProposal] =
+    useState<ProposalItem | null>(null);
+  const [hireChainId, setHireChainId] = useState<SupportedChainId>(8453);
+  const [hireTokenSymbol, setHireTokenSymbol] =
+    useState<SupportedTokenSymbol>("USDC");
+  const [hireMilestones, setHireMilestones] = useState<MilestoneDraft[]>([]);
+  const [hireError, setHireError] = useState<string | null>(null);
+  const [hiringSubmitting, setHiringSubmitting] = useState(false);
+
+  const loadDetail = useCallback(async () => {
+    if (!opportunityId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const headers: Record<string, string> = {};
+      if (authenticated) {
+        const token = await getAccessToken();
+        if (token) headers.Authorization = `Bearer ${token}`;
+      }
+      const res = await fetch(`/api/opportunities/${opportunityId}`, {
+        headers,
+        cache: "no-store",
+      });
+      const json = (await res.json()) as OpportunityDetailResponse & {
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(json.error ?? "Failed to load opportunity.");
+      }
+      setData(json);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load opportunity.");
+    } finally {
+      setLoading(false);
+    }
+  }, [opportunityId, authenticated, getAccessToken]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    void loadDetail();
+  }, [authReady, loadDetail]);
+
+  // Sync native <dialog> modals cleanly
+  useEffect(() => {
+    const dialog = submitDialogRef.current;
+    if (!dialog) return;
+    if (submitOpen && !dialog.open) dialog.showModal();
+    if (!submitOpen && dialog.open) dialog.close();
+  }, [submitOpen]);
+
+  useEffect(() => {
+    const dialog = proposalDialogRef.current;
+    if (!dialog) return;
+    if (proposalOpen && !dialog.open) dialog.showModal();
+    if (!proposalOpen && dialog.open) dialog.close();
+  }, [proposalOpen]);
+
+  useEffect(() => {
+    const dialog = hireDialogRef.current;
+    if (!dialog) return;
+    if (hireTargetProposal && !dialog.open) dialog.showModal();
+    if (!hireTargetProposal && dialog.open) dialog.close();
+  }, [hireTargetProposal]);
+
+  // Compute live SHA-256 Proof-of-Authorship whenever preview + master URL are ready
+  useEffect(() => {
+    const previewValue =
+      previewMode === "upload"
+        ? watermarkResult?.sha256 ?? ""
+        : previewLinkInput.trim();
+    if (!previewValue || !masterUrl.trim() || !opportunityId) {
+      setComputedProofHash(null);
+      return;
+    }
+    let cancelled = false;
+    void computeProofOfAuthorship({
+      opportunityId,
+      previewSha256OrUrl: previewValue,
+      masterUrl: masterUrl.trim(),
+      timestampIso: new Date().toISOString().slice(0, 13),
+    }).then((hash) => {
+      if (!cancelled) setComputedProofHash(hash);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewMode, watermarkResult, previewLinkInput, masterUrl, opportunityId]);
+
+  async function handlePreviewFile(file: File | undefined) {
+    if (!file) return;
+    setSubmissionError(null);
+    setWatermarkedLoading(true);
+    try {
+      const result = await createWatermarkedPreview(file);
+      setWatermarkResult(result);
+    } catch (err) {
+      setWatermarkResult(null);
+      setSubmissionError(
+        err instanceof Error ? err.message : "Failed to watermark preview image."
+      );
+    } finally {
+      setWatermarkedLoading(false);
+    }
+  }
+
+  async function handleSubmitBountyWork(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmissionError(null);
+
+    let previewUrl = "";
+    if (previewMode === "upload") {
+      if (!watermarkResult) {
+        setSubmissionError("Upload a preview image to apply the automatic watermark.");
+        return;
+      }
+      previewUrl = watermarkResult.dataUrl;
+    } else {
+      const previewCheck = validateCloudAllowlistUrl(previewLinkInput);
+      if (!previewCheck.ok || !previewCheck.normalizedUrl) {
+        setSubmissionError(
+          "Preview URL must be HTTPS from an allowlisted domain (e.g. figma.com, loom.com, drive.google.com)."
+        );
+        return;
+      }
+      previewUrl = previewCheck.normalizedUrl;
+    }
+
+    const masterCheck = validateCloudAllowlistUrl(masterUrl);
+    if (!masterCheck.ok || !masterCheck.normalizedUrl) {
+      setSubmissionError(
+        `Master deliverable URL must be HTTPS from an allowlisted cloud domain (${CLOUD_DOMAIN_ALLOWLIST.join(", ")}).`
+      );
+      return;
+    }
+
+    setSubmittingWork(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        router.push(`/auth?returnTo=/opportunities/${opportunityId}`);
+        return;
+      }
+
+      const res = await fetch(`/api/opportunities/${opportunityId}/submissions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          previewUrl,
+          previewSummary: previewSummary.trim() || undefined,
+          masterUrl: masterCheck.normalizedUrl,
+          masterNote: masterNote.trim() || undefined,
+        }),
+      });
+
+      const json = (await res.json()) as {
+        submission?: SubmissionItem;
+        error?: string;
+      };
+      if (!res.ok || !json.submission) {
+        setSubmissionError(json.error ?? "Failed to submit work.");
+        setSubmittingWork(false);
+        return;
+      }
+
+      setSubmitOpen(false);
+      setWatermarkResult(null);
+      setPreviewLinkInput("");
+      setPreviewSummary("");
+      setMasterUrl("");
+      setMasterNote("");
+      setActionBanner({
+        message: `Submission recorded with SHA-256 proof ${json.submission.proofSha256.slice(0, 12)}...`,
+      });
+      await loadDetail();
+    } catch {
+      setSubmissionError("Network error while submitting work.");
+    } finally {
+      setSubmittingWork(false);
+    }
+  }
+
+  async function handleSelectWinner(submissionId: string) {
+    setActionError(null);
+    setActionBanner(null);
+    setSelectingWinnerId(submissionId);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        router.push(`/auth?returnTo=/opportunities/${opportunityId}`);
+        return;
+      }
+
+      const res = await fetch(
+        `/api/opportunities/${opportunityId}/select-winner`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            submissionId,
+            targetChainId: winnerChainId,
+            targetTokenSymbol: winnerTokenSymbol,
+          }),
+        }
+      );
+
+      const json = (await res.json()) as {
+        paymentUrl?: string;
+        invoiceSlug?: string;
+        error?: string;
+      };
+
+      if (!res.ok || !json.paymentUrl) {
+        setActionError(json.error ?? "Failed to select winner.");
+        return;
+      }
+
+      setActionBanner({
+        message:
+          "Winner selected and checkout invoice created. Complete payment to unlock the master deliverable.",
+        paymentUrl: json.paymentUrl,
+      });
+      await loadDetail();
+    } catch {
+      setActionError("Network error while creating winner invoice.");
+    } finally {
+      setSelectingWinnerId(null);
+    }
+  }
+
+  async function handleSubmitProposal(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setProposalError(null);
+
+    if (pitch.trim().length < 15) {
+      setProposalError("Write a concise pitch (at least 15 characters).");
+      return;
+    }
+
+    let safePortfolio = portfolioUrl.trim();
+    try {
+      const parsed = new URL(safePortfolio);
+      if (parsed.protocol !== "https:") {
+        setProposalError("Portfolio URL must start with https://.");
+        return;
+      }
+      safePortfolio = parsed.toString();
+    } catch {
+      setProposalError("Enter a valid HTTPS portfolio URL.");
+      return;
+    }
+
+    const tokenConfig = getTokensForChain(proposalChainId).find(
+      (t) => t.symbol === proposalTokenSymbol
+    );
+    if (!tokenConfig) {
+      setProposalError("Select a supported asset.");
+      return;
+    }
+
+    try {
+      const units = parseTokenAmount(
+        proposedBudgetAmount.trim(),
+        tokenConfig.decimals
+      );
+      if (units <= 0n) {
+        setProposalError("Proposed budget must be greater than zero.");
+        return;
+      }
+    } catch {
+      setProposalError(
+        `Enter a valid ${tokenConfig.symbol} amount (up to ${tokenConfig.decimals} decimals).`
+      );
+      return;
+    }
+
+    setSubmittingProposal(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        router.push(`/auth?returnTo=/opportunities/${opportunityId}`);
+        return;
+      }
+
+      const res = await fetch(`/api/opportunities/${opportunityId}/proposals`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          pitch: pitch.trim(),
+          portfolioUrl: safePortfolio,
+          proposedBudgetAmount: proposedBudgetAmount.trim(),
+          chainId: proposalChainId,
+          tokenSymbol: proposalTokenSymbol,
+        }),
+      });
+
+      const json = (await res.json()) as {
+        proposal?: ProposalItem;
+        error?: string;
+      };
+      if (!res.ok || !json.proposal) {
+        setProposalError(json.error ?? "Failed to send proposal.");
+        setSubmittingProposal(false);
+        return;
+      }
+
+      setProposalOpen(false);
+      setPitch("");
+      setPortfolioUrl("");
+      setProposedBudgetAmount("");
+      setActionBanner({
+        message: "Proposal sent to the hiring team.",
+      });
+      await loadDetail();
+    } catch {
+      setProposalError("Network error while sending proposal.");
+    } finally {
+      setSubmittingProposal(false);
+    }
+  }
+
+  function openHireModal(proposal: ProposalItem) {
+    setHireError(null);
+    setHireChainId(8453);
+    setHireTokenSymbol("USDC");
+    setHireMilestones(splitTwoMilestones(proposal.proposedBudgetUnits));
+    setHireTargetProposal(proposal);
+  }
+
+  async function handleConfirmHire(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!hireTargetProposal) return;
+    setHireError(null);
+
+    if (hireMilestones.length < 2 || hireMilestones.length > 5) {
+      setHireError("Contract hiring requires between 2 and 5 sequential milestones.");
+      return;
+    }
+
+    const tokenConfig = getTokensForChain(hireChainId).find(
+      (t) => t.symbol === hireTokenSymbol
+    );
+    if (!tokenConfig) {
+      setHireError("Select a supported settlement asset.");
+      return;
+    }
+
+    for (const m of hireMilestones) {
+      if (m.title.trim().length < 2) {
+        setHireError("Every milestone needs a title.");
+        return;
+      }
+      try {
+        const units = parseTokenAmount(m.amount.trim(), tokenConfig.decimals);
+        if (units <= 0n) {
+          setHireError("Every milestone amount must be greater than zero.");
+          return;
+        }
+      } catch {
+        setHireError(
+          `Invalid amount on "${m.title || "milestone"}" for ${tokenConfig.symbol}.`
+        );
+        return;
+      }
+    }
+
+    setHiringSubmitting(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        router.push(`/auth?returnTo=/opportunities/${opportunityId}`);
+        return;
+      }
+
+      const res = await fetch(`/api/opportunities/${opportunityId}/hire`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          proposalId: hireTargetProposal.id,
+          targetChainId: hireChainId,
+          targetTokenSymbol: hireTokenSymbol,
+          milestones: hireMilestones.map((m) => ({
+            title: m.title.trim(),
+            amount: m.amount.trim(),
+          })),
+        }),
+      });
+
+      const json = (await res.json()) as {
+        paymentUrl?: string;
+        error?: string;
+      };
+      if (!res.ok || !json.paymentUrl) {
+        setHireError(json.error ?? "Failed to hire talent.");
+        setHiringSubmitting(false);
+        return;
+      }
+
+      setHireTargetProposal(null);
+      setActionBanner({
+        message:
+          "Talent hired, sequential milestone invoice created, and direct contact unlocked.",
+        paymentUrl: json.paymentUrl,
+      });
+      await loadDetail();
+    } catch {
+      setHireError("Network error while creating milestone invoice.");
+    } finally {
+      setHiringSubmitting(false);
+    }
+  }
+
+  const opp = data?.opportunity;
+  const viewer = data?.viewer;
+  const submissions = data?.submissions ?? [];
+  const proposals = data?.proposals ?? [];
+  const winnerAvailableTokens = getTokensForChain(winnerChainId);
+  const proposalAvailableTokens = getTokensForChain(proposalChainId);
+  const hireAvailableTokens = getTokensForChain(hireChainId);
+
+  return (
+    <div className="min-h-dvh bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
+      <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+          <Link href="/" className="inline-flex items-center">
+            <Image
+              src="/brand/hira-logo-light.svg"
+              alt="Hira"
+              width={88}
+              height={28}
+              priority
+              className="h-7 w-auto"
+            />
+          </Link>
+
+          <nav aria-label="Breadcrumb" className="flex items-center gap-3">
+            <Link
+              href="/opportunities"
+              className="inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              All Opportunities
+            </Link>
+            {authenticated ? (
+              <Link
+                href="/dashboard"
+                className="inline-flex min-h-10 items-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+              >
+                Dashboard
+              </Link>
+            ) : (
+              <Link
+                href={`/auth?returnTo=/opportunities/${opportunityId}`}
+                className="inline-flex min-h-10 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+              >
+                Sign in
+              </Link>
+            )}
+          </nav>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+        {loading ? (
+          <div className="flex items-center gap-2 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-8 text-sm text-[var(--hira-ink-secondary)]">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <span>Loading opportunity details...</span>
+          </div>
+        ) : error || !opp ? (
+          <div
+            role="alert"
+            className="rounded-[var(--hira-radius-card)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-6 text-sm text-[var(--hira-status-error-fg)]"
+          >
+            <p className="font-semibold">{error ?? "Opportunity not found."}</p>
+            <Link href="/opportunities" className="mt-3 inline-block underline">
+              Return to Opportunities
+            </Link>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {actionBanner ? (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--hira-radius-card)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4 text-sm text-[var(--hira-status-paid-fg)]"
+              >
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{actionBanner.message}</span>
+                </div>
+                {actionBanner.paymentUrl ? (
+                  <Link
+                    href={actionBanner.paymentUrl}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--hira-accent-hover)]"
+                  >
+                    <span>Open Checkout</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                ) : null}
+              </div>
+            ) : null}
+
+            {actionError ? (
+              <div
+                role="alert"
+                className="flex items-center gap-2 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-4 text-sm text-[var(--hira-status-error-fg)]"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{actionError}</span>
+              </div>
+            ) : null}
+
+            <section className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 sm:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-subtle)] px-3 py-1 text-xs font-medium text-[var(--hira-ink)]">
+                    {opp.jobType}
+                  </span>
+                  <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] px-3 py-1 text-xs font-medium text-[var(--hira-ink-secondary)]">
+                    {opp.category === "TECH" ? "Tech" : "Non-Tech"}
+                  </span>
+                  <span className="rounded-[var(--hira-radius-pill)] bg-[var(--hira-subtle)] px-3 py-1 text-xs text-[var(--hira-ink-secondary)]">
+                    {opp.origin === "NATIVE" ? "Native on Hira" : opp.sourceName}
+                  </span>
+                  <StatusBadge status={opp.status} />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {opp.fundsVerified ? (
+                    <span className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-3 py-1 text-xs font-medium text-[var(--hira-status-paid-fg)]">
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      Funds Verified
+                    </span>
+                  ) : null}
+                  {opp.origin === "NATIVE" ? (
+                    <span className="tabular-money inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3 py-1 text-xs font-medium text-[var(--hira-ink)]">
+                      <ShieldCheck
+                        className="h-3.5 w-3.5 text-[var(--hira-accent)]"
+                        aria-hidden="true"
+                      />
+                      Paid {opp.reputation.paidCount}/{opp.reputation.totalBounties}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <p className="text-sm font-medium text-[var(--hira-ink-secondary)]">
+                    {opp.companyName}
+                  </p>
+                  <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-[var(--hira-ink)] sm:text-3xl">
+                    {opp.title}
+                  </h1>
+                </div>
+
+                <div className="shrink-0 sm:text-right">
+                  <p className="text-xs font-medium text-[var(--hira-ink-muted)]">
+                    {opp.jobType === "BOUNTY" ? "Bounty Reward" : "Budget / Rate"}
+                  </p>
+                  <p
+                    className={cn(
+                      "tabular-money mt-0.5 text-2xl font-bold",
+                      opp.jobType === "BOUNTY"
+                        ? "text-[var(--hira-accent)]"
+                        : "text-[var(--hira-ink)]"
+                    )}
+                  >
+                    {formatCompensation(opp)}
+                  </p>
+                  {opp.deadlineAt ? (
+                    <p className="tabular-money mt-1 text-xs text-[var(--hira-ink-muted)]">
+                      Due {new Date(opp.deadlineAt).toLocaleDateString()}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="mt-6 max-w-[75ch] whitespace-pre-line text-sm leading-relaxed text-[var(--hira-ink-secondary)] sm:text-base">
+                {opp.description}
+              </div>
+
+              {opp.tags.length > 0 ? (
+                <ul className="mt-5 flex flex-wrap gap-2" aria-label="Skills and tags">
+                  {opp.tags.map((tag) => (
+                    <li
+                      key={tag}
+                      className="rounded-[6px] bg-[var(--hira-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--hira-ink-secondary)]"
+                    >
+                      {tag}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+
+              <div className="mt-7 flex flex-wrap items-center justify-between gap-4 border-t border-[var(--hira-border)] pt-5">
+                {opp.origin === "EXTERNAL" ? (
+                  opp.sourceUrl ? (
+                    <a
+                      href={opp.sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-5 py-2.5 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+                    >
+                      <span>Apply on {opp.sourceName}</span>
+                      <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                    </a>
+                  ) : null
+                ) : viewer?.isCreator ? (
+                  <p className="text-sm font-medium text-[var(--hira-ink-secondary)]">
+                    You posted this {opp.jobType.toLowerCase()}. Review incoming entries below.
+                  </p>
+                ) : opp.status !== "ACTIVE" ? (
+                  <p className="text-sm text-[var(--hira-ink-muted)]">
+                    This opportunity is closed to new entries.
+                  </p>
+                ) : !authenticated ? (
+                  <Link
+                    href={`/auth?returnTo=/opportunities/${opp.id}`}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-5 py-2.5 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+                  >
+                    <span>
+                      {opp.jobType === "BOUNTY"
+                        ? "Sign in to Submit Work"
+                        : "Sign in to Send Proposal"}
+                    </span>
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                ) : opp.jobType === "BOUNTY" ? (
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    onClick={() => {
+                      setSubmissionError(null);
+                      setSubmitOpen(true);
+                    }}
+                  >
+                    <Upload className="h-4 w-4" aria-hidden="true" />
+                    Submit Work (Protected Preview)
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    onClick={() => {
+                      setProposalError(null);
+                      setProposalOpen(true);
+                    }}
+                  >
+                    <Send className="h-4 w-4" aria-hidden="true" />
+                    Send Proposal
+                  </Button>
+                )}
+
+                {opp.origin === "NATIVE" ? (
+                  <p className="tabular-money text-xs text-[var(--hira-ink-muted)]">
+                    {opp.jobType === "BOUNTY"
+                      ? `${data?.counts.submissions ?? 0} submissions`
+                      : `${data?.counts.proposals ?? 0} proposals`}
+                  </p>
+                ) : null}
+              </div>
+            </section>
+
+            {/* Native Bounty Submissions & Company Review Panel */}
+            {opp.origin === "NATIVE" && opp.jobType === "BOUNTY" ? (
+              <section className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 sm:p-8">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h2 className="font-display text-xl font-bold text-[var(--hira-ink)]">
+                      {viewer?.isCreator ? "Review Submissions" : "Bounty Submissions"}
+                    </h2>
+                    <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
+                      Public previews are watermarked and SHA-256 timestamped. Master links unlock automatically when the winner invoice settles.
+                    </p>
+                  </div>
+
+                  {viewer?.isCreator && opp.status === "ACTIVE" ? (
+                    <div className="flex flex-wrap items-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-2">
+                      <span className="px-1 text-xs font-medium text-[var(--hira-ink-secondary)]">
+                        Payout asset:
+                      </span>
+                      <select
+                        aria-label="Winner payout network"
+                        value={winnerChainId}
+                        onChange={(e) => {
+                          const nextChain = Number(e.target.value) as SupportedChainId;
+                          setWinnerChainId(nextChain);
+                          const tokens = getTokensForChain(nextChain);
+                          if (!tokens.some((t) => t.symbol === winnerTokenSymbol)) {
+                            setWinnerTokenSymbol(tokens[0]?.symbol ?? "USDC");
+                          }
+                        }}
+                        className="min-h-9 rounded-[6px] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2.5 text-xs text-[var(--hira-ink)]"
+                      >
+                        {CHAIN_LIST.map((chain) => (
+                          <option key={chain.id} value={chain.id}>
+                            {chain.shortName}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="Winner payout asset"
+                        value={winnerTokenSymbol}
+                        onChange={(e) =>
+                          setWinnerTokenSymbol(e.target.value as SupportedTokenSymbol)
+                        }
+                        className="min-h-9 rounded-[6px] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2.5 text-xs text-[var(--hira-ink)]"
+                      >
+                        {winnerAvailableTokens.map((t) => (
+                          <option key={t.symbol} value={t.symbol}>
+                            {t.symbol}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+                </div>
+
+                {submissions.length === 0 ? (
+                  <p className="mt-6 rounded-[var(--hira-radius-control)] border border-dashed border-[var(--hira-border)] p-6 text-center text-sm text-[var(--hira-ink-muted)]">
+                    No submissions yet.
+                  </p>
+                ) : (
+                  <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+                    {submissions.map((sub) => {
+                      const isDataImage = sub.previewUrl.startsWith("data:image/");
+                      return (
+                        <article
+                          key={sub.id}
+                          className="flex flex-col justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4"
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <div>
+                                <p className="text-sm font-semibold text-[var(--hira-ink)]">
+                                  {sub.talentName ?? shortAddress(sub.talentWalletAddress)}
+                                  {sub.isMine ? " (You)" : ""}
+                                </p>
+                                <p className="tabular-money text-xs text-[var(--hira-ink-muted)]">
+                                  {new Date(sub.createdAt).toLocaleString()}
+                                </p>
+                              </div>
+                              <StatusBadge status={sub.status} />
+                            </div>
+
+                            {isDataImage ? (
+                              <div className="mt-3 overflow-hidden rounded-[8px] border border-[var(--hira-border)] bg-white">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={sub.previewUrl}
+                                  alt="Watermarked bounty preview"
+                                  className="max-h-56 w-full object-contain"
+                                />
+                              </div>
+                            ) : (
+                              <a
+                                href={sub.previewUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--hira-ink)] underline"
+                              >
+                                <span>Open Preview Link</span>
+                                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                              </a>
+                            )}
+
+                            {sub.previewSummary ? (
+                              <p className="mt-3 text-sm text-[var(--hira-ink-secondary)]">
+                                {sub.previewSummary}
+                              </p>
+                            ) : null}
+
+                            <div className="mt-3 inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2.5 py-1 text-xs text-[var(--hira-ink-secondary)]">
+                              <FileCheck2
+                                className="h-3.5 w-3.5 text-[var(--hira-accent)]"
+                                aria-hidden="true"
+                              />
+                              <span className="tabular-money">
+                                SHA-256: {sub.proofSha256.slice(0, 14)}...
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--hira-border)] pt-3">
+                            <span className="inline-flex items-center gap-1 text-xs text-[var(--hira-ink-muted)]">
+                              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                              {sub.status === "PAID"
+                                ? "Master deliverable unlocked"
+                                : "Master deliverable encrypted"}
+                            </span>
+
+                            {sub.invoiceSlug ? (
+                              <Link
+                                href={`/pay/${sub.invoiceSlug}`}
+                                className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent)] px-3.5 py-2 text-xs font-medium text-white hover:bg-[var(--hira-accent-hover)]"
+                              >
+                                <span>
+                                  {sub.status === "PAID"
+                                    ? "View Unlocked Handover"
+                                    : "Pay Winner Invoice"}
+                                </span>
+                                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Link>
+                            ) : viewer?.isCreator &&
+                              opp.status === "ACTIVE" &&
+                              sub.status === "SUBMITTED" ? (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={selectingWinnerId === sub.id}
+                                onClick={() => void handleSelectWinner(sub.id)}
+                              >
+                                {selectingWinnerId === sub.id ? (
+                                  <>
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                                    Creating Invoice...
+                                  </>
+                                ) : (
+                                  <>
+                                    <Award className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Select Winner & Pay
+                                  </>
+                                )}
+                              </Button>
+                            ) : null}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            ) : null}
+
+            {/* Native Contract Proposals & Hire Panel */}
+            {opp.origin === "NATIVE" && opp.jobType === "CONTRACT" ? (
+              <section className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 sm:p-8">
+                <h2 className="font-display text-xl font-bold text-[var(--hira-ink)]">
+                  {viewer?.isCreator ? "Candidate Proposals" : "Your Proposals"}
+                </h2>
+                <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
+                  Hiring creates a sequential milestone invoice and reveals direct contact handles for both parties.
+                </p>
+
+                {proposals.length === 0 ? (
+                  <p className="mt-6 rounded-[var(--hira-radius-control)] border border-dashed border-[var(--hira-border)] p-6 text-center text-sm text-[var(--hira-ink-muted)]">
+                    No proposals visible yet.
+                  </p>
+                ) : (
+                  <div className="mt-6 space-y-4">
+                    {proposals.map((prop) => (
+                      <article
+                        key={prop.id}
+                        className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-5"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <p className="text-sm font-semibold text-[var(--hira-ink)]">
+                              {prop.talentName ?? shortAddress(prop.talentWalletAddress)}
+                              {prop.isMine ? " (You)" : ""}
+                            </p>
+                            <p className="tabular-money mt-0.5 text-xs text-[var(--hira-ink-muted)]">
+                              Proposed budget: ${formatUnitsSmart(prop.proposedBudgetUnits)}
+                            </p>
+                          </div>
+                          <StatusBadge status={prop.status} />
+                        </div>
+
+                        <p className="mt-3 whitespace-pre-line text-sm text-[var(--hira-ink-secondary)]">
+                          {prop.pitch}
+                        </p>
+
+                        <div className="mt-3 flex flex-wrap items-center gap-4">
+                          <a
+                            href={prop.portfolioUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--hira-ink)] underline"
+                          >
+                            <span>View Portfolio</span>
+                            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          </a>
+                        </div>
+
+                        {prop.status === "HIRED" && prop.contact ? (
+                          <div className="mt-4 rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4">
+                            <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--hira-status-paid-fg)]">
+                              <UserCheck className="h-4 w-4" aria-hidden="true" />
+                              Direct Contact Unlocked
+                            </p>
+                            <dl className="mt-2 grid grid-cols-1 gap-2 text-xs text-[var(--hira-status-paid-fg)] sm:grid-cols-3">
+                              <div>
+                                <dt className="font-medium opacity-80">Name</dt>
+                                <dd className="font-semibold">
+                                  {prop.contact.displayName ?? "Workspace Member"}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt className="font-medium opacity-80">Email</dt>
+                                <dd className="flex items-center gap-1 font-semibold">
+                                  <Mail className="h-3 w-3" aria-hidden="true" />
+                                  {prop.contact.email ?? "Not provided"}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt className="font-medium opacity-80">Telegram</dt>
+                                <dd className="flex items-center gap-1 font-semibold">
+                                  <MessageSquare className="h-3 w-3" aria-hidden="true" />
+                                  {prop.contact.telegramHandle ?? "Not provided"}
+                                </dd>
+                              </div>
+                            </dl>
+                          </div>
+                        ) : null}
+
+                        <div className="mt-4 flex flex-wrap items-center justify-end gap-3 border-t border-[var(--hira-border)] pt-3">
+                          {prop.invoiceSlug ? (
+                            <Link
+                              href={`/pay/${prop.invoiceSlug}`}
+                              className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--hira-accent-hover)]"
+                            >
+                              <span>Open Milestone Checkout</span>
+                              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                            </Link>
+                          ) : viewer?.isCreator &&
+                            opp.status === "ACTIVE" &&
+                            prop.status === "PENDING" ? (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              onClick={() => openHireModal(prop)}
+                            >
+                              Hire & Set Milestones
+                            </Button>
+                          ) : null}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ) : null}
+          </div>
+        )}
+      </main>
+
+      {/* Native <dialog>: Bounty Dual-Layer Submit Work Modal */}
+      <dialog
+        ref={submitDialogRef}
+        aria-labelledby="submit-work-title"
+        closedby="any"
+        onCancel={(e) => {
+          e.preventDefault();
+          setSubmitOpen(false);
+        }}
+        onClose={() => setSubmitOpen(false)}
+        className="m-auto w-[min(94vw,620px)] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-[var(--hira-ink)] shadow-xl backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-[#09090B]/45"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h1 id="submit-work-title" className="font-display text-xl font-bold">
+              Submit Work (Dual-Layer Protection)
+            </h1>
+            <p className="mt-1 text-xs text-[var(--hira-ink-secondary)]">
+              Separate your public watermarked preview from your encrypted master deliverable.
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close submit work modal"
+            onClick={() => setSubmitOpen(false)}
+            className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {submissionError ? (
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{submissionError}</span>
+          </div>
+        ) : null}
+
+        <form onSubmit={handleSubmitBountyWork} noValidate className="mt-5 space-y-5">
+          {/* Box 1: Public Watermarked Preview */}
+          <section className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[var(--hira-ink)]">
+                1. Public Preview (Auto-Watermarked)
+              </h2>
+              <div className="inline-flex rounded-[6px] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode("upload")}
+                  className={cn(
+                    "cursor-pointer rounded-[4px] px-2.5 py-1 text-xs font-medium",
+                    previewMode === "upload"
+                      ? "bg-[var(--hira-cta-bg)] text-white"
+                      : "text-[var(--hira-ink-secondary)]"
+                  )}
+                >
+                  Upload Image
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode("link")}
+                  className={cn(
+                    "cursor-pointer rounded-[4px] px-2.5 py-1 text-xs font-medium",
+                    previewMode === "link"
+                      ? "bg-[var(--hira-cta-bg)] text-white"
+                      : "text-[var(--hira-ink-secondary)]"
+                  )}
+                >
+                  View-Only URL
+                </button>
+              </div>
+            </div>
+
+            {previewMode === "upload" ? (
+              <div className="mt-3">
+                <label
+                  htmlFor="bounty-preview-file"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragActive(true);
+                  }}
+                  onDragLeave={() => setDragActive(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragActive(false);
+                    const file = e.dataTransfer.files?.[0];
+                    void handlePreviewFile(file);
+                  }}
+                  className={cn(
+                    "flex cursor-pointer flex-col items-center justify-center rounded-[var(--hira-radius-control)] border border-dashed p-5 text-center transition-colors",
+                    dragActive
+                      ? "border-[var(--hira-accent)] bg-[var(--hira-accent-soft)]"
+                      : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[#A1A1AA]"
+                  )}
+                >
+                  <ImagePlus
+                    className="h-6 w-6 text-[var(--hira-ink-muted)]"
+                    aria-hidden="true"
+                  />
+                  <span className="mt-2 text-xs font-medium text-[var(--hira-ink)]">
+                    Drop PNG, JPG, or WebP here, or click to browse
+                  </span>
+                  <span className="mt-1 text-xs text-[var(--hira-ink-muted)]">
+                    Automatically stamped with &ldquo;{WATERMARK_TEXT}&rdquo; in your browser
+                  </span>
+                  <input
+                    id="bounty-preview-file"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    className="visually-hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      void handlePreviewFile(file);
+                    }}
+                  />
+                </label>
+
+                {watermarkedLoading ? (
+                  <div className="mt-3 flex items-center gap-2 text-xs text-[var(--hira-ink-secondary)]">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    <span>Applying diagonal canvas watermark...</span>
+                  </div>
+                ) : null}
+
+                {watermarkResult ? (
+                  <div className="mt-3 rounded-[8px] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={watermarkResult.dataUrl}
+                      alt="Auto-watermarked preview"
+                      className="max-h-48 w-full rounded-[6px] object-contain"
+                    />
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--hira-ink-secondary)]">
+                      <span className="tabular-money">
+                        {watermarkResult.width}x{watermarkResult.height} ·{" "}
+                        {Math.round(watermarkResult.sizeBytes / 1024)} KB ·{" "}
+                        {watermarkResult.durationMs}ms
+                      </span>
+                      <span className="tabular-money text-[var(--hira-accent)]">
+                        SHA-256: {watermarkResult.sha256.slice(0, 12)}...
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <div className="mt-3">
+                <label
+                  htmlFor="bounty-preview-url"
+                  className="block text-xs font-medium text-[var(--hira-ink)]"
+                >
+                  Allowlisted preview URL (Figma, Loom, Vimeo, Drive)
+                </label>
+                <Input
+                  id="bounty-preview-url"
+                  type="url"
+                  value={previewLinkInput}
+                  onChange={(e) => setPreviewLinkInput(e.target.value)}
+                  placeholder="https://www.figma.com/file/..."
+                  className="mt-1.5"
+                />
+              </div>
+            )}
+
+            <div className="mt-3">
+              <label
+                htmlFor="bounty-preview-summary"
+                className="block text-xs font-medium text-[var(--hira-ink)]"
+              >
+                Summary note <span className="font-normal text-[var(--hira-ink-muted)]">(optional)</span>
+              </label>
+              <Input
+                id="bounty-preview-summary"
+                value={previewSummary}
+                onChange={(e) => setPreviewSummary(e.target.value)}
+                placeholder="Brief walkthrough of what is included in this submission"
+                className="mt-1.5"
+              />
+            </div>
+          </section>
+
+          {/* Box 2: Locked Master Deliverable */}
+          <section className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
+            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[var(--hira-ink)]">
+              <Lock className="h-4 w-4 text-[var(--hira-ink)]" aria-hidden="true" />
+              2. Locked Master Deliverable (Encrypted Until Paid)
+            </h2>
+            <p className="mt-1 text-xs text-[var(--hira-ink-muted)]">
+              Allowed hosts: {CLOUD_DOMAIN_ALLOWLIST.join(", ")}
+            </p>
+
+            <div className="mt-3">
+              <label
+                htmlFor="bounty-master-url"
+                className="block text-xs font-medium text-[var(--hira-ink)]"
+              >
+                Master link (HTTPS)
+              </label>
+              <Input
+                id="bounty-master-url"
+                type="url"
+                autoFocus
+                required
+                value={masterUrl}
+                onChange={(e) => setMasterUrl(e.target.value)}
+                placeholder="https://github.com/org/repo or https://drive.google.com/..."
+                className="mt-1.5"
+              />
+            </div>
+
+            <div className="mt-3">
+              <label
+                htmlFor="bounty-master-note"
+                className="block text-xs font-medium text-[var(--hira-ink)]"
+              >
+                Access password or handover instructions{" "}
+                <span className="font-normal text-[var(--hira-ink-muted)]">(optional)</span>
+              </label>
+              <Input
+                id="bounty-master-note"
+                value={masterNote}
+                onChange={(e) => setMasterNote(e.target.value)}
+                placeholder="Archive password or release branch notes"
+                className="mt-1.5"
+              />
+            </div>
+
+            {computedProofHash ? (
+              <div className="mt-3 flex items-center gap-2 rounded-[6px] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-3 py-2 text-xs text-[var(--hira-status-paid-fg)]">
+                <FileCheck2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="tabular-money truncate">
+                  SHA-256 Proof-of-Authorship: {computedProofHash}
+                </span>
+              </div>
+            ) : null}
+          </section>
+
+          <div className="flex items-center justify-end gap-3 border-t border-[var(--hira-border)] pt-4">
+            <Button
+              variant="outline"
+              onClick={() => setSubmitOpen(false)}
+              disabled={submittingWork}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={submittingWork}>
+              {submittingWork ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Encrypting & Submitting...
+                </>
+              ) : (
+                "Submit Protected Work"
+              )}
+            </Button>
+          </div>
+        </form>
+      </dialog>
+
+      {/* Native <dialog>: Contract Send Proposal Modal */}
+      <dialog
+        ref={proposalDialogRef}
+        aria-labelledby="send-proposal-title"
+        closedby="any"
+        onCancel={(e) => {
+          e.preventDefault();
+          setProposalOpen(false);
+        }}
+        onClose={() => setProposalOpen(false)}
+        className="m-auto w-[min(94vw,540px)] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-[var(--hira-ink)] shadow-xl backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-[#09090B]/45"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h1 id="send-proposal-title" className="font-display text-xl font-bold">
+              Send Proposal
+            </h1>
+            <p className="mt-1 text-xs text-[var(--hira-ink-secondary)]">
+              Share your approach, portfolio link, and proposed rate.
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close proposal modal"
+            onClick={() => setProposalOpen(false)}
+            className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {proposalError ? (
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{proposalError}</span>
+          </div>
+        ) : null}
+
+        <form onSubmit={handleSubmitProposal} noValidate className="mt-5 space-y-4">
+          <div>
+            <label
+              htmlFor="proposal-pitch"
+              className="block text-sm font-medium text-[var(--hira-ink)]"
+            >
+              Pitch & execution plan
+            </label>
+            <textarea
+              id="proposal-pitch"
+              rows={4}
+              autoFocus
+              required
+              value={pitch}
+              onChange={(e) => setPitch(e.target.value)}
+              placeholder="Summarize relevant shipped work, timeline, and proposed milestones."
+              className="mt-1.5 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2.5 text-sm text-[var(--hira-ink)] placeholder:text-[var(--hira-ink-muted)]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="proposal-portfolio"
+              className="block text-sm font-medium text-[var(--hira-ink)]"
+            >
+              Portfolio or repository URL (HTTPS)
+            </label>
+            <Input
+              id="proposal-portfolio"
+              type="url"
+              required
+              value={portfolioUrl}
+              onChange={(e) => setPortfolioUrl(e.target.value)}
+              placeholder="https://github.com/username or https://figma.com/..."
+              className="mt-1.5"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label
+                htmlFor="proposal-budget"
+                className="block text-xs font-medium text-[var(--hira-ink)]"
+              >
+                Proposed Budget
+              </label>
+              <Input
+                id="proposal-budget"
+                type="text"
+                inputMode="decimal"
+                required
+                value={proposedBudgetAmount}
+                onChange={(e) => setProposedBudgetAmount(e.target.value)}
+                placeholder="1500"
+                className="tabular-money mt-1.5"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="proposal-chain"
+                className="block text-xs font-medium text-[var(--hira-ink)]"
+              >
+                Network
+              </label>
+              <select
+                id="proposal-chain"
+                value={proposalChainId}
+                onChange={(e) => {
+                  const nextChain = Number(e.target.value) as SupportedChainId;
+                  setProposalChainId(nextChain);
+                  const tokens = getTokensForChain(nextChain);
+                  if (!tokens.some((t) => t.symbol === proposalTokenSymbol)) {
+                    setProposalTokenSymbol(tokens[0]?.symbol ?? "USDC");
+                  }
+                }}
+                className="mt-1.5 flex min-h-12 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-sm text-[var(--hira-ink)]"
+              >
+                {CHAIN_LIST.map((chain) => (
+                  <option key={chain.id} value={chain.id}>
+                    {chain.shortName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="proposal-token"
+                className="block text-xs font-medium text-[var(--hira-ink)]"
+              >
+                Asset
+              </label>
+              <select
+                id="proposal-token"
+                value={proposalTokenSymbol}
+                onChange={(e) =>
+                  setProposalTokenSymbol(e.target.value as SupportedTokenSymbol)
+                }
+                className="mt-1.5 flex min-h-12 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-sm text-[var(--hira-ink)]"
+              >
+                {proposalAvailableTokens.map((t) => (
+                  <option key={t.symbol} value={t.symbol}>
+                    {t.symbol}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-3 border-t border-[var(--hira-border)] pt-4">
+            <Button
+              variant="outline"
+              onClick={() => setProposalOpen(false)}
+              disabled={submittingProposal}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={submittingProposal}>
+              {submittingProposal ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Sending...
+                </>
+              ) : (
+                "Send Proposal"
+              )}
+            </Button>
+          </div>
+        </form>
+      </dialog>
+
+      {/* Native <dialog>: Company Hire & Set Milestones Modal */}
+      <dialog
+        ref={hireDialogRef}
+        aria-labelledby="hire-milestones-title"
+        closedby="any"
+        onCancel={(e) => {
+          e.preventDefault();
+          setHireTargetProposal(null);
+        }}
+        onClose={() => setHireTargetProposal(null)}
+        className="m-auto w-[min(94vw,600px)] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-[var(--hira-ink)] shadow-xl backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-[#09090B]/45"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h1 id="hire-milestones-title" className="font-display text-xl font-bold">
+              Hire & Set Sequential Milestones
+            </h1>
+            <p className="mt-1 text-xs text-[var(--hira-ink-secondary)]">
+              Hiring{" "}
+              <span className="font-semibold text-[var(--hira-ink)]">
+                {hireTargetProposal?.talentName ??
+                  shortAddress(hireTargetProposal?.talentWalletAddress ?? null)}
+              </span>{" "}
+              unlocks direct contact and creates a sequential milestone invoice.
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close hire modal"
+            onClick={() => setHireTargetProposal(null)}
+            className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {hireError ? (
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{hireError}</span>
+          </div>
+        ) : null}
+
+        <form onSubmit={handleConfirmHire} noValidate className="mt-5 space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="hire-chain"
+                className="block text-xs font-medium text-[var(--hira-ink)]"
+              >
+                Settlement Network
+              </label>
+              <select
+                id="hire-chain"
+                autoFocus
+                value={hireChainId}
+                onChange={(e) => {
+                  const nextChain = Number(e.target.value) as SupportedChainId;
+                  setHireChainId(nextChain);
+                  const tokens = getTokensForChain(nextChain);
+                  if (!tokens.some((t) => t.symbol === hireTokenSymbol)) {
+                    setHireTokenSymbol(tokens[0]?.symbol ?? "USDC");
+                  }
+                }}
+                className="mt-1.5 flex min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-sm text-[var(--hira-ink)]"
+              >
+                {CHAIN_LIST.map((chain) => (
+                  <option key={chain.id} value={chain.id}>
+                    {chain.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="hire-token"
+                className="block text-xs font-medium text-[var(--hira-ink)]"
+              >
+                Settlement Asset
+              </label>
+              <select
+                id="hire-token"
+                value={hireTokenSymbol}
+                onChange={(e) =>
+                  setHireTokenSymbol(e.target.value as SupportedTokenSymbol)
+                }
+                className="mt-1.5 flex min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-sm text-[var(--hira-ink)]"
+              >
+                {hireAvailableTokens.map((t) => (
+                  <option key={t.symbol} value={t.symbol}>
+                    {t.symbol}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[var(--hira-ink)]">
+                Sequential Milestones (2 to 5)
+              </span>
+              {hireMilestones.length < 5 ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setHireMilestones((prev) => [
+                      ...prev,
+                      {
+                        id: `m-${Date.now()}`,
+                        title: `Milestone ${prev.length + 1}`,
+                        amount: "250",
+                      },
+                    ])
+                  }
+                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-[var(--hira-ink)] underline"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Add milestone
+                </button>
+              ) : null}
+            </div>
+
+            {hireMilestones.map((milestone, idx) => (
+              <div
+                key={milestone.id}
+                className="flex flex-col gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-3 sm:flex-row sm:items-center"
+              >
+                <span className="tabular-money text-xs font-semibold text-[var(--hira-ink-muted)]">
+                  #{idx + 1}
+                </span>
+                <Input
+                  aria-label={`Milestone ${idx + 1} title`}
+                  value={milestone.title}
+                  onChange={(e) =>
+                    setHireMilestones((prev) =>
+                      prev.map((m) =>
+                        m.id === milestone.id ? { ...m, title: e.target.value } : m
+                      )
+                    )
+                  }
+                  placeholder="Milestone title"
+                  className="min-h-10 flex-1 text-sm"
+                />
+                <Input
+                  aria-label={`Milestone ${idx + 1} amount`}
+                  type="text"
+                  inputMode="decimal"
+                  value={milestone.amount}
+                  onChange={(e) =>
+                    setHireMilestones((prev) =>
+                      prev.map((m) =>
+                        m.id === milestone.id ? { ...m, amount: e.target.value } : m
+                      )
+                    )
+                  }
+                  placeholder="500"
+                  className="tabular-money min-h-10 w-full text-sm sm:w-28"
+                />
+                {hireMilestones.length > 2 ? (
+                  <button
+                    type="button"
+                    aria-label={`Remove milestone ${idx + 1}`}
+                    onClick={() =>
+                      setHireMilestones((prev) =>
+                        prev.filter((m) => m.id !== milestone.id)
+                      )
+                    }
+                    className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-[var(--hira-ink-muted)] hover:bg-[var(--hira-subtle)] hover:text-[#DC2626]"
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-end gap-3 border-t border-[var(--hira-border)] pt-4">
+            <Button
+              variant="outline"
+              onClick={() => setHireTargetProposal(null)}
+              disabled={hiringSubmitting}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={hiringSubmitting}>
+              {hiringSubmitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Hiring & Creating Invoice...
+                </>
+              ) : (
+                "Confirm Hire & Create Milestones"
+              )}
+            </Button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+  );
+}
+
+function DetailWithPrivy() {
+  const { ready, authenticated, getAccessToken } = usePrivy();
+  return (
+    <OpportunityDetailInner
+      authReady={ready}
+      authenticated={authenticated}
+      getAccessToken={getAccessToken}
+    />
+  );
+}
+
+export default function OpportunityDetailPage() {
+  const privyConfigured = usePrivyConfigured();
+  if (!privyConfigured) {
+    return (
+      <OpportunityDetailInner
+        authReady={true}
+        authenticated={false}
+        getAccessToken={async () => null}
+      />
+    );
+  }
+  return <DetailWithPrivy />;
+}

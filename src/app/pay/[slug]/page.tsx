@@ -1,0 +1,1321 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { usePrivy } from "@privy-io/react-auth";
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Download,
+  ExternalLink,
+  FileText,
+  Loader2,
+  Lock,
+  RefreshCw,
+  ShieldAlert,
+  Unlock,
+  Wallet,
+} from "lucide-react";
+import { erc20Abi, isAddress } from "viem";
+import {
+  useAccount,
+  usePublicClient,
+  useReadContract,
+  useSendTransaction,
+  useSwitchChain,
+  useWriteContract,
+} from "wagmi";
+import { usePrivyConfigured } from "@/app/providers";
+import { Button } from "@/components/ui/button";
+import {
+  CHAIN_LIST,
+  getChainConfig,
+  getExplorerTxUrl,
+  isSupportedChainId,
+  type SupportedChainId,
+} from "@/config/chains";
+import { getTokensForChain, type TokenConfig } from "@/config/tokens";
+import type { InvoiceMode, InvoiceStatus, MilestoneStatus, PaymentAttemptStatus, PaymentType } from "@/db/schema";
+import { formatTokenAmount } from "@/lib/money";
+import { cn } from "@/lib/utils";
+
+interface HandoverPayload {
+  url: string;
+  note?: string | null;
+}
+
+interface AttemptSummary {
+  id: string;
+  status: PaymentAttemptStatus;
+  sourceChainId: number;
+  sourceTokenAddress: string;
+  sourceAmountUnits: string;
+  minAmountOutUnits: string;
+  sourceTxHash: string;
+  destTxHash: string | null;
+  failureReason: string | null;
+}
+
+interface PublicMilestone {
+  id: string;
+  invoiceId: string;
+  sequenceOrder: number;
+  title: string;
+  amountUnits: string;
+  status: MilestoneStatus;
+  unlockedAt: string | null;
+  hasHandover: boolean;
+  handover: HandoverPayload | null;
+  latestAttempt: AttemptSummary | null;
+}
+
+interface PublicInvoice {
+  id: string;
+  slug: string;
+  mode: InvoiceMode;
+  paymentType: PaymentType;
+  title: string;
+  description: string | null;
+  recipientAddress: string;
+  targetChainId: number;
+  targetTokenAddress: string;
+  targetTokenSymbol: string;
+  targetTokenDecimals: number;
+  totalAmountUnits: string;
+  status: InvoiceStatus;
+  expiresAt: string;
+  createdAt: string;
+  paymentUrl: string;
+  milestones: PublicMilestone[];
+}
+
+interface QuotePayload {
+  quoteMode: string;
+  routeKind: "SAME_CHAIN" | "CROSS_CHAIN";
+  tool: string;
+  fromChainId: SupportedChainId;
+  toChainId: SupportedChainId;
+  fromToken: TokenConfig;
+  toToken: TokenConfig;
+  fromAmountUnits: string;
+  toAmountUnits: string;
+  minAmountOutUnits: string;
+  approvalAddress: string;
+  executionDurationSeconds: number;
+  priceImpactPct: number;
+  platformFeeBps: number;
+  slippage: number;
+  gasCosts?: Array<{ amountUSD?: string }>;
+  transactionRequest?: {
+    to?: string;
+    data?: string;
+    value?: string | number | bigint;
+    chainId?: number;
+  };
+  expiresAt: string;
+}
+
+interface QuoteErrorState {
+  code?: string;
+  message: string;
+}
+
+function shortenAddress(address: string): string {
+  if (address.length < 12) return address;
+  return `${address.slice(0, 6)}...${address.slice(-4)}`;
+}
+
+function CopyTextButton({
+  value,
+  label,
+}: {
+  value: string;
+  label: string;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={handleCopy}
+        aria-label={label}
+        className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)] cursor-pointer"
+      >
+        {copied ? (
+          <Check className="h-3.5 w-3.5 text-[var(--hira-accent)]" aria-hidden="true" />
+        ) : (
+          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+        )}
+        <span>{copied ? "Copied" : label}</span>
+      </button>
+      <span className="visually-hidden" role="status">
+        {copied ? `${label} copied` : ""}
+      </span>
+    </span>
+  );
+}
+
+function CheckoutShell({
+  children,
+  walletAddress,
+  onConnectWallet,
+}: {
+  children: React.ReactNode;
+  walletAddress?: string;
+  onConnectWallet?: () => void;
+}) {
+  return (
+    <div className="min-h-dvh bg-[var(--hira-canvas)] px-4 py-8 sm:py-12">
+      <div className="mx-auto w-full max-w-[520px]">
+        <header className="mb-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Link href="/" className="inline-flex items-center">
+              <Image
+                src="/brand/hira-logo-light.svg"
+                alt="Hira"
+                width={88}
+                height={28}
+                priority
+                className="h-7 w-auto"
+              />
+            </Link>
+            <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-ink-secondary)]">
+              Global Freelance Workspace
+            </span>
+          </div>
+
+          {walletAddress ? (
+            <span className="tabular-money rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1 text-xs font-medium text-[var(--hira-ink)]">
+              {shortenAddress(walletAddress)}
+            </span>
+          ) : onConnectWallet ? (
+            <Button variant="outline" size="sm" onClick={onConnectWallet}>
+              <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+              Connect Wallet
+            </Button>
+          ) : null}
+        </header>
+
+        <main className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
+          {children}
+        </main>
+
+        <footer className="mt-4 px-1 text-center text-xs leading-relaxed text-[var(--hira-ink-muted)]">
+          Non-custodial on-chain settlement. Funds move directly to recipient
+          and are final.
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+function CheckoutInner({ slug }: { slug: string }) {
+  const { ready, authenticated, login, connectWallet } = usePrivy();
+  const { address, isConnected, chainId: walletChainId } = useAccount();
+  const { switchChainAsync } = useSwitchChain();
+  const { writeContractAsync } = useWriteContract();
+  const { sendTransactionAsync } = useSendTransaction();
+
+  const [invoice, setInvoice] = useState<PublicInvoice | null>(null);
+  const [loadingInvoice, setLoadingInvoice] = useState(true);
+  const [invoiceError, setInvoiceError] = useState<string | null>(null);
+
+  const [fromChainId, setFromChainId] = useState<SupportedChainId>(8453);
+  const [fromTokenAddress, setFromTokenAddress] = useState<string>(
+    getTokensForChain(8453)[0]?.address ?? ""
+  );
+
+  const [quote, setQuote] = useState<QuotePayload | null>(null);
+  const [quoting, setQuoting] = useState(false);
+  const [quoteError, setQuoteError] = useState<QuoteErrorState | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState<number>(0);
+
+  const [txStage, setTxStage] = useState<
+    "IDLE" | "APPROVING" | "PAYING" | "TRACKING"
+  >("IDLE");
+  const [txError, setTxError] = useState<string | null>(null);
+  const [activeAttemptId, setActiveAttemptId] = useState<string | null>(null);
+  const [liveAttemptStatus, setLiveAttemptStatus] =
+    useState<PaymentAttemptStatus | null>(null);
+  const [liveTxHashes, setLiveTxHashes] = useState<{
+    sourceTxHash: string;
+    destTxHash: string | null;
+  } | null>(null);
+
+  const publicClient = usePublicClient({ chainId: fromChainId });
+  const initializedForInvoiceRef = useRef<string | null>(null);
+
+  const availableSourceTokens = useMemo(
+    () => getTokensForChain(fromChainId),
+    [fromChainId]
+  );
+
+  const fetchInvoice = useCallback(async () => {
+    setInvoiceError(null);
+    try {
+      const res = await fetch(`/api/invoices/${encodeURIComponent(slug)}`, {
+        cache: "no-store",
+      });
+      const data = (await res.json()) as {
+        invoice?: PublicInvoice;
+        milestones?: PublicMilestone[];
+        error?: string;
+      };
+      if (!res.ok || !data.invoice) {
+        setInvoiceError(data.error ?? "Invoice not found.");
+        setInvoice(null);
+        return;
+      }
+
+      const normalized: PublicInvoice = {
+        ...data.invoice,
+        milestones: data.milestones ?? data.invoice.milestones ?? [],
+      };
+      setInvoice(normalized);
+
+      if (
+        initializedForInvoiceRef.current !== normalized.id &&
+        isSupportedChainId(normalized.targetChainId)
+      ) {
+        initializedForInvoiceRef.current = normalized.id;
+        setFromChainId(normalized.targetChainId);
+        const tokens = getTokensForChain(normalized.targetChainId);
+        const match = tokens.find(
+          (t) =>
+            t.address.toLowerCase() ===
+            normalized.targetTokenAddress.toLowerCase()
+        );
+        setFromTokenAddress(match?.address ?? tokens[0]?.address ?? "");
+      }
+
+      const targetAttemptMilestone =
+        normalized.milestones.find(
+          (m) => m.status === "PROCESSING" && m.latestAttempt
+        ) ??
+        [...normalized.milestones]
+          .reverse()
+          .find((m) => m.status === "COMPLETED" && m.latestAttempt?.status === "COMPLETED");
+
+      if (targetAttemptMilestone?.latestAttempt) {
+        setActiveAttemptId(targetAttemptMilestone.latestAttempt.id);
+        setLiveAttemptStatus(targetAttemptMilestone.latestAttempt.status);
+        setLiveTxHashes({
+          sourceTxHash: targetAttemptMilestone.latestAttempt.sourceTxHash,
+          destTxHash: targetAttemptMilestone.latestAttempt.destTxHash,
+        });
+      }
+    } catch {
+      setInvoiceError("Unable to load invoice details.");
+    } finally {
+      setLoadingInvoice(false);
+    }
+  }, [slug]);
+
+  useEffect(() => {
+    void fetchInvoice();
+  }, [fetchInvoice]);
+
+  const activeMilestone = useMemo(() => {
+    if (!invoice) return null;
+    return (
+      invoice.milestones.find((m) => m.status === "PROCESSING") ??
+      invoice.milestones.find((m) => m.status === "AWAITING_PAYMENT") ??
+      null
+    );
+  }, [invoice]);
+
+  const isExpired = useMemo(() => {
+    if (!invoice) return false;
+    if (invoice.status === "EXPIRED" || invoice.status === "CANCELLED") {
+      return true;
+    }
+    return new Date(invoice.expiresAt).getTime() <= Date.now();
+  }, [invoice]);
+
+  const fetchQuote = useCallback(async () => {
+    if (!invoice || !activeMilestone || activeMilestone.status !== "AWAITING_PAYMENT") {
+      return;
+    }
+    if (!address || !isAddress(address) || isExpired) {
+      return;
+    }
+
+    setQuoting(true);
+    setQuoteError(null);
+    setTxError(null);
+
+    try {
+      const res = await fetch("/api/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          invoiceSlug: invoice.slug,
+          milestoneId: activeMilestone.id,
+          fromAddress: address,
+          fromChainId,
+          fromTokenAddress,
+        }),
+      });
+      const data = (await res.json()) as {
+        quote?: QuotePayload;
+        code?: string;
+        error?: string;
+        message?: string;
+      };
+
+      if (!res.ok || !data.quote) {
+        setQuote(null);
+        setSecondsLeft(0);
+        setQuoteError({
+          code: data.code,
+          message:
+            data.error ??
+            data.message ??
+            "Unable to prepare a settlement quote for this asset pair.",
+        });
+        return;
+      }
+
+      setQuote(data.quote);
+      const remaining = Math.max(
+        0,
+        Math.ceil((new Date(data.quote.expiresAt).getTime() - Date.now()) / 1000)
+      );
+      setSecondsLeft(remaining);
+    } catch {
+      setQuote(null);
+      setSecondsLeft(0);
+      setQuoteError({
+        message: "Network error while fetching live quote. Refresh to retry.",
+      });
+    } finally {
+      setQuoting(false);
+    }
+  }, [invoice, activeMilestone, address, fromChainId, fromTokenAddress, isExpired]);
+
+  useEffect(() => {
+    if (
+      invoice &&
+      activeMilestone?.status === "AWAITING_PAYMENT" &&
+      isConnected &&
+      address &&
+      !isExpired
+    ) {
+      void fetchQuote();
+    } else {
+      setQuote(null);
+      setSecondsLeft(0);
+    }
+  }, [invoice, activeMilestone, isConnected, address, isExpired, fetchQuote]);
+
+  useEffect(() => {
+    if (!quote) {
+      setSecondsLeft(0);
+      return;
+    }
+    const targetMs = new Date(quote.expiresAt).getTime();
+    const tick = () => {
+      const next = Math.max(0, Math.ceil((targetMs - Date.now()) / 1000));
+      setSecondsLeft(next);
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [quote]);
+
+  // Poll live status while an attempt is SUBMITTED or BRIDGING
+  useEffect(() => {
+    if (!activeAttemptId) return;
+    if (
+      liveAttemptStatus &&
+      liveAttemptStatus !== "SUBMITTED" &&
+      liveAttemptStatus !== "BRIDGING"
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    async function poll() {
+      try {
+        const res = await fetch(
+          `/api/payments/${encodeURIComponent(activeAttemptId!)}/status`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          attempt?: {
+            status: PaymentAttemptStatus;
+            sourceTxHash: string;
+            destTxHash: string | null;
+            failureReason: string | null;
+          };
+        };
+        if (cancelled || !data.attempt) return;
+
+        setLiveAttemptStatus(data.attempt.status);
+        setLiveTxHashes({
+          sourceTxHash: data.attempt.sourceTxHash,
+          destTxHash: data.attempt.destTxHash,
+        });
+
+        if (
+          data.attempt.status === "COMPLETED" ||
+          data.attempt.status === "FAILED" ||
+          data.attempt.status === "REFUNDED"
+        ) {
+          await fetchInvoice();
+          if (data.attempt.status === "FAILED" && data.attempt.failureReason) {
+            setTxError(data.attempt.failureReason);
+          }
+        }
+      } catch {
+        // Keep polling quietly on transient network blips.
+      }
+    }
+
+    void poll();
+    const interval = window.setInterval(poll, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [activeAttemptId, liveAttemptStatus, fetchInvoice]);
+
+  const approvalSpender =
+    quote?.approvalAddress && isAddress(quote.approvalAddress)
+      ? (quote.approvalAddress as `0x${string}`)
+      : undefined;
+
+  const {
+    data: currentAllowance,
+    refetch: refetchAllowance,
+  } = useReadContract({
+    address: fromTokenAddress as `0x${string}`,
+    abi: erc20Abi,
+    functionName: "allowance",
+    args:
+      address && approvalSpender
+        ? [address as `0x${string}`, approvalSpender]
+        : undefined,
+    chainId: fromChainId,
+    query: {
+      enabled: Boolean(
+        address &&
+          approvalSpender &&
+          isAddress(fromTokenAddress) &&
+          quote &&
+          secondsLeft > 0
+      ),
+    },
+  });
+
+  const requiredInputUnits = quote ? BigInt(quote.fromAmountUnits) : 0n;
+  const needsApproval = Boolean(
+    quote &&
+      approvalSpender &&
+      approvalSpender !== "0x0000000000000000000000000000000000000000" &&
+      (currentAllowance === undefined || currentAllowance < requiredInputUnits)
+  );
+
+  function handleConnect() {
+    if (!ready) return;
+    if (authenticated) {
+      connectWallet();
+    } else {
+      login({ loginMethods: ["wallet", "google", "email"] });
+    }
+  }
+
+  async function ensureActiveChain(targetChain: SupportedChainId) {
+    if (walletChainId !== targetChain) {
+      await switchChainAsync({ chainId: targetChain });
+    }
+  }
+
+  async function handleApproveExact() {
+    if (!quote || !approvalSpender || !address || secondsLeft <= 0) return;
+    setTxError(null);
+    setTxStage("APPROVING");
+    try {
+      await ensureActiveChain(quote.fromChainId);
+      // Strict exact ERC-20 approval only (never MAX_UINT256)
+      const approveHash = await writeContractAsync({
+        address: quote.fromToken.address,
+        abi: erc20Abi,
+        functionName: "approve",
+        args: [approvalSpender, BigInt(quote.fromAmountUnits)],
+        chainId: quote.fromChainId,
+      });
+
+      if (publicClient) {
+        await publicClient.waitForTransactionReceipt({ hash: approveHash });
+      }
+      await refetchAllowance();
+    } catch (err) {
+      setTxError(
+        err instanceof Error
+          ? err.message
+          : "Asset approval was rejected or failed."
+      );
+    } finally {
+      setTxStage("IDLE");
+    }
+  }
+
+  async function handlePay() {
+    if (
+      !quote ||
+      !invoice ||
+      !activeMilestone ||
+      !address ||
+      secondsLeft <= 0 ||
+      quoteError ||
+      needsApproval
+    ) {
+      return;
+    }
+
+    const txReq = quote.transactionRequest;
+    if (!txReq?.to || !isAddress(txReq.to)) {
+      setTxError("Missing transaction routing payload. Refresh quote.");
+      return;
+    }
+
+    setTxError(null);
+    setTxStage("PAYING");
+    try {
+      const targetChain = Number(
+        txReq.chainId ?? quote.fromChainId
+      ) as SupportedChainId;
+      await ensureActiveChain(targetChain);
+
+      const sourceTxHash = await sendTransactionAsync({
+        to: txReq.to as `0x${string}`,
+        data: (txReq.data ?? "0x") as `0x${string}`,
+        value: txReq.value ? BigInt(txReq.value) : 0n,
+        chainId: targetChain,
+      });
+
+      setTxStage("TRACKING");
+      const trackRes = await fetch("/api/payments/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          milestoneId: activeMilestone.id,
+          senderAddress: address,
+          sourceChainId: quote.fromChainId,
+          sourceTokenAddress: quote.fromToken.address,
+          sourceAmountUnits: quote.fromAmountUnits,
+          minAmountOutUnits: quote.minAmountOutUnits,
+          lifiTool: quote.tool,
+          sourceTxHash,
+        }),
+      });
+
+      const trackData = (await trackRes.json()) as {
+        attempt?: { id: string; status: PaymentAttemptStatus };
+        error?: string;
+      };
+
+      if (!trackRes.ok || !trackData.attempt) {
+        throw new Error(
+          trackData.error ?? "Transaction submitted, but tracking registration failed."
+        );
+      }
+
+      setActiveAttemptId(trackData.attempt.id);
+      setLiveAttemptStatus(trackData.attempt.status);
+      setLiveTxHashes({ sourceTxHash, destTxHash: null });
+    } catch (err) {
+      setTxError(
+        err instanceof Error ? err.message : "Payment execution failed."
+      );
+    } finally {
+      setTxStage("IDLE");
+    }
+  }
+
+  if (loadingInvoice) {
+    return (
+      <CheckoutShell>
+        <div className="flex items-center gap-2 py-8 text-sm text-[var(--hira-ink-secondary)]">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          <span>Loading payment details...</span>
+        </div>
+      </CheckoutShell>
+    );
+  }
+
+  if (invoiceError || !invoice) {
+    return (
+      <CheckoutShell
+        walletAddress={isConnected ? address : undefined}
+        onConnectWallet={handleConnect}
+      >
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-4 text-sm text-[var(--hira-status-error-fg)]"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <div>
+            <p className="font-semibold">Payment link unavailable</p>
+            <p className="mt-1">{invoiceError ?? "Invoice not found."}</p>
+          </div>
+        </div>
+      </CheckoutShell>
+    );
+  }
+
+  const targetChain = getChainConfig(invoice.targetChainId);
+  const formattedInvoiceTotal = formatTokenAmount(
+    invoice.totalAmountUnits,
+    invoice.targetTokenDecimals,
+    6
+  );
+
+  const quoteExpired = Boolean(quote && secondsLeft <= 0);
+  const gasUsd = quote?.gasCosts?.reduce(
+    (sum, item) => sum + (Number(item.amountUSD ?? 0) || 0),
+    0
+  );
+  const progressPct = quote ? Math.min(100, Math.round((secondsLeft / 45) * 100)) : 0;
+
+  const isTrackingLive =
+    liveAttemptStatus === "SUBMITTED" || liveAttemptStatus === "BRIDGING";
+
+  const payDisabled =
+    !isConnected ||
+    !quote ||
+    quoting ||
+    quoteExpired ||
+    Boolean(quoteError) ||
+    needsApproval ||
+    txStage !== "IDLE" ||
+    isTrackingLive ||
+    isExpired;
+
+  return (
+    <CheckoutShell
+      walletAddress={isConnected ? address : undefined}
+      onConnectWallet={handleConnect}
+    >
+      {/* Invoice header */}
+      <div className="flex items-start justify-between gap-4 border-b border-[var(--hira-border)] pb-5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={cn(
+                "rounded-[var(--hira-radius-pill)] px-2.5 py-0.5 text-xs font-medium",
+                invoice.status === "COMPLETED"
+                  ? "bg-[var(--hira-status-paid-bg)] text-[var(--hira-status-paid-fg)]"
+                  : isExpired
+                    ? "bg-[var(--hira-status-error-bg)] text-[var(--hira-status-error-fg)]"
+                    : "bg-[var(--hira-subtle)] text-[var(--hira-ink-secondary)]"
+              )}
+            >
+              {isExpired && invoice.status !== "COMPLETED"
+                ? "EXPIRED"
+                : invoice.status.replace("_", " ")}
+            </span>
+            <span className="text-xs text-[var(--hira-ink-muted)]">
+              {invoice.mode === "DIRECT_SEND" ? "Direct Send" : "Invoice"}
+            </span>
+          </div>
+          <h1 className="mt-2 font-display text-xl font-bold text-[var(--hira-ink)]">
+            {invoice.title}
+          </h1>
+          {invoice.description ? (
+            <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
+              {invoice.description}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="shrink-0 text-right">
+          <p className="text-xs text-[var(--hira-ink-muted)]">Total due</p>
+          <p className="tabular-money text-xl font-semibold text-[var(--hira-ink)]">
+            {formattedInvoiceTotal} {invoice.targetTokenSymbol}
+          </p>
+          <p className="text-xs text-[var(--hira-ink-secondary)]">
+            on {targetChain?.shortName ?? `Chain ${invoice.targetChainId}`}
+          </p>
+        </div>
+      </div>
+
+      {/* Recipient metadata */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs">
+        <span className="text-[var(--hira-ink-secondary)]">
+          Recipient{" "}
+          <span className="tabular-money font-medium text-[var(--hira-ink)]">
+            {shortenAddress(invoice.recipientAddress)}
+          </span>
+        </span>
+        <CopyTextButton value={invoice.recipientAddress} label="Copy address" />
+      </div>
+
+      {/* Sequential Milestone Stepper */}
+      {invoice.milestones.length > 0 ? (
+        <section aria-label="Payment milestones" className="mt-5">
+          <div className="mb-2.5 flex items-center justify-between">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--hira-ink-secondary)]">
+              {invoice.paymentType === "MILESTONE"
+                ? "Sequential Milestones"
+                : "Payment Stage"}
+            </h2>
+            <span className="tabular-money text-xs text-[var(--hira-ink-muted)]">
+              {
+                invoice.milestones.filter((m) => m.status === "COMPLETED")
+                  .length
+              }
+              /{invoice.milestones.length} completed
+            </span>
+          </div>
+
+          <ol className="space-y-2.5">
+            {invoice.milestones.map((ms) => {
+              const msAmount = formatTokenAmount(
+                ms.amountUnits,
+                invoice.targetTokenDecimals,
+                6
+              );
+              const isCompleted = ms.status === "COMPLETED";
+              const isActive =
+                ms.status === "AWAITING_PAYMENT" || ms.status === "PROCESSING";
+              const isLocked = ms.status === "LOCKED";
+
+              return (
+                <li
+                  key={ms.id}
+                  className={cn(
+                    "rounded-[var(--hira-radius-control)] border p-3.5 transition-colors",
+                    isCompleted
+                      ? "border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)]/50"
+                      : isActive
+                        ? "border-[var(--hira-ink)] bg-[var(--hira-surface)]"
+                        : "border-[var(--hira-border)] bg-[var(--hira-status-locked-bg)]"
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {isCompleted ? (
+                        <CheckCircle2
+                          className="h-4 w-4 shrink-0 text-[var(--hira-accent)]"
+                          aria-hidden="true"
+                        />
+                      ) : isLocked ? (
+                        <Lock
+                          className="h-4 w-4 shrink-0 text-[var(--hira-status-locked-fg)]"
+                          aria-hidden="true"
+                        />
+                      ) : ms.status === "PROCESSING" ? (
+                        <Loader2
+                          className="h-4 w-4 shrink-0 animate-spin text-[var(--hira-status-pending-fg)]"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <span className="tabular-money flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--hira-ink)] text-xs font-semibold text-white">
+                          {ms.sequenceOrder}
+                        </span>
+                      )}
+
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-[var(--hira-ink)]">
+                          {ms.title}
+                        </p>
+                        <p className="text-xs text-[var(--hira-ink-secondary)]">
+                          {isCompleted
+                            ? "Completed"
+                            : isLocked
+                              ? "Locked until previous stage completes"
+                              : ms.status === "PROCESSING"
+                                ? "Settlement in progress"
+                                : "Ready to pay"}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 text-right">
+                      <p className="tabular-money text-sm font-semibold text-[var(--hira-ink)]">
+                        {msAmount} {invoice.targetTokenSymbol}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Link-Gated Handover Panel */}
+                  {ms.hasHandover ? (
+                    <div
+                      className={cn(
+                        "mt-3 rounded-[var(--hira-radius-control)] border p-3 text-xs",
+                        isCompleted && ms.handover
+                          ? "border-[var(--hira-accent-border)] bg-[var(--hira-surface)]"
+                          : "border-[var(--hira-border)] bg-[var(--hira-surface)]/80"
+                      )}
+                    >
+                      {isCompleted && ms.handover ? (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--hira-status-paid-fg)]">
+                              <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                              Deliverable Unlocked
+                            </span>
+                            <a
+                              href={ms.handover.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-medium text-[var(--hira-accent)] hover:underline"
+                            >
+                              Open link
+                              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                            </a>
+                          </div>
+                          <p className="tabular-money break-all rounded bg-[var(--hira-canvas)] px-2.5 py-1.5 text-[var(--hira-ink)]">
+                            {ms.handover.url}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <CopyTextButton
+                              value={ms.handover.url}
+                              label="Copy URL"
+                            />
+                            {ms.handover.note ? (
+                              <CopyTextButton
+                                value={ms.handover.note}
+                                label="Copy password / note"
+                              />
+                            ) : null}
+                          </div>
+                          {ms.handover.note ? (
+                            <p className="text-[var(--hira-ink-secondary)]">
+                              Access note:{" "}
+                              <span className="tabular-money text-[var(--hira-ink)]">
+                                {ms.handover.note}
+                              </span>
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2 text-[var(--hira-ink-secondary)]">
+                          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>
+                            Deliverable link is encrypted and unlocks
+                            automatically when this payment reaches COMPLETED.
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+
+                  {/* PDF Receipt download for completed milestone */}
+                  {isCompleted && ms.latestAttempt?.status === "COMPLETED" ? (
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--hira-accent-border)] pt-2.5 text-xs">
+                      <a
+                        href={`/api/receipt/${encodeURIComponent(ms.latestAttempt.id)}`}
+                        className="inline-flex min-h-9 items-center gap-1.5 font-medium text-[var(--hira-status-paid-fg)] hover:underline"
+                      >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        Download PDF Receipt
+                      </a>
+                      {isSupportedChainId(ms.latestAttempt.sourceChainId) ? (
+                        <a
+                          href={getExplorerTxUrl(
+                            ms.latestAttempt.sourceChainId,
+                            ms.latestAttempt.sourceTxHash
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="tabular-money inline-flex items-center gap-1 text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                        >
+                          View tx
+                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                        </a>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      ) : null}
+
+      {/* Expired invoice notice */}
+      {isExpired && invoice.status !== "COMPLETED" ? (
+        <div
+          role="alert"
+          className="mt-5 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-3.5 text-sm text-[var(--hira-status-error-fg)]"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            This invoice has expired and can no longer accept payments. Ask the
+            recipient to issue a fresh link.
+          </span>
+        </div>
+      ) : null}
+
+      {/* Live bridging / tracking status banner */}
+      {activeAttemptId && isTrackingLive ? (
+        <div
+          role="status"
+          className="mt-5 rounded-[var(--hira-radius-control)] border border-[#FDE68A] bg-[var(--hira-status-pending-bg)] p-4 text-sm text-[var(--hira-status-pending-fg)]"
+        >
+          <div className="flex items-center gap-2 font-semibold">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <span>
+              {liveAttemptStatus === "BRIDGING"
+                ? "Cross-network settlement in progress..."
+                : "Transaction submitted. Confirming settlement..."}
+            </span>
+          </div>
+          {liveTxHashes?.sourceTxHash && isSupportedChainId(fromChainId) ? (
+            <a
+              href={getExplorerTxUrl(fromChainId, liveTxHashes.sourceTxHash)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="tabular-money mt-2 inline-flex items-center gap-1 text-xs underline"
+            >
+              Source tx: {shortenAddress(liveTxHashes.sourceTxHash)}
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Active payable checkout controls */}
+      {activeMilestone &&
+      activeMilestone.status === "AWAITING_PAYMENT" &&
+      !isExpired &&
+      !isTrackingLive ? (
+        <section aria-label="Payment setup" className="mt-6 space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="checkout-source-chain"
+                className="block text-xs font-medium text-[var(--hira-ink-secondary)]"
+              >
+                Pay from network
+              </label>
+              <select
+                id="checkout-source-chain"
+                value={fromChainId}
+                onChange={(e) => {
+                  const nextChain = Number(e.target.value) as SupportedChainId;
+                  setFromChainId(nextChain);
+                  const nextTokens = getTokensForChain(nextChain);
+                  setFromTokenAddress(nextTokens[0]?.address ?? "");
+                }}
+                className="mt-1.5 flex min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-sm text-[var(--hira-ink)]"
+              >
+                {CHAIN_LIST.map((chain) => (
+                  <option key={chain.id} value={chain.id}>
+                    {chain.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="checkout-source-token"
+                className="block text-xs font-medium text-[var(--hira-ink-secondary)]"
+              >
+                Asset
+              </label>
+              <select
+                id="checkout-source-token"
+                value={fromTokenAddress}
+                onChange={(e) => setFromTokenAddress(e.target.value)}
+                className="mt-1.5 flex min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-sm text-[var(--hira-ink)]"
+              >
+                {availableSourceTokens.map((token) => (
+                  <option key={token.address} value={token.address}>
+                    {token.symbol}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {!isConnected ? (
+            <Button
+              variant="primary"
+              size="lg"
+              className="w-full"
+              onClick={handleConnect}
+            >
+              <Wallet className="h-4 w-4" aria-hidden="true" />
+              Connect Wallet to Quote & Pay
+            </Button>
+          ) : (
+            <>
+              {/* Sanctions / Liquidity / Route error banner */}
+              {quoteError ? (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-3.5 text-sm text-[var(--hira-status-error-fg)]"
+                >
+                  <ShieldAlert
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <div className="flex-1">
+                    <p className="font-semibold">
+                      {quoteError.code === "SANCTIONED_ADDRESS"
+                        ? "Compliance check blocked transfer"
+                        : quoteError.code === "HIGH_PRICE_IMPACT"
+                          ? "High price impact (> 2%)"
+                          : "Route unavailable"}
+                    </p>
+                    <p className="mt-0.5 text-xs">{quoteError.message}</p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-2.5"
+                      onClick={() => void fetchQuote()}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      Retry Quote
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Upfront Quote Breakdown + 45s Timer */}
+              {quoting ? (
+                <div className="flex items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-5 text-sm text-[var(--hira-ink-secondary)]">
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>Fetching live settlement quote...</span>
+                </div>
+              ) : quote ? (
+                <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
+                  <div className="flex items-center justify-between gap-2 pb-3">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--hira-ink-secondary)]">
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                      {quoteExpired
+                        ? "Quote expired"
+                        : `Quote expires in ${secondsLeft}s`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void fetchQuote()}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--hira-ink)] hover:underline cursor-pointer"
+                    >
+                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                      Refresh Quote
+                    </button>
+                  </div>
+
+                  {/* 45s countdown progress bar */}
+                  <div className="mb-3.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--hira-border)]">
+                    <div
+                      className={cn(
+                        "h-full transition-all duration-500",
+                        quoteExpired
+                          ? "bg-[#DC2626]"
+                          : secondsLeft <= 10
+                            ? "bg-[#D97706]"
+                            : "bg-[var(--hira-accent)]"
+                      )}
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+
+                  <dl className="space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-[var(--hira-ink-secondary)]">You pay</dt>
+                      <dd className="tabular-money text-sm font-semibold text-[var(--hira-ink)]">
+                        {formatTokenAmount(
+                          quote.fromAmountUnits,
+                          quote.fromToken.decimals,
+                          6
+                        )}{" "}
+                        {quote.fromToken.symbol}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-[var(--hira-ink-secondary)]">
+                        Hira fee (0.30%)
+                      </dt>
+                      <dd className="tabular-money text-[var(--hira-ink)]">
+                        Included in route
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-[var(--hira-ink-secondary)]">
+                        Estimated network gas
+                      </dt>
+                      <dd className="tabular-money text-[var(--hira-ink)]">
+                        {gasUsd && gasUsd > 0
+                          ? `~$${gasUsd.toFixed(2)}`
+                          : "Standard network fee"}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-[var(--hira-ink-secondary)]">
+                        Minimum received
+                      </dt>
+                      <dd className="tabular-money text-[var(--hira-ink)]">
+                        {formatTokenAmount(
+                          quote.minAmountOutUnits,
+                          quote.toToken.decimals,
+                          6
+                        )}{" "}
+                        {quote.toToken.symbol}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-[var(--hira-ink-secondary)]">
+                        Route & ETA
+                      </dt>
+                      <dd className="tabular-money text-[var(--hira-ink)]">
+                        {quote.tool} (~{quote.executionDurationSeconds}s)
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              ) : null}
+
+              {txError ? (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{txError}</span>
+                </div>
+              ) : null}
+
+              {quoteExpired ? (
+                <Button
+                  variant="primary"
+                  size="lg"
+                  className="w-full"
+                  onClick={() => void fetchQuote()}
+                >
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                  Refresh Quote
+                </Button>
+              ) : null}
+
+              <div className="space-y-2.5">
+                {needsApproval && quote ? (
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className="w-full"
+                    disabled={txStage !== "IDLE" || quoteExpired || Boolean(quoteError)}
+                    onClick={() => void handleApproveExact()}
+                  >
+                    {txStage === "APPROVING" ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        Approving exact amount...
+                      </>
+                    ) : (
+                      <>
+                        Approve Exact{" "}
+                        <span className="tabular-money">
+                          {formatTokenAmount(
+                            quote.fromAmountUnits,
+                            quote.fromToken.decimals,
+                            4
+                          )}{" "}
+                          {quote.fromToken.symbol}
+                        </span>
+                      </>
+                    )}
+                  </Button>
+                ) : null}
+
+                <Button
+                  variant="primary"
+                  size="lg"
+                  className="w-full"
+                  disabled={payDisabled}
+                  onClick={() => void handlePay()}
+                >
+                  {txStage === "PAYING" || txStage === "TRACKING" ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      {txStage === "PAYING"
+                        ? "Confirm in wallet..."
+                        : "Recording settlement..."}
+                    </>
+                  ) : quote ? (
+                    <>
+                      Pay{" "}
+                      <span className="tabular-money">
+                        {formatTokenAmount(
+                          quote.fromAmountUnits,
+                          quote.fromToken.decimals,
+                          4
+                        )}{" "}
+                        {quote.fromToken.symbol}
+                      </span>
+                    </>
+                  ) : (
+                    "Pay"
+                  )}
+                </Button>
+              </div>
+            </>
+          )}
+        </section>
+      ) : null}
+
+      {/* Completed invoice summary */}
+      {invoice.status === "COMPLETED" && activeAttemptId ? (
+        <div className="mt-5 flex items-center justify-between gap-3 rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-4 py-3 text-sm text-[var(--hira-status-paid-fg)]">
+          <span className="inline-flex items-center gap-2 font-medium">
+            <FileText className="h-4 w-4" aria-hidden="true" />
+            Settlement complete
+          </span>
+          <a
+            href={`/api/receipt/${encodeURIComponent(activeAttemptId)}`}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--hira-accent-hover)]"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            Download PDF Receipt
+          </a>
+        </div>
+      ) : null}
+    </CheckoutShell>
+  );
+}
+
+export default function PaySlugPage() {
+  const params = useParams<{ slug: string }>();
+  const privyConfigured = usePrivyConfigured();
+  const slug = typeof params?.slug === "string" ? params.slug : "";
+
+  if (!privyConfigured) {
+    return (
+      <CheckoutShell>
+        <h1 className="font-display text-xl font-bold text-[var(--hira-ink)]">
+          Hira Checkout
+        </h1>
+        <p className="mt-2 text-sm text-[var(--hira-ink-secondary)]">
+          Configure Privy credentials in{" "}
+          <code className="font-mono text-xs">.env.local</code> to enable wallet
+          connections and settlement signing.
+        </p>
+      </CheckoutShell>
+    );
+  }
+
+  return <CheckoutInner slug={slug} />;
+}

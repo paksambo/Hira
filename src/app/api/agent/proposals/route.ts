@@ -1,0 +1,167 @@
+import { eq } from "drizzle-orm";
+import { nanoid } from "nanoid";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { getDb } from "@/db";
+import { opportunities, proposals } from "@/db/schema";
+import { AgentAuthError, authenticateAgentRequest } from "@/lib/agent-auth";
+import { parseTokenAmount, toBigIntUnits } from "@/lib/money";
+import { verifySafeUrl } from "@/lib/url-safety";
+
+const agentProposalSchema = z.object({
+  opportunityId: z.string().trim().min(1, "Opportunity ID is required."),
+  pitch: z
+    .string()
+    .trim()
+    .min(10, "Proposal pitch must be at least 10 characters.")
+    .max(4000, "Proposal pitch must be 4000 characters or fewer."),
+  portfolioUrl: z.string().trim().min(1, "Portfolio URL is required."),
+  proposedBudgetUnits: z.string().trim().optional(),
+  proposedBudget: z.string().trim().optional(),
+});
+
+export async function POST(request: Request) {
+  try {
+    const { user } = await authenticateAgentRequest(request, "proposals:write");
+
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON payload." },
+        { status: 400 }
+      );
+    }
+
+    const parsed = agentProposalSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          error: "Invalid proposal payload.",
+          fieldErrors: parsed.error.flatten().fieldErrors,
+        },
+        { status: 400 }
+      );
+    }
+
+    const data = parsed.data;
+    let budgetUnits: bigint;
+    try {
+      if (data.proposedBudgetUnits) {
+        budgetUnits = toBigIntUnits(data.proposedBudgetUnits);
+      } else if (data.proposedBudget) {
+        budgetUnits = parseTokenAmount(data.proposedBudget, 6);
+      } else {
+        return NextResponse.json(
+          { error: "Provide proposedBudgetUnits or proposedBudget." },
+          { status: 400 }
+        );
+      }
+      if (budgetUnits <= 0n) {
+        return NextResponse.json(
+          { error: "Proposed budget must be greater than zero." },
+          { status: 400 }
+        );
+      }
+    } catch (err) {
+      return NextResponse.json(
+        {
+          error:
+            err instanceof Error ? err.message : "Invalid proposed budget.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const safety = await verifySafeUrl(data.portfolioUrl);
+    if (!safety.safe || !safety.normalizedUrl) {
+      return NextResponse.json(
+        {
+          error: "Portfolio URL failed allowlist or safety verification.",
+          reason: safety.reason,
+        },
+        { status: 400 }
+      );
+    }
+
+    const db = getDb();
+    const [opportunity] = await db
+      .select({
+        id: opportunities.id,
+        origin: opportunities.origin,
+        jobType: opportunities.jobType,
+        status: opportunities.status,
+        creatorId: opportunities.creatorId,
+      })
+      .from(opportunities)
+      .where(eq(opportunities.id, data.opportunityId))
+      .limit(1);
+
+    if (!opportunity) {
+      return NextResponse.json(
+        { error: "Opportunity not found." },
+        { status: 404 }
+      );
+    }
+
+    if (
+      opportunity.origin !== "NATIVE" ||
+      opportunity.jobType !== "CONTRACT" ||
+      opportunity.status !== "ACTIVE"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Proposals can only be submitted to active Native Contract opportunities.",
+        },
+        { status: 409 }
+      );
+    }
+
+    if (opportunity.creatorId === user.id) {
+      return NextResponse.json(
+        { error: "You cannot submit a proposal to your own opportunity." },
+        { status: 409 }
+      );
+    }
+
+    const [created] = await db
+      .insert(proposals)
+      .values({
+        id: nanoid(),
+        opportunityId: opportunity.id,
+        talentId: user.id,
+        pitch: data.pitch,
+        portfolioUrl: safety.normalizedUrl,
+        proposedBudgetUnits: budgetUnits.toString(),
+        status: "PENDING",
+      })
+      .returning({
+        id: proposals.id,
+        opportunityId: proposals.opportunityId,
+        talentId: proposals.talentId,
+        pitch: proposals.pitch,
+        portfolioUrl: proposals.portfolioUrl,
+        proposedBudgetUnits: proposals.proposedBudgetUnits,
+        status: proposals.status,
+        createdAt: proposals.createdAt,
+      });
+
+    return NextResponse.json(
+      { proposal: created },
+      { status: 201, headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (error) {
+    if (error instanceof AgentAuthError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    return NextResponse.json(
+      { error: "Unable to submit proposal." },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+}

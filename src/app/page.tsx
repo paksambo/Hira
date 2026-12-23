@@ -1,0 +1,128 @@
+import Image from "next/image";
+import Link from "next/link";
+import { ArrowRight, CheckCircle2, Lock, ShieldCheck } from "lucide-react";
+
+export default function HomePage() {
+  return (
+    <div className="min-h-dvh bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
+      <a href="#main-content" className="visually-hidden">
+        Skip to main content
+      </a>
+
+      <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
+          <Link href="/" className="inline-flex items-center">
+            <Image
+              src="/brand/hira-logo-light.svg"
+              alt="Hira"
+              width={92}
+              height={28}
+              priority
+              className="h-7 w-auto"
+            />
+          </Link>
+
+          <nav aria-label="Primary" className="flex items-center gap-3">
+            <Link
+              href="/auth"
+              className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] transition-colors hover:bg-[var(--hira-cta-hover)]"
+            >
+              Continue to Hira
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </nav>
+        </div>
+      </header>
+
+      <main id="main-content" className="mx-auto max-w-5xl px-6 py-16 sm:py-24">
+        <div className="grid gap-12 lg:grid-cols-12 lg:items-start">
+          <section className="lg:col-span-7">
+            <h1 className="font-display text-4xl font-bold tracking-tight text-[var(--hira-ink)] sm:text-5xl">
+              Global remote work and instant cross-border payouts.
+            </h1>
+
+            <p className="mt-5 max-w-[60ch] text-base leading-relaxed text-[var(--hira-ink-secondary)] sm:text-lg">
+              Discover curated remote roles, protect unpaid previews until
+              settlement clears, and send cross-border invoices at a flat 0.3%
+              fee.
+            </p>
+
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <Link
+                href="/auth"
+                className="inline-flex min-h-12 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-6 py-3 text-sm font-medium text-[var(--hira-cta-text)] transition-colors hover:bg-[var(--hira-cta-hover)]"
+              >
+                Open Workspace
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            </div>
+          </section>
+
+          <aside className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-5">
+            <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
+              Transparent Settlement Breakdown
+            </h2>
+            <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
+              Example $1,000.00 cross-border contractor invoice.
+            </p>
+
+            <dl className="mt-5 divide-y divide-[var(--hira-border)] text-sm">
+              <div className="flex items-center justify-between py-3">
+                <dt className="text-[var(--hira-ink-secondary)]">
+                  Traditional bank / FX spread (~4.0%)
+                </dt>
+                <dd className="tabular-money font-medium text-[var(--hira-ink-muted)] line-through">
+                  $40.00
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-3">
+                <dt className="font-medium text-[var(--hira-ink)]">
+                  Hira flat fee (0.3%)
+                </dt>
+                <dd className="tabular-money font-semibold text-[var(--hira-accent)]">
+                  $3.00
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-3">
+                <dt className="text-[var(--hira-ink-secondary)]">
+                  Recipient receives
+                </dt>
+                <dd className="tabular-money font-semibold text-[var(--hira-ink)]">
+                  $1,000.00
+                </dd>
+              </div>
+            </dl>
+
+            <ul className="mt-5 space-y-2.5 border-t border-[var(--hira-border)] pt-5 text-sm text-[var(--hira-ink-secondary)]">
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]"
+                  aria-hidden="true"
+                />
+                <span>Direct non-custodial settlement with zero hidden FX.</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <Lock
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-ink)]"
+                  aria-hidden="true"
+                />
+                <span>
+                  Deliverable links stay encrypted until invoice settlement.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <ShieldCheck
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-ink)]"
+                  aria-hidden="true"
+                />
+                <span>
+                  Sequential milestone invoicing and on-demand PDF receipts.
+                </span>
+              </li>
+            </ul>
+          </aside>
+        </div>
+      </main>
+    </div>
+  );
+}

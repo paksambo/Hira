@@ -1,0 +1,101 @@
+import { eq } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { getDb } from "@/db";
+import { invoices, milestones, paymentAttempts } from "@/db/schema";
+import { renderReceiptPdfBuffer } from "@/lib/pdf-receipt";
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ attemptId: string }> }
+) {
+  const { attemptId } = await context.params;
+  if (!attemptId?.trim()) {
+    return NextResponse.json(
+      { error: "Missing payment attempt identifier." },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  try {
+    const db = getDb();
+
+    const rows = await db
+      .select({
+        attempt: paymentAttempts,
+        milestone: milestones,
+        invoice: invoices,
+      })
+      .from(paymentAttempts)
+      .innerJoin(milestones, eq(paymentAttempts.milestoneId, milestones.id))
+      .innerJoin(invoices, eq(milestones.invoiceId, invoices.id))
+      .where(eq(paymentAttempts.id, attemptId))
+      .limit(1);
+
+    const record = rows[0];
+    if (!record) {
+      return NextResponse.json(
+        { error: "Payment attempt not found." },
+        { status: 404, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    if (record.attempt.status !== "COMPLETED") {
+      return NextResponse.json(
+        {
+          error:
+            "PDF receipt is only available after settlement reaches COMPLETED.",
+          status: record.attempt.status,
+        },
+        { status: 409, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const invoiceMilestones = await db
+      .select({ id: milestones.id })
+      .from(milestones)
+      .where(eq(milestones.invoiceId, record.invoice.id));
+
+    const pdfBuffer = await renderReceiptPdfBuffer({
+      attemptId: record.attempt.id,
+      status: record.attempt.status,
+      invoiceSlug: record.invoice.slug,
+      invoiceTitle: record.invoice.title,
+      invoiceMode: record.invoice.mode,
+      milestoneTitle: record.milestone.title,
+      milestoneOrder: record.milestone.sequenceOrder,
+      totalMilestones: Math.max(invoiceMilestones.length, 1),
+      senderAddress: record.attempt.senderAddress,
+      recipientAddress: record.invoice.recipientAddress,
+      sourceChainId: record.attempt.sourceChainId,
+      sourceTokenAddress: record.attempt.sourceTokenAddress,
+      sourceAmountUnits: record.attempt.sourceAmountUnits,
+      targetChainId: record.invoice.targetChainId,
+      targetTokenAddress: record.invoice.targetTokenAddress,
+      targetTokenSymbol: record.invoice.targetTokenSymbol,
+      targetTokenDecimals: record.invoice.targetTokenDecimals,
+      targetAmountUnits: record.milestone.amountUnits,
+      minAmountOutUnits: record.attempt.minAmountOutUnits,
+      platformFeeBps: record.attempt.platformFeeBps,
+      lifiTool: record.attempt.lifiTool,
+      sourceTxHash: record.attempt.sourceTxHash,
+      destTxHash: record.attempt.destTxHash,
+      settledAt: (
+        record.milestone.unlockedAt ?? record.attempt.updatedAt
+      ).toISOString(),
+    });
+
+    return new NextResponse(new Uint8Array(pdfBuffer), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="hira-receipt-${record.attempt.id}.pdf"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch {
+    return NextResponse.json(
+      { error: "Unable to generate PDF receipt." },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+}

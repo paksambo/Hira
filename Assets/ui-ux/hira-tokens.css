@@ -1,0 +1,62 @@
+/* Hira UI/UX Design Tokens (v0.1) — Drop into src/app/globals.css */
+:root {
+  /* 60% Surfaces */
+  --hira-canvas: #FAFAFA;
+  --hira-surface: #FFFFFF;
+  --hira-subtle: #F4F4F5;
+  --hira-border: #E4E4E7;
+
+  /* 30% Ink & Primary Action */
+  --hira-ink: #09090B;
+  --hira-ink-secondary: #52525B;
+  --hira-ink-muted: #71717A;
+  --hira-cta-bg: #09090B;
+  --hira-cta-hover: #27272A;
+  --hira-cta-text: #FFFFFF;
+
+  /* 10% Brand Settlement Accent */
+  --hira-accent: #059669;
+  --hira-accent-hover: #047857;
+  --hira-accent-soft: #ECFDF5;
+  --hira-accent-border: #A7F3D0;
+
+  /* Semantic Status */
+  --hira-status-paid-bg: #ECFDF5;
+  --hira-status-paid-fg: #065F46;
+  --hira-status-pending-bg: #FFFBEB;
+  --hira-status-pending-fg: #92400E;
+  --hira-status-error-bg: #FEF2F2;
+  --hira-status-error-fg: #991B1B;
+  --hira-status-locked-bg: #F4F4F5;
+  --hira-status-locked-fg: #3F3F46;
+
+  /* Radii & Spacing */
+  --hira-radius-card: 12px;
+  --hira-radius-control: 8px;
+  --hira-radius-pill: 9999px;
+
+  /* Typography */
+  --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.dark {
+  --hira-canvas: #09090B;
+  --hira-surface: #111114;
+  --hira-subtle: #18181B;
+  --hira-border: #27272A;
+  --hira-ink: #FAFAFA;
+  --hira-ink-secondary: #A1A1AA;
+  --hira-ink-muted: #71717A;
+  --hira-cta-bg: #FAFAFA;
+  --hira-cta-hover: #E4E4E7;
+  --hira-cta-text: #09090B;
+  --hira-accent: #10B981;
+  --hira-accent-hover: #059669;
+}
+
+.tabular-money {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}

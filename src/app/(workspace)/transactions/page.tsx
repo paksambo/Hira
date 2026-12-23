@@ -1,0 +1,472 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  AlertCircle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Download,
+  ExternalLink,
+  Loader2,
+  RefreshCw,
+  Search,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useWorkspace } from "@/components/workspace/workspace-context";
+import { getChainConfig } from "@/config/chains";
+import type { InvoiceMode, MilestoneStatus, PaymentAttemptStatus, PaymentType } from "@/db/schema";
+import { formatTokenAmount } from "@/lib/money";
+import { cn } from "@/lib/utils";
+
+interface TransactionRecord {
+  id: string;
+  direction: "SENT" | "RECEIVED";
+  status: PaymentAttemptStatus;
+  senderAddress: string;
+  sourceChainId: number;
+  sourceTokenAddress: string;
+  sourceTokenSymbol: string;
+  sourceTokenDecimals: number;
+  sourceAmountUnits: string;
+  minAmountOutUnits: string;
+  platformFeeBps: number;
+  lifiTool: string | null;
+  sourceTxHash: string;
+  destTxHash: string | null;
+  sourceExplorerUrl: string | null;
+  destExplorerUrl: string | null;
+  failureReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+  milestone: {
+    id: string;
+    title: string;
+    sequenceOrder: number;
+    amountUnits: string;
+    status: MilestoneStatus;
+    unlockedAt: string | null;
+  };
+  invoice: {
+    id: string;
+    slug: string;
+    title: string;
+    mode: InvoiceMode;
+    paymentType: PaymentType;
+    recipientAddress: string;
+    targetChainId: number;
+    targetTokenAddress: string;
+    targetTokenSymbol: string;
+    targetTokenDecimals: number;
+  };
+}
+
+function shortenHash(hash: string): string {
+  if (hash.length < 14) return hash;
+  return `${hash.slice(0, 8)}...${hash.slice(-6)}`;
+}
+
+function StatusBadge({ status }: { status: PaymentAttemptStatus }) {
+  const styles =
+    status === "COMPLETED"
+      ? "border-[var(--hira-accent-border)] bg-[var(--hira-status-paid-bg)] text-[var(--hira-status-paid-fg)]"
+      : status === "SUBMITTED" || status === "BRIDGING"
+        ? "border-[#FDE68A] bg-[var(--hira-status-pending-bg)] text-[var(--hira-status-pending-fg)]"
+        : "border-[#FECACA] bg-[var(--hira-status-error-bg)] text-[var(--hira-status-error-fg)]";
+
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-[var(--hira-radius-pill)] border px-2.5 py-0.5 text-xs font-medium",
+        styles
+      )}
+    >
+      {status}
+    </span>
+  );
+}
+
+export default function TransactionsPage() {
+  const { activeMode, getAccessToken } = useWorkspace();
+
+  const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [directionFilter, setDirectionFilter] = useState<
+    "ALL" | "SENT" | "RECEIVED"
+  >("ALL");
+  const [statusFilter, setStatusFilter] = useState<
+    "ALL" | "COMPLETED" | "ACTIVE" | "FAILED"
+  >("ALL");
+  const [query, setQuery] = useState("");
+
+  const loadTransactions = useCallback(async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        setError("Session token unavailable.");
+        return;
+      }
+
+      const res = await fetch("/api/transactions", {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      const data = (await res.json()) as {
+        transactions?: TransactionRecord[];
+        error?: string;
+      };
+      if (!res.ok || !data.transactions) {
+        setError(data.error ?? "Unable to load transactions.");
+        return;
+      }
+      setTransactions(data.transactions);
+    } catch {
+      setError("Network error while loading transaction history.");
+    } finally {
+      setLoading(false);
+    }
+  }, [getAccessToken]);
+
+  useEffect(() => {
+    void loadTransactions();
+  }, [loadTransactions]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return transactions.filter((tx) => {
+      if (directionFilter !== "ALL" && tx.direction !== directionFilter) {
+        return false;
+      }
+      if (statusFilter === "COMPLETED" && tx.status !== "COMPLETED") {
+        return false;
+      }
+      if (
+        statusFilter === "ACTIVE" &&
+        tx.status !== "SUBMITTED" &&
+        tx.status !== "BRIDGING"
+      ) {
+        return false;
+      }
+      if (
+        statusFilter === "FAILED" &&
+        tx.status !== "FAILED" &&
+        tx.status !== "REFUNDED"
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        tx.invoice.title.toLowerCase().includes(q) ||
+        tx.invoice.slug.toLowerCase().includes(q) ||
+        tx.milestone.title.toLowerCase().includes(q) ||
+        tx.sourceTxHash.toLowerCase().includes(q) ||
+        tx.senderAddress.toLowerCase().includes(q) ||
+        tx.invoice.recipientAddress.toLowerCase().includes(q)
+      );
+    });
+  }, [transactions, directionFilter, statusFilter, query]);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1
+            id="tx-table-title"
+            className="font-display text-2xl font-bold text-[var(--hira-ink)]"
+          >
+            Transactions & Receipts
+          </h1>
+          <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
+            {activeMode === "COMPANY"
+              ? "Audit trail for outgoing payouts, network routing hashes, and downloadable PDF receipts."
+              : "Audit trail for settled invoices, incoming payouts, and downloadable PDF receipts."}
+          </p>
+        </div>
+
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void loadTransactions()}
+          disabled={loading}
+        >
+          <RefreshCw
+            className={cn("h-4 w-4", loading && "animate-spin")}
+            aria-hidden="true"
+          />
+          Refresh
+        </Button>
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-col gap-3 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          {(["ALL", "SENT", "RECEIVED"] as const).map((dir) => (
+            <button
+              key={dir}
+              type="button"
+              onClick={() => setDirectionFilter(dir)}
+              className={cn(
+                "min-h-10 rounded-[var(--hira-radius-pill)] px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                directionFilter === dir
+                  ? "bg-[var(--hira-ink)] text-white"
+                  : "bg-[var(--hira-subtle)] text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+              )}
+            >
+              {dir === "ALL" ? "All" : dir === "SENT" ? "Sent" : "Received"}
+            </button>
+          ))}
+
+          <span className="mx-1 h-4 w-px bg-[var(--hira-border)]" aria-hidden="true" />
+
+          {(["ALL", "COMPLETED", "ACTIVE", "FAILED"] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={cn(
+                "min-h-10 rounded-[var(--hira-radius-pill)] px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                statusFilter === st
+                  ? "border border-[var(--hira-ink)] bg-[var(--hira-surface)] text-[var(--hira-ink)]"
+                  : "text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)]"
+              )}
+            >
+              {st === "ALL"
+                ? "Any Status"
+                : st === "ACTIVE"
+                  ? "In Progress"
+                  : st.charAt(0) + st.slice(1).toLowerCase()}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full lg:max-w-xs">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hira-ink-muted)]"
+            aria-hidden="true"
+          />
+          <Input
+            type="search"
+            aria-label="Search transactions"
+            placeholder="Search reference or tx hash..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="min-h-10 pl-9 text-sm"
+          />
+        </div>
+      </div>
+
+      {error ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-[var(--hira-radius-card)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-4 text-sm text-[var(--hira-status-error-fg)]"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      ) : null}
+
+      {loading ? (
+        <div className="flex items-center gap-2 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-8 text-sm text-[var(--hira-ink-secondary)]">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          <span>Loading settlement history...</span>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-10 text-center">
+          <p className="font-display text-base font-semibold text-[var(--hira-ink)]">
+            No matching transactions
+          </p>
+          <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
+            {transactions.length === 0
+              ? "Completed invoices and direct transfers will appear here with downloadable PDF receipts."
+              : "Adjust your filters or search query to view other records."}
+          </p>
+          <div className="mt-5 flex justify-center gap-3">
+            <Link
+              href={activeMode === "COMPANY" ? "/send" : "/invoices/new"}
+              className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+            >
+              {activeMode === "COMPANY" ? "Send Direct Payout" : "Create Invoice"}
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <div
+          tabIndex={0}
+          role="region"
+          aria-labelledby="tx-table-title"
+          className="overflow-x-auto rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)]"
+        >
+          <table className="w-full border-collapse text-left text-sm">
+            <thead className="sticky top-0 z-10 border-b border-[var(--hira-border)] bg-[var(--hira-canvas)] text-xs font-semibold uppercase tracking-wide text-[var(--hira-ink-secondary)] max-md:hidden">
+              <tr>
+                <th scope="col" className="px-4 py-3.5">
+                  Reference
+                </th>
+                <th scope="col" className="px-4 py-3.5">
+                  Amount
+                </th>
+                <th scope="col" className="px-4 py-3.5">
+                  Route
+                </th>
+                <th scope="col" className="px-4 py-3.5">
+                  Status
+                </th>
+                <th scope="col" className="px-4 py-3.5 text-right">
+                  Audit & Receipt
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--hira-border)]">
+              {filtered.map((tx) => {
+                const sourceChain = getChainConfig(tx.sourceChainId);
+                const targetChain = getChainConfig(tx.invoice.targetChainId);
+                const targetFormatted = formatTokenAmount(
+                  tx.milestone.amountUnits,
+                  tx.invoice.targetTokenDecimals,
+                  6
+                );
+                const sourceFormatted = formatTokenAmount(
+                  tx.sourceAmountUnits,
+                  tx.sourceTokenDecimals,
+                  6
+                );
+
+                return (
+                  <tr
+                    key={tx.id}
+                    className="transition-colors hover:bg-[var(--hira-canvas)]/60 max-md:block max-md:p-4"
+                  >
+                    <th
+                      scope="row"
+                      className="px-4 py-3.5 font-normal max-md:block max-md:px-0 max-md:py-1.5"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <span
+                          className={cn(
+                            "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border",
+                            tx.direction === "RECEIVED"
+                              ? "border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] text-[var(--hira-status-paid-fg)]"
+                              : "border-[var(--hira-border)] bg-[var(--hira-subtle)] text-[var(--hira-ink)]"
+                          )}
+                        >
+                          {tx.direction === "RECEIVED" ? (
+                            <ArrowDownLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <Link
+                            href={`/pay/${tx.invoice.slug}`}
+                            className="block truncate font-medium text-[var(--hira-ink)] hover:underline"
+                          >
+                            {tx.invoice.title}
+                          </Link>
+                          <p className="text-xs text-[var(--hira-ink-secondary)]">
+                            {tx.direction === "RECEIVED" ? "Received" : "Sent"} ·{" "}
+                            {tx.milestone.title}
+                          </p>
+                          <p className="tabular-money text-xs text-[var(--hira-ink-muted)]">
+                            {new Date(tx.createdAt).toLocaleDateString("en-US", {
+                              year: "numeric",
+                              month: "short",
+                              day: "numeric",
+                            })}
+                          </p>
+                        </div>
+                      </div>
+                    </th>
+
+                    <td className="px-4 py-3.5 align-top max-md:block max-md:px-0 max-md:py-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="mr-2 text-xs font-medium text-[var(--hira-ink-muted)] md:hidden"
+                      >
+                        Amount:
+                      </span>
+                      <span className="tabular-money font-semibold text-[var(--hira-ink)]">
+                        {targetFormatted} {tx.invoice.targetTokenSymbol}
+                      </span>
+                      <p className="tabular-money text-xs text-[var(--hira-ink-muted)]">
+                        Paid {sourceFormatted} {tx.sourceTokenSymbol}
+                      </p>
+                    </td>
+
+                    <td className="px-4 py-3.5 align-top text-xs text-[var(--hira-ink-secondary)] max-md:block max-md:px-0 max-md:py-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="mr-2 font-medium text-[var(--hira-ink-muted)] md:hidden"
+                      >
+                        Route:
+                      </span>
+                      <span className="text-[var(--hira-ink)]">
+                        {sourceChain?.shortName ?? tx.sourceChainId} to{" "}
+                        {targetChain?.shortName ?? tx.invoice.targetChainId}
+                      </span>
+                      <p className="text-[var(--hira-ink-muted)]">
+                        {tx.lifiTool ?? "Direct"} (0.3% fee)
+                      </p>
+                    </td>
+
+                    <td className="px-4 py-3.5 align-top max-md:block max-md:px-0 max-md:py-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="mr-2 text-xs font-medium text-[var(--hira-ink-muted)] md:hidden"
+                      >
+                        Status:
+                      </span>
+                      <StatusBadge status={tx.status} />
+                    </td>
+
+                    <td className="px-4 py-3.5 align-top text-right max-md:block max-md:px-0 max-md:pt-2 max-md:text-left">
+                      <div className="flex flex-wrap items-center justify-end gap-2 max-md:justify-start">
+                        {tx.sourceExplorerUrl ? (
+                          <a
+                            href={tx.sourceExplorerUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="tabular-money inline-flex min-h-9 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] px-2.5 py-1 text-xs text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+                            title={tx.sourceTxHash}
+                          >
+                            {shortenHash(tx.sourceTxHash)}
+                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                          </a>
+                        ) : null}
+
+                        {tx.destExplorerUrl ? (
+                          <a
+                            href={tx.destExplorerUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-9 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] px-2.5 py-1 text-xs text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+                          >
+                            Dest tx
+                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                          </a>
+                        ) : null}
+
+                        {tx.status === "COMPLETED" ? (
+                          <a
+                            href={`/api/receipt/${encodeURIComponent(tx.id)}`}
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--hira-accent-hover)]"
+                          >
+                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            PDF
+                          </a>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

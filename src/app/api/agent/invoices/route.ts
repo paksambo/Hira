@@ -1,0 +1,408 @@
+import { asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { nanoid } from "nanoid";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { isSupportedChainId } from "@/config/chains";
+import { getTokenBySymbol, SUPPORTED_TOKEN_SYMBOLS } from "@/config/tokens";
+import { getDb } from "@/db";
+import { invoices, milestones, PAYMENT_TYPES } from "@/db/schema";
+import { AgentAuthError, authenticateAgentRequest } from "@/lib/agent-auth";
+import { encryptHandover } from "@/lib/crypto";
+import {
+  parseTokenAmount,
+  sumMilestoneUnits,
+  toBigIntUnits,
+} from "@/lib/money";
+import { verifySafeUrl } from "@/lib/url-safety";
+
+const EVM_ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;
+
+const milestoneInputSchema = z.object({
+  title: z.string().trim().min(2).max(120),
+  amount: z.string().trim().optional(),
+  amountUnits: z.string().trim().optional(),
+  handoverUrl: z.string().trim().optional(),
+  handoverNote: z.string().trim().max(500).optional(),
+});
+
+const createAgentInvoiceSchema = z.object({
+  title: z.string().trim().min(2).max(140),
+  description: z.string().trim().max(2000).optional(),
+  recipientAddress: z
+    .string()
+    .trim()
+    .regex(EVM_ADDRESS_REGEX, "Valid recipient EVM address is required.")
+    .optional(),
+  targetChainId: z
+    .number()
+    .int()
+    .refine((id) => isSupportedChainId(id), "Unsupported target network."),
+  targetTokenSymbol: z.enum(SUPPORTED_TOKEN_SYMBOLS),
+  paymentType: z.enum(PAYMENT_TYPES).default("FULL"),
+  amount: z.string().trim().optional(),
+  amountUnits: z.string().trim().optional(),
+  handoverUrl: z.string().trim().optional(),
+  handoverNote: z.string().trim().max(500).optional(),
+  milestones: z.array(milestoneInputSchema).min(2).max(5).optional(),
+  expiresInDays: z.number().int().min(1).max(30).default(7),
+  opportunityId: z.string().trim().min(1).optional(),
+});
+
+function resolveAmountUnits(
+  amount: string | undefined,
+  amountUnits: string | undefined,
+  decimals: number
+): bigint {
+  if (amountUnits) {
+    const parsed = toBigIntUnits(amountUnits);
+    if (parsed <= 0n) throw new Error("Amount must be greater than zero.");
+    return parsed;
+  }
+  if (amount) {
+    const parsed = parseTokenAmount(amount, decimals);
+    if (parsed <= 0n) throw new Error("Amount must be greater than zero.");
+    return parsed;
+  }
+  throw new Error("Provide amount or amountUnits.");
+}
+
+async function prepareEncryptedHandover(
+  rawUrl?: string,
+  rawNote?: string
+): Promise<{
+  ok: true;
+  encrypted: { ciphertext: string; iv: string; authTag: string } | null;
+} | { ok: false; error: string; reason?: string }> {
+  const url = rawUrl?.trim() || "";
+  const note = rawNote?.trim() || "";
+
+  if (!url && !note) {
+    return { ok: true, encrypted: null };
+  }
+
+  let normalizedUrl: string | undefined;
+  if (url) {
+    const safety = await verifySafeUrl(url);
+    if (!safety.safe || !safety.normalizedUrl) {
+      return {
+        ok: false,
+        error: "Handover URL failed allowlist or safety verification.",
+        reason: safety.reason,
+      };
+    }
+    normalizedUrl = safety.normalizedUrl;
+  }
+
+  const payload = JSON.stringify({
+    url: normalizedUrl ?? null,
+    note: note || null,
+  });
+  return {
+    ok: true,
+    encrypted: encryptHandover(payload),
+  };
+}
+
+export async function GET(request: Request) {
+  try {
+    const { user } = await authenticateAgentRequest(request, "invoices:read");
+    const db = getDb();
+
+    const wallet = user.walletAddress?.toLowerCase();
+    const filter = wallet
+      ? or(
+          eq(invoices.creatorId, user.id),
+          eq(invoices.recipientAddress, wallet)
+        )
+      : eq(invoices.creatorId, user.id);
+
+    const invoiceRows = await db
+      .select({
+        id: invoices.id,
+        slug: invoices.slug,
+        creatorId: invoices.creatorId,
+        opportunityId: invoices.opportunityId,
+        mode: invoices.mode,
+        paymentType: invoices.paymentType,
+        title: invoices.title,
+        description: invoices.description,
+        recipientAddress: invoices.recipientAddress,
+        targetChainId: invoices.targetChainId,
+        targetTokenAddress: invoices.targetTokenAddress,
+        targetTokenSymbol: invoices.targetTokenSymbol,
+        targetTokenDecimals: invoices.targetTokenDecimals,
+        totalAmountUnits: invoices.totalAmountUnits,
+        status: invoices.status,
+        expiresAt: invoices.expiresAt,
+        createdAt: invoices.createdAt,
+      })
+      .from(invoices)
+      .where(filter)
+      .orderBy(desc(invoices.createdAt))
+      .limit(50);
+
+    const invoiceIds = invoiceRows.map((inv) => inv.id);
+    const milestoneRows =
+      invoiceIds.length > 0
+        ? await db
+            .select({
+              id: milestones.id,
+              invoiceId: milestones.invoiceId,
+              sequenceOrder: milestones.sequenceOrder,
+              title: milestones.title,
+              amountUnits: milestones.amountUnits,
+              status: milestones.status,
+              hasHandover: sql<boolean>`${milestones.handoverCiphertext} IS NOT NULL`,
+              unlockedAt: milestones.unlockedAt,
+            })
+            .from(milestones)
+            .where(inArray(milestones.invoiceId, invoiceIds))
+            .orderBy(asc(milestones.sequenceOrder))
+        : [];
+
+    const milestonesByInvoice = new Map<string, typeof milestoneRows>();
+    for (const ms of milestoneRows) {
+      const list = milestonesByInvoice.get(ms.invoiceId) ?? [];
+      list.push(ms);
+      milestonesByInvoice.set(ms.invoiceId, list);
+    }
+
+    return NextResponse.json(
+      {
+        invoices: invoiceRows.map((inv) => ({
+          ...inv,
+          paymentUrl: `/pay/${inv.slug}`,
+          milestones: milestonesByInvoice.get(inv.id) ?? [],
+        })),
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (error) {
+    if (error instanceof AgentAuthError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    return NextResponse.json(
+      { error: "Unable to load invoices." },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const { user } = await authenticateAgentRequest(request, "invoices:write");
+
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON payload." },
+        { status: 400 }
+      );
+    }
+
+    const parsed = createAgentInvoiceSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          error: "Invalid invoice draft payload.",
+          fieldErrors: parsed.error.flatten().fieldErrors,
+        },
+        { status: 400 }
+      );
+    }
+
+    const data = parsed.data;
+    const recipientAddress = (
+      data.recipientAddress ?? user.walletAddress
+    )?.toLowerCase();
+
+    if (!recipientAddress || !EVM_ADDRESS_REGEX.test(recipientAddress)) {
+      return NextResponse.json(
+        { error: "Valid recipient EVM address is required." },
+        { status: 400 }
+      );
+    }
+
+    const token = getTokenBySymbol(data.targetChainId, data.targetTokenSymbol);
+    if (!token) {
+      return NextResponse.json(
+        {
+          error: `${data.targetTokenSymbol} is not supported on network ${data.targetChainId}.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const preparedMilestones: Array<{
+      sequenceOrder: number;
+      title: string;
+      amountUnits: string;
+      encrypted: { ciphertext: string; iv: string; authTag: string } | null;
+    }> = [];
+
+    if (data.paymentType === "MILESTONE") {
+      if (!data.milestones || data.milestones.length < 2) {
+        return NextResponse.json(
+          { error: "Milestone invoices require 2 to 5 milestones." },
+          { status: 400 }
+        );
+      }
+
+      for (let i = 0; i < data.milestones.length; i += 1) {
+        const ms = data.milestones[i]!;
+        let units: bigint;
+        try {
+          units = resolveAmountUnits(ms.amount, ms.amountUnits, token.decimals);
+        } catch (err) {
+          return NextResponse.json(
+            {
+              error:
+                err instanceof Error ? err.message : "Invalid milestone amount.",
+            },
+            { status: 400 }
+          );
+        }
+
+        const handover = await prepareEncryptedHandover(
+          ms.handoverUrl,
+          ms.handoverNote
+        );
+        if (!handover.ok) {
+          return NextResponse.json(
+            { error: handover.error, reason: handover.reason },
+            { status: 400 }
+          );
+        }
+
+        preparedMilestones.push({
+          sequenceOrder: i + 1,
+          title: ms.title,
+          amountUnits: units.toString(),
+          encrypted: handover.encrypted,
+        });
+      }
+    } else {
+      let units: bigint;
+      try {
+        units = resolveAmountUnits(data.amount, data.amountUnits, token.decimals);
+      } catch (err) {
+        return NextResponse.json(
+          {
+            error:
+              err instanceof Error ? err.message : "Invalid invoice amount.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const handover = await prepareEncryptedHandover(
+        data.handoverUrl,
+        data.handoverNote
+      );
+      if (!handover.ok) {
+        return NextResponse.json(
+          { error: handover.error, reason: handover.reason },
+          { status: 400 }
+        );
+      }
+
+      preparedMilestones.push({
+        sequenceOrder: 1,
+        title: data.title,
+        amountUnits: units.toString(),
+        encrypted: handover.encrypted,
+      });
+    }
+
+    const totalAmountUnits = sumMilestoneUnits(
+      preparedMilestones.map((m) => m.amountUnits)
+    ).toString();
+
+    const invoiceId = nanoid();
+    const slug = nanoid(21);
+    const expiresAt = new Date(
+      Date.now() + data.expiresInDays * 24 * 60 * 60 * 1000
+    );
+
+    const db = getDb();
+    const [createdRows] = await db.batch([
+      db
+        .insert(invoices)
+        .values({
+          id: invoiceId,
+          slug,
+          creatorId: user.id,
+          opportunityId: data.opportunityId ?? null,
+          mode: "INVOICE",
+          paymentType: data.paymentType,
+          title: data.title,
+          description: data.description ?? null,
+          recipientAddress,
+          targetChainId: token.chainId,
+          targetTokenAddress: token.address,
+          targetTokenSymbol: token.symbol,
+          targetTokenDecimals: token.decimals,
+          totalAmountUnits,
+          status: "AWAITING_PAYMENT",
+          expiresAt,
+        })
+        .returning({
+          id: invoices.id,
+          slug: invoices.slug,
+          title: invoices.title,
+          paymentType: invoices.paymentType,
+          status: invoices.status,
+          targetChainId: invoices.targetChainId,
+          targetTokenSymbol: invoices.targetTokenSymbol,
+          targetTokenDecimals: invoices.targetTokenDecimals,
+          totalAmountUnits: invoices.totalAmountUnits,
+          recipientAddress: invoices.recipientAddress,
+          expiresAt: invoices.expiresAt,
+          createdAt: invoices.createdAt,
+        }),
+      db.insert(milestones).values(
+        preparedMilestones.map((m) => ({
+          id: nanoid(),
+          invoiceId,
+          sequenceOrder: m.sequenceOrder,
+          title: m.title,
+          amountUnits: m.amountUnits,
+          status:
+            m.sequenceOrder === 1
+              ? ("AWAITING_PAYMENT" as const)
+              : ("LOCKED" as const),
+          handoverCiphertext: m.encrypted?.ciphertext ?? null,
+          handoverIv: m.encrypted?.iv ?? null,
+          handoverAuthTag: m.encrypted?.authTag ?? null,
+        }))
+      ),
+    ]);
+
+    const created = createdRows[0];
+
+    return NextResponse.json(
+      {
+        invoice: created,
+        paymentUrl: `/pay/${slug}`,
+        executionMode: "HUMAN_SIGN_REQUIRED",
+      },
+      { status: 201, headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (error) {
+    if (error instanceof AgentAuthError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    return NextResponse.json(
+      { error: "Unable to draft invoice." },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+}

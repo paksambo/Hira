@@ -1,0 +1,118 @@
+import { and, desc, eq, ilike, or, type SQL } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { getDb } from "@/db";
+import {
+  OPPORTUNITY_CATEGORIES,
+  OPPORTUNITY_JOB_TYPES,
+  OPPORTUNITY_ORIGINS,
+  opportunities,
+  type OpportunityCategory,
+  type OpportunityJobType,
+  type OpportunityOrigin,
+} from "@/db/schema";
+import { AgentAuthError, authenticateAgentRequest } from "@/lib/agent-auth";
+
+export async function GET(request: Request) {
+  try {
+    const { user } = await authenticateAgentRequest(
+      request,
+      "opportunities:read"
+    );
+
+    const { searchParams } = new URL(request.url);
+    const categoryParam = searchParams.get("category")?.toUpperCase();
+    const jobTypeParam = searchParams.get("jobType")?.toUpperCase();
+    const originParam = searchParams.get("origin")?.toUpperCase();
+    const query = searchParams.get("q")?.trim();
+    const rawLimit = Number(searchParams.get("limit") ?? "20");
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(Math.max(Math.trunc(rawLimit), 1), 50)
+      : 20;
+
+    const conditions: SQL[] = [eq(opportunities.status, "ACTIVE")];
+
+    if (
+      categoryParam &&
+      (OPPORTUNITY_CATEGORIES as readonly string[]).includes(categoryParam)
+    ) {
+      conditions.push(
+        eq(opportunities.category, categoryParam as OpportunityCategory)
+      );
+    }
+
+    if (
+      jobTypeParam &&
+      (OPPORTUNITY_JOB_TYPES as readonly string[]).includes(jobTypeParam)
+    ) {
+      conditions.push(
+        eq(opportunities.jobType, jobTypeParam as OpportunityJobType)
+      );
+    }
+
+    if (
+      originParam &&
+      (OPPORTUNITY_ORIGINS as readonly string[]).includes(originParam)
+    ) {
+      conditions.push(
+        eq(opportunities.origin, originParam as OpportunityOrigin)
+      );
+    }
+
+    if (query) {
+      const pattern = `%${query}%`;
+      const searchCond = or(
+        ilike(opportunities.title, pattern),
+        ilike(opportunities.companyName, pattern),
+        ilike(opportunities.description, pattern)
+      );
+      if (searchCond) conditions.push(searchCond);
+    }
+
+    const db = getDb();
+    const rows = await db
+      .select({
+        id: opportunities.id,
+        origin: opportunities.origin,
+        sourceName: opportunities.sourceName,
+        sourceUrl: opportunities.sourceUrl,
+        title: opportunities.title,
+        companyName: opportunities.companyName,
+        description: opportunities.description,
+        category: opportunities.category,
+        jobType: opportunities.jobType,
+        tags: opportunities.tags,
+        compensationText: opportunities.compensationText,
+        budgetUnits: opportunities.budgetUnits,
+        fundsVerified: opportunities.fundsVerified,
+        deadlineAt: opportunities.deadlineAt,
+        publishedAt: opportunities.publishedAt,
+        status: opportunities.status,
+      })
+      .from(opportunities)
+      .where(and(...conditions))
+      .orderBy(desc(opportunities.publishedAt), desc(opportunities.scrapedAt))
+      .limit(limit);
+
+    return NextResponse.json(
+      {
+        opportunities: rows,
+        agentContext: {
+          mode: "READ_AND_DRAFT_ONLY",
+          userId: user.id,
+        },
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (error) {
+    if (error instanceof AgentAuthError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    return NextResponse.json(
+      { error: "Unable to load opportunities." },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+}
