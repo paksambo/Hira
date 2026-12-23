@@ -69,10 +69,26 @@ export async function GET(request: Request, context: RouteContext) {
             .orderBy(desc(submissions.createdAt))
         : [];
 
-    const sanitizedSubmissions = submissionRows.map((row) => ({
-      ...row,
-      isMine: Boolean(viewer && row.talentId === viewer.id),
-    }));
+    const sanitizedSubmissions = submissionRows.map((row) => {
+      const isMine = Boolean(viewer && row.talentId === viewer.id);
+      const canViewPrivateFields = isCreator || isMine;
+
+      return {
+        id: row.id,
+        opportunityId: row.opportunityId,
+        talentId: row.talentId,
+        talentName: row.talentName,
+        talentWalletAddress: canViewPrivateFields ? row.talentWalletAddress : null,
+        previewUrl: row.previewUrl,
+        previewSummary: row.previewSummary,
+        proofSha256: row.proofSha256,
+        status: row.status,
+        invoiceId: canViewPrivateFields ? row.invoiceId : null,
+        invoiceSlug: canViewPrivateFields ? row.invoiceSlug : null,
+        createdAt: row.createdAt,
+        isMine,
+      };
+    });
 
     const proposalRows =
       opp.jobType === "CONTRACT"

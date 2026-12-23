@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Search,
 } from "lucide-react";
+import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useWorkspace } from "@/components/workspace/workspace-context";
@@ -25,6 +26,7 @@ import type {
   PaymentType,
 } from "@/db/schema";
 import { formatTokenAmount } from "@/lib/money";
+import { getInvoiceStatusMeta } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 interface InvoiceMilestoneItem {
@@ -54,46 +56,7 @@ interface InvoiceListItem {
 
 type InvoiceTab = "created" | "payables";
 
-function statusMeta(status: InvoiceStatus): { label: string; className: string } {
-  switch (status) {
-    case "COMPLETED":
-      return {
-        label: "Completed",
-        className:
-          "border-[var(--hira-accent-border)] bg-[var(--hira-status-paid-bg)] text-[var(--hira-status-paid-fg)]",
-      };
-    case "IN_PROGRESS":
-      return {
-        label: "In Progress",
-        className:
-          "border-[#FDE68A] bg-[var(--hira-status-pending-bg)] text-[var(--hira-status-pending-fg)]",
-      };
-    case "AWAITING_PAYMENT":
-      return {
-        label: "Awaiting Payment",
-        className:
-          "border-[#FDE68A] bg-[var(--hira-status-pending-bg)] text-[var(--hira-status-pending-fg)]",
-      };
-    case "EXPIRED":
-      return {
-        label: "Expired",
-        className:
-          "border-[#FECACA] bg-[var(--hira-status-error-bg)] text-[var(--hira-status-error-fg)]",
-      };
-    case "CANCELLED":
-      return {
-        label: "Cancelled",
-        className:
-          "border-[#FECACA] bg-[var(--hira-status-error-bg)] text-[var(--hira-status-error-fg)]",
-      };
-    case "DRAFT":
-      return {
-        label: "Draft",
-        className:
-          "border-[var(--hira-border)] bg-[var(--hira-status-locked-bg)] text-[var(--hira-status-locked-fg)]",
-      };
-  }
-}
+const INVOICE_TABS: readonly InvoiceTab[] = ["created", "payables"];
 
 function InvoicesInner() {
   const searchParams = useSearchParams();
@@ -118,6 +81,33 @@ function InvoicesInner() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+  const tabRefs = useRef<Record<InvoiceTab, HTMLButtonElement | null>>({
+    created: null,
+    payables: null,
+  });
+
+  function handleTabKeyDown(
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    index: number
+  ) {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (index + 1) % INVOICE_TABS.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + INVOICE_TABS.length) % INVOICE_TABS.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = INVOICE_TABS.length - 1;
+    }
+
+    if (nextIndex !== null) {
+      event.preventDefault();
+      const targetTab = INVOICE_TABS[nextIndex]!;
+      setTab(targetTab);
+      tabRefs.current[targetTab]?.focus();
+    }
+  }
 
   const fetchInvoices = useCallback(async () => {
     setLoading(true);
@@ -208,32 +198,46 @@ function InvoicesInner() {
         <div
           role="tablist"
           aria-label="Invoice lists"
-          className="inline-flex rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-subtle)] p-1"
+          className="inline-flex border-b border-[var(--hira-border)]"
         >
           <button
+            ref={(el) => {
+              tabRefs.current.created = el;
+            }}
             type="button"
             role="tab"
+            id="tab-created"
             aria-selected={tab === "created"}
+            aria-controls="panel-invoices"
+            tabIndex={tab === "created" ? 0 : -1}
             onClick={() => setTab("created")}
+            onKeyDown={(e) => handleTabKeyDown(e, 0)}
             className={cn(
-              "min-h-9 rounded-[6px] px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer",
+              "min-h-11 border-b-2 px-4 py-2 text-sm font-medium transition-colors",
               tab === "created"
-                ? "bg-[var(--hira-surface)] text-[var(--hira-ink)] shadow-xs"
-                : "text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                ? "border-[var(--hira-ink)] text-[var(--hira-ink)] font-semibold"
+                : "border-transparent text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
             )}
           >
             Created by Me ({created.length})
           </button>
           <button
+            ref={(el) => {
+              tabRefs.current.payables = el;
+            }}
             type="button"
             role="tab"
+            id="tab-payables"
             aria-selected={tab === "payables"}
+            aria-controls="panel-invoices"
+            tabIndex={tab === "payables" ? 0 : -1}
             onClick={() => setTab("payables")}
+            onKeyDown={(e) => handleTabKeyDown(e, 1)}
             className={cn(
-              "min-h-9 rounded-[6px] px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer",
+              "min-h-11 border-b-2 px-4 py-2 text-sm font-medium transition-colors",
               tab === "payables"
-                ? "bg-[var(--hira-surface)] text-[var(--hira-ink)] shadow-xs"
-                : "text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                ? "border-[var(--hira-ink)] text-[var(--hira-ink)] font-semibold"
+                : "border-transparent text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
             )}
           >
             Payables ({payables.length})
@@ -252,7 +256,7 @@ function InvoicesInner() {
               placeholder="Search title or asset..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="min-h-11 pl-9 text-sm"
+              className="min-h-11 pl-9 text-base md:text-sm"
             />
           </div>
         </search>
@@ -261,7 +265,7 @@ function InvoicesInner() {
       {error ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--hira-radius-card)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] px-4 py-3 text-sm text-[var(--hira-status-error-fg)]"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--hira-radius-card)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-4 py-3 text-sm text-[var(--hira-status-error-fg)]"
         >
           <span className="flex items-center gap-2">
             <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -274,6 +278,11 @@ function InvoicesInner() {
         </div>
       ) : null}
 
+      <div
+        role="tabpanel"
+        id="panel-invoices"
+        aria-labelledby={tab === "created" ? "tab-created" : "tab-payables"}
+      >
       {loading ? (
         <div className="space-y-3">
           <div className="h-24 animate-pulse rounded-[var(--hira-radius-card)] bg-[var(--hira-subtle)]" />
@@ -313,7 +322,7 @@ function InvoicesInner() {
         <ul className="space-y-3">
           {filteredList.map((inv) => {
             const chain = getChainConfig(inv.targetChainId);
-            const badge = statusMeta(inv.status);
+            const badge = getInvoiceStatusMeta(inv.status);
             const totalSteps = inv.milestones?.length ?? 1;
             const settledSteps =
               inv.milestones?.filter((m) => m.status === "COMPLETED").length ?? 0;
@@ -326,14 +335,9 @@ function InvoicesInner() {
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={cn(
-                          "inline-flex items-center rounded-[var(--hira-radius-pill)] border px-2.5 py-0.5 text-xs font-medium",
-                          badge.className
-                        )}
-                      >
+                      <StatusBadge tone={badge.tone}>
                         {badge.label}
-                      </span>
+                      </StatusBadge>
                       <span className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2.5 py-0.5 text-xs text-[var(--hira-ink-secondary)]">
                         {inv.paymentType === "MILESTONE" ? (
                           <>
@@ -416,6 +420,7 @@ function InvoicesInner() {
           })}
         </ul>
       )}
+      </div>
     </div>
   );
 }

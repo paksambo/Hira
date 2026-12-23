@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as dbModule from "@/db";
 import * as authModule from "@/lib/auth";
 import { renderReceiptPdfBuffer, type ReceiptData } from "@/lib/pdf-receipt";
+import { resetRateLimiterForTests } from "@/lib/rate-limit";
 import { GET as getReceipt } from "@/app/api/receipt/[attemptId]/route";
 import { GET as getTransactions } from "@/app/api/transactions/route";
 
@@ -92,6 +93,7 @@ function createTransactionsDbMock(
 
 describe("PDF Receipt & Transactions APIs (T-16)", () => {
   beforeEach(() => {
+    resetRateLimiterForTests();
     vi.restoreAllMocks();
   });
 
@@ -106,16 +108,40 @@ describe("PDF Receipt & Transactions APIs (T-16)", () => {
     expect(buffer.byteLength).toBeGreaterThan(1000);
   });
 
-  it("GET /api/receipt/[attemptId] returns 404 when attempt is missing", async () => {
+  it("GET /api/receipt/[attemptId] requires ?slug=, returns 404 when missing, and enforces rate limiting (F-06)", async () => {
+    // Missing ?slug= must fail closed with 400
+    const missingSlugRes = await getReceipt(
+      new Request("http://localhost/api/receipt/missing"),
+      { params: Promise.resolve({ attemptId: "missing" }) }
+    );
+    expect(missingSlugRes.status).toBe(400);
+
     vi.spyOn(dbModule, "getDb").mockReturnValue(
       createReceiptDbMock([]) as unknown as ReturnType<typeof dbModule.getDb>
     );
 
     const res = await getReceipt(
-      new Request("http://localhost/api/receipt/missing"),
+      new Request("http://localhost/api/receipt/missing?slug=some-slug"),
       { params: Promise.resolve({ attemptId: "missing" }) }
     );
     expect(res.status).toBe(404);
+
+    // Rate limit per attemptId triggers 429 after 10 requests
+    for (let i = 0; i < 9; i++) {
+      await getReceipt(
+        new Request("http://localhost/api/receipt/missing?slug=some-slug", {
+          headers: { "x-forwarded-for": `198.51.100.${i + 10}` },
+        }),
+        { params: Promise.resolve({ attemptId: "missing" }) }
+      );
+    }
+    const limited = await getReceipt(
+      new Request("http://localhost/api/receipt/missing?slug=some-slug", {
+        headers: { "x-forwarded-for": "198.51.100.99" },
+      }),
+      { params: Promise.resolve({ attemptId: "missing" }) }
+    );
+    expect(limited.status).toBe(429);
   });
 
   it("GET /api/receipt/[attemptId] returns 409 when status is not COMPLETED", async () => {
@@ -127,19 +153,19 @@ describe("PDF Receipt & Transactions APIs (T-16)", () => {
             status: "BRIDGING",
           },
           milestone: { id: "ms_1" },
-          invoice: { id: "inv_1" },
+          invoice: { id: "inv_1", slug: "inv_slug_pending" },
         },
       ]) as unknown as ReturnType<typeof dbModule.getDb>
     );
 
     const res = await getReceipt(
-      new Request("http://localhost/api/receipt/att_pending"),
+      new Request("http://localhost/api/receipt/att_pending?slug=inv_slug_pending"),
       { params: Promise.resolve({ attemptId: "att_pending" }) }
     );
     expect(res.status).toBe(409);
   });
 
-  it("GET /api/receipt/[attemptId] streams PDF when status === COMPLETED", async () => {
+  it("GET /api/receipt/[attemptId] streams PDF when status === COMPLETED with matching ?slug=", async () => {
     const now = new Date("2026-12-23T10:30:00.000Z");
     vi.spyOn(dbModule, "getDb").mockReturnValue(
       createReceiptDbMock([
@@ -181,7 +207,9 @@ describe("PDF Receipt & Transactions APIs (T-16)", () => {
     );
 
     const res = await getReceipt(
-      new Request(`http://localhost/api/receipt/${SAMPLE_RECEIPT.attemptId}`),
+      new Request(
+        `http://localhost/api/receipt/${SAMPLE_RECEIPT.attemptId}?slug=${SAMPLE_RECEIPT.invoiceSlug}`
+      ),
       { params: Promise.resolve({ attemptId: SAMPLE_RECEIPT.attemptId }) }
     );
     expect(res.status).toBe(200);

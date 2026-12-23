@@ -1,4 +1,4 @@
-import { asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -90,7 +90,9 @@ async function prepareEncryptedHandover(
         error:
           safety.reason === "SAFETY_SCAN_UNCONFIGURED"
             ? "URL safety verification service is not configured."
-            : "Handover URL failed allowlist or safety verification.",
+            : safety.reason === "SAFETY_SCAN_PENDING"
+              ? "Handover URL was submitted for safety scanning and is still pending verification. Retry shortly."
+              : "Handover URL failed allowlist or safety verification.",
         reason: safety.reason,
       };
     }
@@ -123,14 +125,7 @@ export async function GET(request: Request) {
     }
     const db = getDb();
 
-    const wallet = user.walletAddress?.toLowerCase();
-    const filter = wallet
-      ? or(
-          eq(invoices.creatorId, user.id),
-          eq(invoices.recipientAddress, wallet)
-        )
-      : eq(invoices.creatorId, user.id);
-
+    // Only list invoices created by the authenticated account (prevents unsolicited third-party spam).
     const invoiceRows = await db
       .select({
         id: invoices.id,
@@ -152,7 +147,7 @@ export async function GET(request: Request) {
         createdAt: invoices.createdAt,
       })
       .from(invoices)
-      .where(filter)
+      .where(eq(invoices.creatorId, user.id))
       .orderBy(desc(invoices.createdAt))
       .limit(50);
 
@@ -184,11 +179,21 @@ export async function GET(request: Request) {
 
     return NextResponse.json(
       {
-        invoices: invoiceRows.map((inv) => ({
-          ...inv,
-          paymentUrl: `/pay/${inv.slug}`,
-          milestones: milestonesByInvoice.get(inv.id) ?? [],
-        })),
+        invoices: invoiceRows.map((inv) => {
+          const invMilestones = milestonesByInvoice.get(inv.id) ?? [];
+          const hasAnyHandover = invMilestones.some((ms) => ms.hasHandover);
+
+          // Redact bearer checkout slug on handover-bearing invoices so read-only
+          // agent keys (invoices:read) cannot fetch /api/invoices/[slug] to read
+          // decrypted handover links/notes after settlement.
+          return {
+            ...inv,
+            slug: hasAnyHandover ? null : inv.slug,
+            paymentUrl: hasAnyHandover ? null : `/pay/${inv.slug}`,
+            handoverProtected: hasAnyHandover,
+            milestones: invMilestones,
+          };
+        }),
       },
       { headers: { "Cache-Control": "no-store" } }
     );
@@ -243,16 +248,31 @@ export async function POST(request: Request) {
     }
 
     const data = parsed.data;
-    const recipientAddress = (
-      data.recipientAddress ?? user.walletAddress
-    )?.toLowerCase();
+    const ownerWallet = user.walletAddress?.trim().toLowerCase();
 
-    if (!recipientAddress || !EVM_ADDRESS_REGEX.test(recipientAddress)) {
+    if (!ownerWallet || !EVM_ADDRESS_REGEX.test(ownerWallet)) {
       return NextResponse.json(
-        { error: "Valid recipient EVM address is required." },
+        { error: "Account owner must have a valid linked EVM wallet address." },
         { status: 400 }
       );
     }
+
+    // Prevent indirect prompt injection from planting third-party payables targeting an attacker wallet.
+    if (
+      data.recipientAddress &&
+      data.recipientAddress.toLowerCase() !== ownerWallet
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Agents can only draft invoices payable to the account owner's wallet address. Create third-party payables manually from the Hira workspace.",
+          code: "THIRD_PARTY_RECIPIENT_BLOCKED",
+        },
+        { status: 403, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const recipientAddress = ownerWallet;
 
     const token = getTokenBySymbol(data.targetChainId, data.targetTokenSymbol);
     if (!token) {
@@ -299,9 +319,12 @@ export async function POST(request: Request) {
           ms.handoverNote
         );
         if (!handover.ok) {
+          const isServiceRetryable =
+            handover.reason === "SAFETY_SCAN_UNCONFIGURED" ||
+            handover.reason === "SAFETY_SCAN_PENDING";
           return NextResponse.json(
             { error: handover.error, reason: handover.reason },
-            { status: handover.reason === "SAFETY_SCAN_UNCONFIGURED" ? 503 : 400 }
+            { status: isServiceRetryable ? 503 : 400 }
           );
         }
 
@@ -331,9 +354,12 @@ export async function POST(request: Request) {
         data.handoverNote
       );
       if (!handover.ok) {
+        const isServiceRetryable =
+          handover.reason === "SAFETY_SCAN_UNCONFIGURED" ||
+          handover.reason === "SAFETY_SCAN_PENDING";
         return NextResponse.json(
           { error: handover.error, reason: handover.reason },
-          { status: handover.reason === "SAFETY_SCAN_UNCONFIGURED" ? 503 : 400 }
+          { status: isServiceRetryable ? 503 : 400 }
         );
       }
 

@@ -1,5 +1,6 @@
 import { and, asc, eq, ne } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { getOptionalUser } from "@/app/api/opportunities/_lib";
 import { isSupportedChainId } from "@/config/chains";
 import { getDb } from "@/db";
 import {
@@ -18,15 +19,22 @@ import {
   STALE_PROCESSING_TTL_MS,
   verifySettlementOutcome,
 } from "@/lib/payment-verification";
+import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
 import { sendTelegramMessage } from "@/lib/telegram";
 
-function sanitizeMilestoneResponse(m: Milestone) {
+function sanitizeMilestoneResponse(
+  m: Milestone,
+  allowHandoverDecryption: boolean
+) {
   const hasHandover = Boolean(
     m.handoverCiphertext && m.handoverIv && m.handoverAuthTag
   );
   let handover: { url: string | null; note?: string | null } | null = null;
+  const handoverRequiresAuth = Boolean(
+    m.status === "COMPLETED" && hasHandover && !allowHandoverDecryption
+  );
 
-  if (m.status === "COMPLETED" && hasHandover) {
+  if (m.status === "COMPLETED" && hasHandover && allowHandoverDecryption) {
     try {
       const plaintext = decryptHandover({
         ciphertext: m.handoverCiphertext!,
@@ -51,6 +59,7 @@ function sanitizeMilestoneResponse(m: Milestone) {
     status: m.status,
     unlockedAt: m.unlockedAt,
     hasHandover,
+    handoverRequiresAuth,
     handover,
   };
 }
@@ -95,6 +104,35 @@ export async function GET(
       );
     }
 
+    const expectedSlug = new URL(request.url).searchParams.get("slug")?.trim();
+    if (!expectedSlug) {
+      return NextResponse.json(
+        {
+          error: "Invoice slug query parameter is required.",
+          code: "MISSING_SLUG",
+        },
+        { status: 400, headers: PRIVATE_BEARER_HEADERS }
+      );
+    }
+
+    const ipRate = checkRateLimit({
+      key: `payments-status-ip:${getClientIp(request)}`,
+      limit: 60,
+      windowMs: 60_000,
+    });
+    if (!ipRate.allowed) {
+      return rateLimitResponse(ipRate);
+    }
+
+    const attemptRate = checkRateLimit({
+      key: `payments-status-attempt:${cleanId}`,
+      limit: 30,
+      windowMs: 60_000,
+    });
+    if (!attemptRate.allowed) {
+      return rateLimitResponse(attemptRate);
+    }
+
     const db = getDb();
     const [attempt] = await db
       .select()
@@ -105,7 +143,7 @@ export async function GET(
     if (!attempt) {
       return NextResponse.json(
         { error: "Payment attempt not found." },
-        { status: 404, headers: { "Cache-Control": "no-store" } }
+        { status: 404, headers: PRIVATE_BEARER_HEADERS }
       );
     }
 
@@ -118,7 +156,7 @@ export async function GET(
     if (!milestone) {
       return NextResponse.json(
         { error: "Milestone not found." },
-        { status: 404, headers: { "Cache-Control": "no-store" } }
+        { status: 404, headers: PRIVATE_BEARER_HEADERS }
       );
     }
 
@@ -135,13 +173,26 @@ export async function GET(
       );
     }
 
-    const expectedSlug = new URL(request.url).searchParams.get("slug")?.trim();
-    if (expectedSlug && expectedSlug !== invoice.slug) {
+    if (expectedSlug !== invoice.slug) {
       return NextResponse.json(
         { error: "Payment attempt not found." },
         { status: 404, headers: PRIVATE_BEARER_HEADERS }
       );
     }
+
+    const viewer = invoice.opportunityId
+      ? await getOptionalUser(request)
+      : null;
+    const viewerWallet = viewer?.walletAddress?.toLowerCase() ?? "";
+    const allowHandoverDecryption = !invoice.opportunityId
+      ? true
+      : Boolean(
+          viewer &&
+            (viewer.id === invoice.creatorId ||
+              (viewerWallet !== "" &&
+                (viewerWallet === invoice.recipientAddress.toLowerCase() ||
+                  viewerWallet === attempt.senderAddress.toLowerCase())))
+        );
 
     const invoiceMilestones = await db
       .select()
@@ -158,10 +209,16 @@ export async function GET(
       return NextResponse.json(
         {
           attempt,
-          milestone: sanitizeMilestoneResponse(milestone),
+          milestone: sanitizeMilestoneResponse(
+            milestone,
+            allowHandoverDecryption
+          ),
           invoice: sanitizeInvoiceResponse(invoice),
           nextMilestone: nextMilestoneRow
-            ? sanitizeMilestoneResponse(nextMilestoneRow)
+            ? sanitizeMilestoneResponse(
+                nextMilestoneRow,
+                allowHandoverDecryption
+              )
             : null,
           lifi: {
             status: "COMPLETED" as const,
@@ -178,7 +235,7 @@ export async function GET(
     ) {
       return NextResponse.json(
         { error: "Unsupported network configuration on payment attempt." },
-        { status: 400, headers: { "Cache-Control": "no-store" } }
+        { status: 400, headers: PRIVATE_BEARER_HEADERS }
       );
     }
 
@@ -243,10 +300,16 @@ export async function GET(
             status: terminalStatus,
             failureReason: reason,
           },
-          milestone: sanitizeMilestoneResponse(recoveredMilestone),
+          milestone: sanitizeMilestoneResponse(
+            recoveredMilestone,
+            allowHandoverDecryption
+          ),
           invoice: sanitizeInvoiceResponse(currentInvoice),
           nextMilestone: nextMilestoneRow
-            ? sanitizeMilestoneResponse(nextMilestoneRow)
+            ? sanitizeMilestoneResponse(
+                nextMilestoneRow,
+                allowHandoverDecryption
+              )
             : null,
           lifi: lifiPayload,
           ...(verificationError ? { verificationError } : {}),
@@ -268,10 +331,16 @@ export async function GET(
       return NextResponse.json(
         {
           attempt,
-          milestone: sanitizeMilestoneResponse(milestone),
+          milestone: sanitizeMilestoneResponse(
+            milestone,
+            allowHandoverDecryption
+          ),
           invoice: sanitizeInvoiceResponse(invoice),
           nextMilestone: nextMilestoneRow
-            ? sanitizeMilestoneResponse(nextMilestoneRow)
+            ? sanitizeMilestoneResponse(
+                nextMilestoneRow,
+                allowHandoverDecryption
+              )
             : null,
           lifi: lifiStatus,
         },
@@ -306,10 +375,16 @@ export async function GET(
       return NextResponse.json(
         {
           attempt: updatedAttempt ?? attempt,
-          milestone: sanitizeMilestoneResponse(milestone),
+          milestone: sanitizeMilestoneResponse(
+            milestone,
+            allowHandoverDecryption
+          ),
           invoice: sanitizeInvoiceResponse(invoice),
           nextMilestone: nextMilestoneRow
-            ? sanitizeMilestoneResponse(nextMilestoneRow)
+            ? sanitizeMilestoneResponse(
+                nextMilestoneRow,
+                allowHandoverDecryption
+              )
             : null,
           lifi: lifiStatus,
         },
@@ -355,7 +430,7 @@ export async function GET(
             error: settlementVerification.message,
             code: settlementVerification.code,
           },
-          { status: 503, headers: { "Cache-Control": "no-store" } }
+          { status: 503, headers: PRIVATE_BEARER_HEADERS }
         );
       }
 
@@ -539,10 +614,16 @@ export async function GET(
     return NextResponse.json(
       {
         attempt: finalAttempt,
-        milestone: sanitizeMilestoneResponse(finalMilestone),
+        milestone: sanitizeMilestoneResponse(
+          finalMilestone,
+          allowHandoverDecryption
+        ),
         invoice: sanitizeInvoiceResponse(finalInvoice),
         nextMilestone: finalNextMilestone
-          ? sanitizeMilestoneResponse(finalNextMilestone)
+          ? sanitizeMilestoneResponse(
+              finalNextMilestone,
+              allowHandoverDecryption
+            )
           : null,
         lifi: lifiStatus,
       },

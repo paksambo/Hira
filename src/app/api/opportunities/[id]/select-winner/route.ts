@@ -14,6 +14,7 @@ import {
   users,
 } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import {
   handleOpportunityApiError,
   resolveOpportunityPayoutUnits,
@@ -37,6 +38,15 @@ interface RouteContext {
 export async function POST(request: Request, context: RouteContext) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
+    const rate = checkRateLimit({
+      key: `select-winner:${user.id}`,
+      limit: 10,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
+
     const { id } = await context.params;
     const db = getDb();
 
@@ -109,6 +119,12 @@ export async function POST(request: Request, context: RouteContext) {
         { status: 409 }
       );
     }
+    if (sub.talentId === user.id) {
+      return NextResponse.json(
+        { error: "You cannot select your own submission as the bounty winner." },
+        { status: 409 }
+      );
+    }
 
     const [winner] = await db
       .select()
@@ -126,8 +142,8 @@ export async function POST(request: Request, context: RouteContext) {
     const tokenRes = resolveTargetToken({
       chainId: parsed.data.targetChainId,
       tokenSymbol: parsed.data.targetTokenSymbol,
-      fallbackChainId: winner.defaultPayoutChainId,
-      fallbackTokenSymbol: winner.defaultPayoutToken,
+      fallbackChainId: opp.budgetChainId ?? winner.defaultPayoutChainId,
+      fallbackTokenSymbol: opp.budgetTokenSymbol ?? winner.defaultPayoutToken,
       compensationText: opp.compensationText,
     });
     if (!tokenRes.ok) {

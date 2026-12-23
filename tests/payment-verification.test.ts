@@ -1,4 +1,10 @@
-import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Log } from "viem";
+import {
+  encodeAbiParameters,
+  encodeEventTopics,
+  encodeFunctionData,
+  erc20Abi,
+  type Log,
+} from "viem";
 import { describe, expect, it } from "vitest";
 import {
   verifySettlementOutcome,
@@ -282,6 +288,109 @@ describe("On-chain payment & settlement verification (P0 ON-01 & OFF-01)", () =>
       ok: false,
       retryable: false,
       code: "ONCHAIN_TRANSFER_MISMATCH",
+    });
+  });
+
+  it("F-02 regression: rejects unverified pending mempool txs and only accepts pending direct ERC-20 transfers matching recipient & amount", async () => {
+    const receiptNotFound = Object.assign(
+      new Error("Transaction receipt could not be found."),
+      { name: "TransactionReceiptNotFoundError" }
+    );
+
+    // Non-ERC20 / arbitrary pending tx must NOT lock PROCESSING
+    const dummyPendingRes = await verifySourceTransactionOnChain(
+      {
+        sourceChainId: 8453,
+        sourceTxHash: SRC_TX,
+        expectedSenderAddress: SENDER,
+        sourceTokenAddress: BASE_USDC,
+        expectedSourceAmountUnits: 200_000_000n,
+        expectedRecipientAddress: RECIPIENT,
+      },
+      {
+        getClient: () => ({
+          getTransactionReceipt: async () => {
+            throw receiptNotFound;
+          },
+          getTransaction: async () => ({
+            from: SENDER,
+            to: LIFI_ROUTER,
+            input: "0xdeadbeef",
+          }),
+        }),
+      }
+    );
+    expect(dummyPendingRes).toMatchObject({
+      ok: false,
+      code: "TX_PENDING_CONFIRMATION",
+      status: 422,
+    });
+
+    // Pending direct ERC-20 transfer to recipient for full amount is accepted
+    const validTransferInput = encodeFunctionData({
+      abi: erc20Abi,
+      functionName: "transfer",
+      args: [RECIPIENT, 200_000_000n],
+    });
+    const validPendingRes = await verifySourceTransactionOnChain(
+      {
+        sourceChainId: 8453,
+        sourceTxHash: SRC_TX,
+        expectedSenderAddress: SENDER,
+        sourceTokenAddress: BASE_USDC,
+        expectedSourceAmountUnits: 200_000_000n,
+        expectedRecipientAddress: RECIPIENT,
+      },
+      {
+        getClient: () => ({
+          getTransactionReceipt: async () => {
+            throw receiptNotFound;
+          },
+          getTransaction: async () => ({
+            from: SENDER,
+            to: BASE_USDC,
+            input: validTransferInput,
+          }),
+        }),
+      }
+    );
+    expect(validPendingRes).toEqual({ ok: true, confirmedOnChain: false });
+  });
+
+  it("F-02 Bagian 2 regression: rejects same-tx round-trip flash-transfer loops with zero net outflow", async () => {
+    const helperContract = "0x4444444444444444444444444444444444444444" as `0x${string}`;
+    const roundTripClient = {
+      getTransactionReceipt: async () => ({
+        status: "success" as const,
+        from: SENDER,
+        to: helperContract,
+        blockNumber: 100n,
+        logs: [
+          makeTransferLog(BASE_USDC, SENDER, helperContract, 200_000_000n),
+          makeTransferLog(BASE_USDC, helperContract, SENDER, 200_000_000n),
+        ],
+      }),
+      getBlock: async () => ({
+        timestamp: BigInt(Math.floor(Date.now() / 1000)),
+      }),
+    };
+
+    const res = await verifySourceTransactionOnChain(
+      {
+        sourceChainId: 8453,
+        sourceTxHash: SRC_TX,
+        expectedSenderAddress: SENDER,
+        sourceTokenAddress: BASE_USDC,
+        expectedSourceAmountUnits: 200_000_000n,
+        expectedRecipientAddress: RECIPIENT,
+      },
+      { getClient: () => roundTripClient }
+    );
+
+    expect(res).toMatchObject({
+      ok: false,
+      code: "SOURCE_TRANSFER_MISMATCH",
+      status: 422,
     });
   });
 });

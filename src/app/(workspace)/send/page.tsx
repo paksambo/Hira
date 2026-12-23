@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePrivy } from "@privy-io/react-auth";
 import {
@@ -22,11 +22,13 @@ import {
   usePublicClient,
   useReadContract,
   useSendTransaction,
+  useSignMessage,
   useSwitchChain,
   useWriteContract,
 } from "wagmi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import {
   CHAIN_LIST,
@@ -37,6 +39,7 @@ import {
 import { getTokensForChain, type TokenConfig } from "@/config/tokens";
 import type { PaymentAttemptStatus } from "@/db/schema";
 import { formatTokenAmount, parseTokenAmount } from "@/lib/money";
+import { buildPaymentTrackingMessage } from "@/lib/payment-verification";
 import { cn } from "@/lib/utils";
 
 interface QuotePayload {
@@ -73,6 +76,7 @@ export default function DirectSendPage() {
   const { switchChainAsync } = useSwitchChain();
   const { writeContractAsync } = useWriteContract();
   const { sendTransactionAsync } = useSendTransaction();
+  const { signMessageAsync } = useSignMessage();
 
   const [recipientAddress, setRecipientAddress] = useState("");
   const [title, setTitle] = useState("Direct payout");
@@ -115,12 +119,20 @@ export default function DirectSendPage() {
   const [secondsLeft, setSecondsLeft] = useState(0);
 
   const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{
+    recipientAddress?: string;
+    amountInput?: string;
+  }>({});
+  const formErrorRef = useRef<HTMLDivElement>(null);
+  const recipientRef = useRef<HTMLInputElement>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
   const [txStage, setTxStage] = useState<
     "IDLE" | "APPROVING" | "CREATING" | "PAYING" | "TRACKING"
   >("IDLE");
   const [txError, setTxError] = useState<string | null>(null);
 
   const [attemptId, setAttemptId] = useState<string | null>(null);
+  const [invoiceSlug, setInvoiceSlug] = useState<string | null>(null);
   const [attemptStatus, setAttemptStatus] =
     useState<PaymentAttemptStatus | null>(null);
   const [txHashes, setTxHashes] = useState<{
@@ -144,7 +156,7 @@ export default function DirectSendPage() {
 
   // Poll live transfer status after submission
   useEffect(() => {
-    if (!attemptId) return;
+    if (!attemptId || !invoiceSlug) return;
     if (
       attemptStatus &&
       attemptStatus !== "SUBMITTED" &&
@@ -157,7 +169,7 @@ export default function DirectSendPage() {
     async function poll() {
       try {
         const res = await fetch(
-          `/api/payments/${encodeURIComponent(attemptId!)}/status`,
+          `/api/payments/${encodeURIComponent(attemptId!)}/status?slug=${encodeURIComponent(invoiceSlug!)}`,
           { cache: "no-store" }
         );
         if (!res.ok) return;
@@ -189,7 +201,7 @@ export default function DirectSendPage() {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [attemptId, attemptStatus]);
+  }, [attemptId, invoiceSlug, attemptStatus]);
 
   const parsedTargetUnits = useMemo(() => {
     if (!selectedToToken || !amountInput.trim()) return null;
@@ -203,19 +215,27 @@ export default function DirectSendPage() {
 
   const fetchDirectQuote = useCallback(async () => {
     setFormError(null);
+    setFieldErrors({});
     setQuoteError(null);
     setTxError(null);
 
     if (!isConnected || !address) {
       setFormError("Connect a wallet first to request a live quote.");
+      requestAnimationFrame(() => formErrorRef.current?.focus());
       return;
     }
     if (!isAddress(recipientAddress.trim())) {
-      setFormError("Enter a valid recipient EVM wallet address.");
+      const msg = "Enter a valid recipient EVM wallet address.";
+      setFieldErrors({ recipientAddress: msg });
+      setFormError(msg);
+      recipientRef.current?.focus();
       return;
     }
     if (!parsedTargetUnits || !selectedToToken) {
-      setFormError("Enter a valid positive payout amount.");
+      const msg = "Enter a valid positive payout amount.";
+      setFieldErrors({ amountInput: msg });
+      setFormError(msg);
+      amountRef.current?.focus();
       return;
     }
 
@@ -425,6 +445,9 @@ export default function DirectSendPage() {
         throw new Error("Unable to resolve direct send payment record.");
       }
 
+      const createdSlug = invoiceData.invoice.slug;
+      setInvoiceSlug(createdSlug);
+
       setTxStage("PAYING");
       const targetChain = Number(
         txReq.chainId ?? quote.fromChainId
@@ -443,19 +466,31 @@ export default function DirectSendPage() {
         try {
           await publicClient.waitForTransactionReceipt({
             hash: sourceTxHash,
-            timeout: 15_000,
+            timeout: 45_000,
           });
         } catch {
-          // Proceed to /api/payments/track; server also verifies pending mempool transactions.
+          // Proceed to tracking request; server validates on-chain status.
         }
+      }
+
+      let senderSignature: string | undefined;
+      if (user.walletAddress.toLowerCase() !== address.toLowerCase()) {
+        senderSignature = await signMessageAsync({
+          message: buildPaymentTrackingMessage(milestoneId, sourceTxHash),
+        });
       }
 
       const trackRes = await fetch("/api/payments/track", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           milestoneId,
+          invoiceSlug: createdSlug,
           senderAddress: address,
+          ...(senderSignature ? { senderSignature } : {}),
           sourceChainId: quote.fromChainId,
           sourceTokenAddress: quote.fromToken.address,
           sourceAmountUnits: quote.fromAmountUnits,
@@ -491,6 +526,7 @@ export default function DirectSendPage() {
     setQuoteError(null);
     setTxError(null);
     setAttemptId(null);
+    setInvoiceSlug(null);
     setAttemptStatus(null);
     setTxHashes(null);
     setAmountInput("");
@@ -541,13 +577,15 @@ export default function DirectSendPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <a
-                href={`/api/receipt/${encodeURIComponent(attemptId)}`}
-                className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent)] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[var(--hira-accent-hover)]"
-              >
-                <Download className="h-4 w-4" aria-hidden="true" />
-                Download PDF Receipt
-              </a>
+              {invoiceSlug ? (
+                <a
+                  href={`/api/receipt/${encodeURIComponent(attemptId)}?slug=${encodeURIComponent(invoiceSlug)}`}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-4 py-2.5 text-sm font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  Download PDF Receipt
+                </a>
+              ) : null}
               <Link
                 href="/transactions"
                 className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
@@ -590,16 +628,41 @@ export default function DirectSendPage() {
                 Recipient wallet address
               </label>
               <Input
+                ref={recipientRef}
                 id="send-recipient"
                 type="text"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 placeholder="0x..."
                 value={recipientAddress}
+                aria-invalid={fieldErrors.recipientAddress ? "true" : "false"}
+                aria-describedby={
+                  fieldErrors.recipientAddress
+                    ? "send-recipient-error"
+                    : undefined
+                }
                 onChange={(e) => {
                   setRecipientAddress(e.target.value);
                   setQuote(null);
+                  if (fieldErrors.recipientAddress) {
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      recipientAddress: undefined,
+                    }));
+                  }
                 }}
                 className="tabular-money mt-1.5"
               />
+              {fieldErrors.recipientAddress ? (
+                <p
+                  id="send-recipient-error"
+                  className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+                >
+                  {fieldErrors.recipientAddress}
+                </p>
+              ) : null}
             </div>
 
             <div>
@@ -628,7 +691,7 @@ export default function DirectSendPage() {
                 >
                   Pay from network
                 </label>
-                <select
+                <Select
                   id="send-from-chain"
                   value={fromChainId}
                   onChange={(e) => {
@@ -637,14 +700,14 @@ export default function DirectSendPage() {
                     setFromTokenAddress(getTokensForChain(next)[0]?.address ?? "");
                     setQuote(null);
                   }}
-                  className="mt-1.5 flex min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-sm text-[var(--hira-ink)]"
+                  className="mt-1.5"
                 >
                   {CHAIN_LIST.map((chain) => (
                     <option key={chain.id} value={chain.id}>
                       {chain.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div>
@@ -654,21 +717,21 @@ export default function DirectSendPage() {
                 >
                   Pay with asset
                 </label>
-                <select
+                <Select
                   id="send-from-token"
                   value={fromTokenAddress}
                   onChange={(e) => {
                     setFromTokenAddress(e.target.value);
                     setQuote(null);
                   }}
-                  className="mt-1.5 flex min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-sm text-[var(--hira-ink)]"
+                  className="mt-1.5"
                 >
                   {fromTokens.map((token) => (
                     <option key={token.address} value={token.address}>
                       {token.symbol}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
 
@@ -680,7 +743,7 @@ export default function DirectSendPage() {
                 >
                   Recipient network
                 </label>
-                <select
+                <Select
                   id="send-to-chain"
                   value={toChainId}
                   onChange={(e) => {
@@ -689,14 +752,14 @@ export default function DirectSendPage() {
                     setToTokenAddress(getTokensForChain(next)[0]?.address ?? "");
                     setQuote(null);
                   }}
-                  className="mt-1.5 flex min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-sm text-[var(--hira-ink)]"
+                  className="mt-1.5"
                 >
                   {CHAIN_LIST.map((chain) => (
                     <option key={chain.id} value={chain.id}>
                       {chain.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div>
@@ -706,21 +769,21 @@ export default function DirectSendPage() {
                 >
                   Recipient asset
                 </label>
-                <select
+                <Select
                   id="send-to-token"
                   value={toTokenAddress}
                   onChange={(e) => {
                     setToTokenAddress(e.target.value);
                     setQuote(null);
                   }}
-                  className="mt-1.5 flex min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-sm text-[var(--hira-ink)]"
+                  className="mt-1.5"
                 >
                   {toTokens.map((token) => (
                     <option key={token.address} value={token.address}>
                       {token.symbol}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
 
@@ -732,23 +795,44 @@ export default function DirectSendPage() {
                 Amount recipient receives ({selectedToToken?.symbol ?? "USD"})
               </label>
               <Input
+                ref={amountRef}
                 id="send-amount"
                 type="text"
                 inputMode="decimal"
                 placeholder="250.00"
                 value={amountInput}
+                aria-invalid={fieldErrors.amountInput ? "true" : "false"}
+                aria-describedby={
+                  fieldErrors.amountInput ? "send-amount-error" : undefined
+                }
                 onChange={(e) => {
                   setAmountInput(e.target.value);
                   setQuote(null);
+                  if (fieldErrors.amountInput) {
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      amountInput: undefined,
+                    }));
+                  }
                 }}
                 className="tabular-money mt-1.5"
               />
+              {fieldErrors.amountInput ? (
+                <p
+                  id="send-amount-error"
+                  className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+                >
+                  {fieldErrors.amountInput}
+                </p>
+              ) : null}
             </div>
 
             {formError ? (
               <div
+                ref={formErrorRef}
+                tabIndex={-1}
                 role="alert"
-                className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
+                className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{formError}</span>
@@ -758,7 +842,7 @@ export default function DirectSendPage() {
             {quoteError ? (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
+                className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
               >
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <div>
@@ -817,15 +901,15 @@ export default function DirectSendPage() {
                   <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-[var(--hira-border)]">
                     <div
                       className={cn(
-                        "h-full transition-all duration-500",
+                        "h-full w-full origin-left transition-transform duration-500 ease-linear",
                         quoteExpired
-                          ? "bg-[#DC2626]"
+                          ? "bg-[var(--hira-status-error-bar)]"
                           : secondsLeft <= 10
-                            ? "bg-[#D97706]"
+                            ? "bg-[var(--hira-status-pending-bar)]"
                             : "bg-[var(--hira-accent)]"
                       )}
                       style={{
-                        width: `${Math.min(100, Math.round((secondsLeft / 45) * 100))}%`,
+                        transform: `scaleX(${Math.max(0, Math.min(1, secondsLeft / 45))})`,
                       }}
                     />
                   </div>
@@ -879,7 +963,7 @@ export default function DirectSendPage() {
                 {isTrackingLive ? (
                   <div
                     role="status"
-                    className="flex items-center gap-2 rounded-[var(--hira-radius-control)] border border-[#FDE68A] bg-[var(--hira-status-pending-bg)] p-3.5 text-xs font-medium text-[var(--hira-status-pending-fg)]"
+                    className="flex items-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-pending-border)] bg-[var(--hira-status-pending-bg)] p-3.5 text-xs font-medium text-[var(--hira-status-pending-fg)]"
                   >
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                     <span>
@@ -893,7 +977,7 @@ export default function DirectSendPage() {
                 {txError ? (
                   <div
                     role="alert"
-                    className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
+                    className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
                   >
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{txError}</span>

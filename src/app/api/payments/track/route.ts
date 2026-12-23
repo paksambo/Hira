@@ -1,26 +1,36 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { NextResponse } from "next/server";
-import { isAddress } from "viem";
+import { isAddress, verifyMessage } from "viem";
 import { z } from "zod";
+import { getOptionalUser } from "@/app/api/opportunities/_lib";
 import { isSupportedChainId } from "@/config/chains";
 import { getTokenByAddress } from "@/config/tokens";
 import { getDb } from "@/db";
 import { invoices, milestones, paymentAttempts } from "@/db/schema";
 import { HIRA_PLATFORM_FEE_BPS } from "@/lib/lifi";
-import { toBigIntUnits } from "@/lib/money";
+import { scaleTokenUnits, toBigIntUnits } from "@/lib/money";
 import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
 import {
+  buildPaymentTrackingMessage,
   TX_HASH_REGEX,
   verifySourceTransactionOnChain,
 } from "@/lib/payment-verification";
 
+const SIGNATURE_HEX_REGEX = /^0x[0-9a-fA-F]{130,}$/;
+
 const trackPaymentSchema = z.object({
   milestoneId: z.string().trim().min(1, "Milestone ID is required."),
+  invoiceSlug: z.string().trim().min(1, "Invoice slug is required."),
   senderAddress: z
     .string()
     .trim()
     .refine((v) => isAddress(v), "Invalid sender wallet address."),
+  senderSignature: z
+    .string()
+    .trim()
+    .refine((v) => SIGNATURE_HEX_REGEX.test(v), "Invalid sender signature.")
+    .optional(),
   sourceChainId: z.number().int(),
   sourceTokenAddress: z
     .string()
@@ -34,6 +44,41 @@ const trackPaymentSchema = z.object({
     .trim()
     .refine((v) => TX_HASH_REGEX.test(v), "Invalid transaction hash."),
 });
+
+async function verifySenderOwnership(params: {
+  request: Request;
+  senderAddress: string;
+  milestoneId: string;
+  sourceTxHash: string;
+  senderSignature?: string;
+}): Promise<boolean> {
+  const normalizedSender = params.senderAddress.toLowerCase();
+
+  // Path 1: Authenticated session whose linked wallet matches senderAddress.
+  const viewer = await getOptionalUser(params.request);
+  if (viewer && viewer.walletAddress.toLowerCase() === normalizedSender) {
+    return true;
+  }
+
+  // Path 2: EIP-191 signature from senderAddress binding (milestoneId, sourceTxHash).
+  if (params.senderSignature) {
+    try {
+      const valid = await verifyMessage({
+        address: params.senderAddress as `0x${string}`,
+        message: buildPaymentTrackingMessage(
+          params.milestoneId,
+          params.sourceTxHash
+        ),
+        signature: params.senderSignature as `0x${string}`,
+      });
+      if (valid) return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
 
 export async function POST(request: Request) {
   try {
@@ -68,6 +113,17 @@ export async function POST(request: Request) {
     }
 
     const body = parsed.data;
+
+    // Secondary rate limit keyed on milestoneId to resist X-Forwarded-For IP rotation.
+    const milestoneRate = checkRateLimit({
+      key: `payments-track-ms:${body.milestoneId}`,
+      limit: 12,
+      windowMs: 60_000,
+    });
+    if (!milestoneRate.allowed) {
+      return rateLimitResponse(milestoneRate);
+    }
+
     if (!isSupportedChainId(body.sourceChainId)) {
       return NextResponse.json(
         { error: "Unsupported source network." },
@@ -102,31 +158,30 @@ export async function POST(request: Request) {
     }
 
     const normalizedTxHash = body.sourceTxHash.toLowerCase();
-    const db = getDb();
 
-    // Fast path: idempotent lookup by sourceTxHash before mutating state.
-    const [existing] = await db
-      .select()
-      .from(paymentAttempts)
-      .where(eq(paymentAttempts.sourceTxHash, normalizedTxHash))
-      .limit(1);
-
-    if (existing) {
-      if (existing.milestoneId !== body.milestoneId) {
-        return NextResponse.json(
-          {
-            error: "Transaction hash is already linked to a different milestone.",
-            code: "TX_HASH_CONFLICT",
-          },
-          { status: 409 }
-        );
-      }
+    // Require cryptographic proof of sender ownership before mutating or claiming sourceTxHash.
+    const isVerifiedSender = await verifySenderOwnership({
+      request,
+      senderAddress: body.senderAddress,
+      milestoneId: body.milestoneId,
+      sourceTxHash: normalizedTxHash,
+      senderSignature: body.senderSignature,
+    });
+    if (!isVerifiedSender) {
       return NextResponse.json(
-        { attempt: existing, idempotent: true },
-        { status: 200 }
+        {
+          error:
+            "Sender wallet ownership proof (authenticated session or EIP-191 signature) is required to track this payment.",
+          code: "SENDER_AUTH_REQUIRED",
+        },
+        { status: 401 }
       );
     }
 
+    const db = getDb();
+    const normalizedSender = body.senderAddress.toLowerCase();
+
+    // Load milestone & invoice and verify invoiceSlug BEFORE any attempt lookup or mutation.
     const [milestone] = await db
       .select()
       .from(milestones)
@@ -148,6 +203,52 @@ export async function POST(request: Request) {
 
     if (!invoice) {
       return NextResponse.json({ error: "Invoice not found." }, { status: 404 });
+    }
+
+    if (body.invoiceSlug !== invoice.slug) {
+      return NextResponse.json(
+        { error: "Milestone does not match invoice." },
+        { status: 404 }
+      );
+    }
+
+    // Idempotent lookup by sourceTxHash after verifying invoiceSlug & sender ownership.
+    const [existing] = await db
+      .select()
+      .from(paymentAttempts)
+      .where(eq(paymentAttempts.sourceTxHash, normalizedTxHash))
+      .limit(1);
+
+    let reclaimFailedAttemptId: string | null = null;
+    if (existing) {
+      if (existing.milestoneId === body.milestoneId) {
+        if (existing.senderAddress.toLowerCase() !== normalizedSender) {
+          return NextResponse.json(
+            {
+              error:
+                "Transaction hash is already tracked by a different sender.",
+              code: "TX_HASH_CONFLICT",
+            },
+            { status: 409 }
+          );
+        }
+        return NextResponse.json(
+          { attempt: existing, idempotent: true },
+          { status: 200 }
+        );
+      }
+      if (existing.status !== "FAILED") {
+        return NextResponse.json(
+          {
+            error: "Transaction hash is already linked to a different milestone.",
+            code: "TX_HASH_CONFLICT",
+          },
+          { status: 409 }
+        );
+      }
+      // Allow legitimate verified sender to recover a sourceTxHash that was only
+      // recorded on a previously FAILED / unverified attempt on another milestone.
+      reclaimFailedAttemptId = existing.id;
     }
 
     if (milestone.status === "COMPLETED" || invoice.status === "COMPLETED") {
@@ -188,14 +289,79 @@ export async function POST(request: Request) {
       );
     }
 
+    // Validate quoted payout and source amounts against milestone.amountUnits.
+    const requiredTargetUnits = toBigIntUnits(milestone.amountUnits);
+    if (minAmountOutUnits < requiredTargetUnits) {
+      return NextResponse.json(
+        {
+          error:
+            "Minimum output amount is below the required milestone payout amount.",
+          code: "AMOUNT_BELOW_MILESTONE",
+        },
+        { status: 422 }
+      );
+    }
+
+    const targetToken = getTokenByAddress(
+      invoice.targetChainId,
+      invoice.targetTokenAddress
+    );
+    let minRequiredSourceUnits = 1n;
+    if (targetToken) {
+      if (sourceToken.peggedCurrency === targetToken.peggedCurrency) {
+        minRequiredSourceUnits = scaleTokenUnits(
+          requiredTargetUnits,
+          targetToken.decimals,
+          sourceToken.decimals,
+          "ceil"
+        );
+      } else if (
+        targetToken.peggedCurrency === "USD" &&
+        sourceToken.peggedCurrency === "IDR"
+      ) {
+        // Conservative lower bound (1 USD >= 1,000 IDR) blocks 1-unit dust DoS.
+        minRequiredSourceUnits = scaleTokenUnits(
+          requiredTargetUnits * 1000n,
+          targetToken.decimals,
+          sourceToken.decimals,
+          "ceil"
+        );
+      } else if (
+        targetToken.peggedCurrency === "IDR" &&
+        sourceToken.peggedCurrency === "USD"
+      ) {
+        // Conservative lower bound (100,000 IDR >= 1 USD) blocks 1-unit dust DoS.
+        const scaled = scaleTokenUnits(
+          requiredTargetUnits,
+          targetToken.decimals,
+          sourceToken.decimals,
+          "floor"
+        );
+        const floorUsd = scaled / 100_000n;
+        minRequiredSourceUnits = floorUsd > 0n ? floorUsd : 1n;
+      }
+    }
+
+    if (sourceAmountUnits < minRequiredSourceUnits) {
+      return NextResponse.json(
+        {
+          error:
+            "Source payment amount is below the required milestone amount.",
+          code: "SOURCE_AMOUNT_BELOW_MILESTONE",
+        },
+        { status: 422 }
+      );
+    }
+
     // Verify on-chain transaction existence, sender ownership, recency, and token transfer
-    // before mutating milestone state to PROCESSING (prevents anonymous DoS locking).
+    // before mutating milestone state to PROCESSING (prevents DoS locking).
     const sourceVerification = await verifySourceTransactionOnChain({
       sourceChainId: body.sourceChainId,
       sourceTxHash: normalizedTxHash as `0x${string}`,
       expectedSenderAddress: body.senderAddress,
       sourceTokenAddress: sourceToken.address,
       expectedSourceAmountUnits: sourceAmountUnits,
+      expectedRecipientAddress: invoice.recipientAddress,
       invoiceCreatedAt: invoice.createdAt,
     });
 
@@ -209,14 +375,101 @@ export async function POST(request: Request) {
       );
     }
 
+    const previousMilestoneStatus = milestone.status;
+    const claimedMilestones = await db
+      .update(milestones)
+      .set({ status: "PROCESSING" })
+      .where(
+        and(
+          eq(milestones.id, milestone.id),
+          inArray(milestones.status, ["AWAITING_PAYMENT", "FAILED"])
+        )
+      )
+      .returning({ id: milestones.id });
+
+    if (claimedMilestones.length === 0) {
+      return NextResponse.json(
+        {
+          error: "A payment attempt is already being verified for this milestone.",
+          code: "MILESTONE_PROCESSING",
+        },
+        { status: 409 }
+      );
+    }
+
+    const releaseMilestoneLock = async () => {
+      await db
+        .update(milestones)
+        .set({ status: previousMilestoneStatus })
+        .where(
+          and(
+            eq(milestones.id, milestone.id),
+            eq(milestones.status, "PROCESSING")
+          )
+        )
+        .catch(() => undefined);
+    };
+
+    const now = new Date();
+    if (reclaimFailedAttemptId) {
+      let reclaimedAttempts: Array<typeof paymentAttempts.$inferSelect>;
+      try {
+        reclaimedAttempts = await db
+          .update(paymentAttempts)
+          .set({
+            milestoneId: milestone.id,
+            senderAddress: normalizedSender,
+            sourceChainId: body.sourceChainId,
+            sourceTokenAddress: sourceToken.address,
+            sourceAmountUnits: sourceAmountUnits.toString(),
+            minAmountOutUnits: minAmountOutUnits.toString(),
+            platformFeeBps: HIRA_PLATFORM_FEE_BPS,
+            lifiTool: body.lifiTool ?? null,
+            destTxHash: null,
+            status: "SUBMITTED",
+            failureReason: null,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(paymentAttempts.id, reclaimFailedAttemptId),
+              eq(paymentAttempts.status, "FAILED")
+            )
+          )
+          .returning();
+      } catch (err) {
+        await releaseMilestoneLock();
+        throw err;
+      }
+
+      const reclaimed = reclaimedAttempts[0];
+      if (reclaimed) {
+        return NextResponse.json(
+          { attempt: reclaimed, idempotent: false, recovered: true },
+          { status: 201 }
+        );
+      }
+
+      await releaseMilestoneLock();
+      return NextResponse.json(
+        {
+          error: "Transaction hash is already linked to a different milestone.",
+          code: "TX_HASH_CONFLICT",
+        },
+        { status: 409 }
+      );
+    }
+
     const newAttemptId = nanoid();
-    const [insertedAttempts] = await db.batch([
-      db
+    let insertedAttempts: Array<typeof paymentAttempts.$inferSelect>;
+    try {
+      insertedAttempts = await db
         .insert(paymentAttempts)
         .values({
           id: newAttemptId,
           milestoneId: milestone.id,
-          senderAddress: body.senderAddress.toLowerCase(),
+          senderAddress: normalizedSender,
           sourceChainId: body.sourceChainId,
           sourceTokenAddress: sourceToken.address,
           sourceAmountUnits: sourceAmountUnits.toString(),
@@ -227,18 +480,11 @@ export async function POST(request: Request) {
           status: "SUBMITTED",
         })
         .onConflictDoNothing({ target: paymentAttempts.sourceTxHash })
-        .returning(),
-      db
-        .update(milestones)
-        .set({ status: "PROCESSING" })
-        .where(
-          and(
-            eq(milestones.id, milestone.id),
-            inArray(milestones.status, ["AWAITING_PAYMENT", "FAILED"])
-          )
-        )
-        .returning(),
-    ]);
+        .returning();
+    } catch (err) {
+      await releaseMilestoneLock();
+      throw err;
+    }
 
     const created = insertedAttempts[0];
     if (created) {
@@ -248,7 +494,8 @@ export async function POST(request: Request) {
       );
     }
 
-    // Concurrent request inserted the same sourceTxHash first.
+    // Concurrent request inserted the same sourceTxHash first; release our PROCESSING claim.
+    await releaseMilestoneLock();
     const [raced] = await db
       .select()
       .from(paymentAttempts)
@@ -261,7 +508,10 @@ export async function POST(request: Request) {
         { status: 500 }
       );
     }
-    if (raced.milestoneId !== body.milestoneId) {
+    if (
+      raced.milestoneId !== body.milestoneId ||
+      raced.senderAddress.toLowerCase() !== normalizedSender
+    ) {
       return NextResponse.json(
         {
           error: "Transaction hash is already linked to a different milestone.",

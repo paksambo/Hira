@@ -6,6 +6,7 @@ import { getDb } from "@/db";
 import { agentApiKeys } from "@/db/schema";
 import { AGENT_SCOPES, generateAgentApiKey } from "@/lib/agent-auth";
 import { AuthError, getOrCreateAuthenticatedUser } from "@/lib/auth";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 const createAgentKeySchema = z.object({
   name: z
@@ -59,6 +60,14 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
+    const rate = checkRateLimit({
+      key: `agent-keys-create:${user.id}`,
+      limit: 10,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
 
     let rawBody: unknown;
     try {

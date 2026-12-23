@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { invoices, milestones, paymentAttempts } from "@/db/schema";
 import { renderReceiptPdfBuffer } from "@/lib/pdf-receipt";
+import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
 
 const PRIVATE_RECEIPT_HEADERS = {
   "Cache-Control": "no-store",
@@ -15,11 +16,41 @@ export async function GET(
   context: { params: Promise<{ attemptId: string }> }
 ) {
   const { attemptId } = await context.params;
-  if (!attemptId?.trim()) {
+  const cleanAttemptId = attemptId?.trim();
+  if (!cleanAttemptId) {
     return NextResponse.json(
       { error: "Missing payment attempt identifier." },
       { status: 400, headers: PRIVATE_RECEIPT_HEADERS }
     );
+  }
+
+  const expectedSlug = new URL(request.url).searchParams.get("slug")?.trim();
+  if (!expectedSlug) {
+    return NextResponse.json(
+      {
+        error: "Invoice slug query parameter is required.",
+        code: "MISSING_SLUG",
+      },
+      { status: 400, headers: PRIVATE_RECEIPT_HEADERS }
+    );
+  }
+
+  const ipRate = checkRateLimit({
+    key: `receipt-ip:${getClientIp(request)}`,
+    limit: 15,
+    windowMs: 60_000,
+  });
+  if (!ipRate.allowed) {
+    return rateLimitResponse(ipRate);
+  }
+
+  const attemptRate = checkRateLimit({
+    key: `receipt-attempt:${cleanAttemptId}`,
+    limit: 10,
+    windowMs: 60_000,
+  });
+  if (!attemptRate.allowed) {
+    return rateLimitResponse(attemptRate);
   }
 
   try {
@@ -34,7 +65,7 @@ export async function GET(
       .from(paymentAttempts)
       .innerJoin(milestones, eq(paymentAttempts.milestoneId, milestones.id))
       .innerJoin(invoices, eq(milestones.invoiceId, invoices.id))
-      .where(eq(paymentAttempts.id, attemptId))
+      .where(eq(paymentAttempts.id, cleanAttemptId))
       .limit(1);
 
     const record = rows[0];
@@ -45,8 +76,7 @@ export async function GET(
       );
     }
 
-    const expectedSlug = new URL(request.url).searchParams.get("slug")?.trim();
-    if (expectedSlug && expectedSlug !== record.invoice.slug) {
+    if (expectedSlug !== record.invoice.slug) {
       return NextResponse.json(
         { error: "Payment attempt not found." },
         { status: 404, headers: PRIVATE_RECEIPT_HEADERS }

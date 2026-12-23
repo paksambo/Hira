@@ -12,6 +12,7 @@ export interface UrlSafetyResult {
   readonly reason?:
     | NonNullable<AllowlistValidationResult["reason"]>
     | "UNSAFE_URL"
+    | "SAFETY_SCAN_PENDING"
     | "SAFETY_SCAN_FAILED"
     | "SAFETY_SCAN_UNCONFIGURED";
 }
@@ -21,6 +22,8 @@ export interface UrlSafetyOptions {
   readonly safeBrowsingApiKey?: string;
   readonly virusTotalApiKey?: string;
   readonly requireScanner?: boolean;
+  readonly virusTotalPollAttempts?: number;
+  readonly virusTotalPollDelayMs?: number;
 }
 
 export function isUrlSafetyScannerConfigured(): boolean {
@@ -67,11 +70,18 @@ async function scanWithSafeBrowsing(
   };
 }
 
+async function delayMs(ms: number): Promise<void> {
+  if (ms <= 0) return;
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function scanWithVirusTotal(
   url: string,
   apiKey: string,
-  fetcher: typeof fetch
-): Promise<{ ok: boolean; flagged: boolean; submittedForScan?: boolean }> {
+  fetcher: typeof fetch,
+  pollAttempts = 3,
+  pollDelayMs = 1_500
+): Promise<{ ok: boolean; flagged: boolean; pending?: boolean }> {
   const urlId = Buffer.from(url, "utf8").toString("base64url");
   const endpoint = `https://www.virustotal.com/api/v3/urls/${urlId}`;
   const response = await fetcher(endpoint, {
@@ -81,7 +91,7 @@ async function scanWithVirusTotal(
   });
 
   if (response.status === 404) {
-    // Allowlisted URL not yet indexed in VirusTotal; submit for async analysis.
+    // Unindexed URL: submit for analysis and poll bounded times; fail closed if still pending.
     const submitResponse = await fetcher("https://www.virustotal.com/api/v3/urls", {
       method: "POST",
       headers: {
@@ -94,7 +104,66 @@ async function scanWithVirusTotal(
     if (!submitResponse.ok) {
       return { ok: false, flagged: false };
     }
-    return { ok: true, flagged: false, submittedForScan: true };
+
+    const submitData = (await submitResponse.json().catch(() => ({}))) as {
+      data?: { id?: string };
+    };
+    const analysisId = submitData.data?.id?.trim();
+    if (!analysisId) {
+      return { ok: true, flagged: false, pending: true };
+    }
+
+    const maxPolls = Math.max(0, Math.min(pollAttempts, 5));
+    for (let attempt = 0; attempt < maxPolls; attempt += 1) {
+      if (attempt > 0) {
+        await delayMs(pollDelayMs);
+      }
+
+      const analysisResponse = await fetcher(
+        `https://www.virustotal.com/api/v3/analyses/${encodeURIComponent(analysisId)}`,
+        {
+          method: "GET",
+          headers: { "x-apikey": apiKey },
+          signal: AbortSignal.timeout(8_000),
+        }
+      );
+
+      if (!analysisResponse.ok) {
+        return { ok: false, flagged: false };
+      }
+
+      const analysisData = (await analysisResponse.json()) as {
+        data?: {
+          attributes?: {
+            status?: string;
+            stats?: {
+              malicious?: number;
+              suspicious?: number;
+              harmless?: number;
+              undetected?: number;
+            };
+          };
+        };
+      };
+
+      const attrs = analysisData.data?.attributes;
+      if (attrs?.status === "completed") {
+        const stats = attrs.stats;
+        const flagged =
+          (stats?.malicious ?? 0) > 0 || (stats?.suspicious ?? 0) > 0;
+        if (flagged) {
+          return { ok: true, flagged: true };
+        }
+        const totalChecked =
+          (stats?.harmless ?? 0) + (stats?.undetected ?? 0);
+        if (totalChecked > 0) {
+          return { ok: true, flagged: false };
+        }
+        return { ok: true, flagged: false, pending: true };
+      }
+    }
+
+    return { ok: true, flagged: false, pending: true };
   }
 
   if (!response.ok) {
@@ -107,14 +176,26 @@ async function scanWithVirusTotal(
         last_analysis_stats?: {
           malicious?: number;
           suspicious?: number;
+          harmless?: number;
+          undetected?: number;
         };
       };
     };
   };
 
   const stats = data.data?.attributes?.last_analysis_stats;
-  const flagged = (stats?.malicious ?? 0) > 0 || (stats?.suspicious ?? 0) > 0;
-  return { ok: true, flagged };
+  if (!stats) {
+    return { ok: true, flagged: false, pending: true };
+  }
+  const flagged = (stats.malicious ?? 0) > 0 || (stats.suspicious ?? 0) > 0;
+  if (flagged) {
+    return { ok: true, flagged: true };
+  }
+  const totalChecked = (stats.harmless ?? 0) + (stats.undetected ?? 0);
+  if (totalChecked === 0) {
+    return { ok: true, flagged: false, pending: true };
+  }
+  return { ok: true, flagged: false };
 }
 
 export async function verifySafeUrl(
@@ -190,7 +271,9 @@ export async function verifySafeUrl(
       const scan = await scanWithVirusTotal(
         allowlist.normalizedUrl,
         virusTotalKey,
-        fetcher
+        fetcher,
+        options.virusTotalPollAttempts,
+        options.virusTotalPollDelayMs
       );
       if (!scan.ok) {
         return {
@@ -210,12 +293,22 @@ export async function verifySafeUrl(
           reason: "UNSAFE_URL",
         };
       }
+      if (scan.pending) {
+        return {
+          safe: false,
+          normalizedUrl: allowlist.normalizedUrl,
+          hostname: allowlist.hostname,
+          provider: "virustotal",
+          scanStatus: "SUBMITTED_FOR_SCAN",
+          reason: "SAFETY_SCAN_PENDING",
+        };
+      }
       return {
         safe: true,
         normalizedUrl: allowlist.normalizedUrl,
         hostname: allowlist.hostname,
         provider: "virustotal",
-        scanStatus: scan.submittedForScan ? "SUBMITTED_FOR_SCAN" : "VERIFIED",
+        scanStatus: "VERIFIED",
       };
     } catch {
       return {

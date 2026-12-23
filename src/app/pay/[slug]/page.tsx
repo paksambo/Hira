@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
@@ -27,11 +26,16 @@ import {
   usePublicClient,
   useReadContract,
   useSendTransaction,
+  useSignMessage,
   useSwitchChain,
   useWriteContract,
 } from "wagmi";
 import { usePrivyConfigured } from "@/app/providers";
+import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { HiraLogo } from "@/components/ui/hira-logo";
+import { Select } from "@/components/ui/select";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 import {
   CHAIN_LIST,
   getChainConfig,
@@ -42,6 +46,8 @@ import {
 import { getTokensForChain, type TokenConfig } from "@/config/tokens";
 import type { InvoiceMode, InvoiceStatus, MilestoneStatus, PaymentAttemptStatus, PaymentType } from "@/db/schema";
 import { formatTokenAmount } from "@/lib/money";
+import { buildPaymentTrackingMessage } from "@/lib/payment-verification";
+import { getInvoiceStatusMeta } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 interface HandoverPayload {
@@ -70,6 +76,7 @@ interface PublicMilestone {
   status: MilestoneStatus;
   unlockedAt: string | null;
   hasHandover: boolean;
+  handoverRequiresAuth?: boolean;
   handover: HandoverPayload | null;
   latestAttempt: AttemptSummary | null;
 }
@@ -186,30 +193,26 @@ function CheckoutShell({
         <header className="mb-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Link href="/" className="inline-flex items-center">
-              <Image
-                src="/brand/hira-logo-light.svg"
-                alt="Hira"
-                width={88}
-                height={28}
-                priority
-                className="h-7 w-auto"
-              />
+              <HiraLogo width={88} height={28} priority />
             </Link>
             <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-ink-secondary)]">
               Global Freelance Workspace
             </span>
           </div>
 
-          {walletAddress ? (
-            <span className="tabular-money rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1 text-xs font-medium text-[var(--hira-ink)]">
-              {shortenAddress(walletAddress)}
-            </span>
-          ) : onConnectWallet ? (
-            <Button variant="outline" size="sm" onClick={onConnectWallet}>
-              <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
-              Connect Wallet
-            </Button>
-          ) : null}
+          <div className="flex items-center gap-2">
+            <ThemeToggle variant="compact" />
+            {walletAddress ? (
+              <span className="tabular-money rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1 text-xs font-medium text-[var(--hira-ink)]">
+                {shortenAddress(walletAddress)}
+              </span>
+            ) : onConnectWallet ? (
+              <Button variant="outline" size="sm" onClick={onConnectWallet}>
+                <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+                Connect Wallet
+              </Button>
+            ) : null}
+          </div>
         </header>
 
         <main className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
@@ -226,11 +229,12 @@ function CheckoutShell({
 }
 
 function CheckoutInner({ slug }: { slug: string }) {
-  const { ready, authenticated, login, connectWallet } = usePrivy();
+  const { ready, authenticated, user: privyUser, login, connectWallet, getAccessToken } = usePrivy();
   const { address, isConnected, chainId: walletChainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
   const { writeContractAsync } = useWriteContract();
   const { sendTransactionAsync } = useSendTransaction();
+  const { signMessageAsync } = useSignMessage();
 
   const [invoice, setInvoice] = useState<PublicInvoice | null>(null);
   const [loadingInvoice, setLoadingInvoice] = useState(true);
@@ -269,7 +273,13 @@ function CheckoutInner({ slug }: { slug: string }) {
   const fetchInvoice = useCallback(async () => {
     setInvoiceError(null);
     try {
+      const headers: Record<string, string> = {};
+      if (authenticated) {
+        const token = await getAccessToken();
+        if (token) headers.Authorization = `Bearer ${token}`;
+      }
       const res = await fetch(`/api/invoices/${encodeURIComponent(slug)}`, {
+        headers,
         cache: "no-store",
       });
       const data = (await res.json()) as {
@@ -325,7 +335,7 @@ function CheckoutInner({ slug }: { slug: string }) {
     } finally {
       setLoadingInvoice(false);
     }
-  }, [slug]);
+  }, [slug, authenticated, getAccessToken]);
 
   useEffect(() => {
     void fetchInvoice();
@@ -453,9 +463,14 @@ function CheckoutInner({ slug }: { slug: string }) {
     let cancelled = false;
     async function poll() {
       try {
+        const headers: Record<string, string> = {};
+        if (authenticated) {
+          const token = await getAccessToken();
+          if (token) headers.Authorization = `Bearer ${token}`;
+        }
         const res = await fetch(
           `/api/payments/${encodeURIComponent(activeAttemptId!)}/status?slug=${encodeURIComponent(slug)}`,
-          { cache: "no-store" }
+          { headers, cache: "no-store" }
         );
         if (!res.ok) return;
         const data = (await res.json()) as {
@@ -495,7 +510,7 @@ function CheckoutInner({ slug }: { slug: string }) {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [activeAttemptId, liveAttemptStatus, fetchInvoice, slug]);
+  }, [activeAttemptId, liveAttemptStatus, fetchInvoice, slug, authenticated, getAccessToken]);
 
   const approvalSpender =
     quote?.approvalAddress && isAddress(quote.approvalAddress)
@@ -617,19 +632,41 @@ function CheckoutInner({ slug }: { slug: string }) {
         try {
           await publicClient.waitForTransactionReceipt({
             hash: sourceTxHash,
-            timeout: 15_000,
+            timeout: 45_000,
           });
         } catch {
-          // Proceed to /api/payments/track; server also verifies pending mempool transactions.
+          // Proceed to tracking request; server validates on-chain status.
         }
+      }
+
+      const trackHeaders: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      let hasMatchingSession = false;
+      if (authenticated) {
+        const token = await getAccessToken();
+        if (token) {
+          trackHeaders.Authorization = `Bearer ${token}`;
+          hasMatchingSession =
+            privyUser?.wallet?.address?.toLowerCase() === address.toLowerCase();
+        }
+      }
+
+      let senderSignature: string | undefined;
+      if (!hasMatchingSession) {
+        senderSignature = await signMessageAsync({
+          message: buildPaymentTrackingMessage(activeMilestone.id, sourceTxHash),
+        });
       }
 
       const trackRes = await fetch("/api/payments/track", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: trackHeaders,
         body: JSON.stringify({
           milestoneId: activeMilestone.id,
+          invoiceSlug: invoice.slug,
           senderAddress: address,
+          ...(senderSignature ? { senderSignature } : {}),
           sourceChainId: quote.fromChainId,
           sourceTokenAddress: quote.fromToken.address,
           sourceAmountUnits: quote.fromAmountUnits,
@@ -681,7 +718,7 @@ function CheckoutInner({ slug }: { slug: string }) {
       >
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-4 text-sm text-[var(--hira-status-error-fg)]"
+          className="flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-4 text-sm text-[var(--hira-status-error-fg)]"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <div>
@@ -705,7 +742,12 @@ function CheckoutInner({ slug }: { slug: string }) {
     (sum, item) => sum + (Number(item.amountUSD ?? 0) || 0),
     0
   );
-  const progressPct = quote ? Math.min(100, Math.round((secondsLeft / 45) * 100)) : 0;
+  const progressScale = quote
+    ? Math.max(0, Math.min(1, secondsLeft / 45))
+    : 0;
+  const invoiceStatusMeta = getInvoiceStatusMeta(
+    isExpired && invoice.status !== "COMPLETED" ? "EXPIRED" : invoice.status
+  );
 
   const isTrackingLive =
     liveAttemptStatus === "SUBMITTED" || liveAttemptStatus === "BRIDGING";
@@ -730,20 +772,9 @@ function CheckoutInner({ slug }: { slug: string }) {
       <div className="flex items-start justify-between gap-4 border-b border-[var(--hira-border)] pb-5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={cn(
-                "rounded-[var(--hira-radius-pill)] px-2.5 py-0.5 text-xs font-medium",
-                invoice.status === "COMPLETED"
-                  ? "bg-[var(--hira-status-paid-bg)] text-[var(--hira-status-paid-fg)]"
-                  : isExpired
-                    ? "bg-[var(--hira-status-error-bg)] text-[var(--hira-status-error-fg)]"
-                    : "bg-[var(--hira-subtle)] text-[var(--hira-ink-secondary)]"
-              )}
-            >
-              {isExpired && invoice.status !== "COMPLETED"
-                ? "EXPIRED"
-                : invoice.status.replace("_", " ")}
-            </span>
+            <StatusBadge tone={invoiceStatusMeta.tone}>
+              {invoiceStatusMeta.label}
+            </StatusBadge>
             <span className="text-xs text-[var(--hira-ink-muted)]">
               {invoice.mode === "DIRECT_SEND" ? "Direct Send" : "Invoice"}
             </span>
@@ -840,7 +871,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                           aria-hidden="true"
                         />
                       ) : (
-                        <span className="tabular-money flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--hira-ink)] text-xs font-semibold text-white">
+                        <span className="tabular-money flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--hira-cta-bg)] text-xs font-semibold text-[var(--hira-cta-text)]">
                           {ms.sequenceOrder}
                         </span>
                       )}
@@ -889,7 +920,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                               href={ms.handover.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 font-medium text-[var(--hira-accent)] hover:underline"
+                              className="inline-flex items-center gap-1 font-medium text-[var(--hira-accent-text)] hover:underline"
                             >
                               Open link
                               <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -917,6 +948,18 @@ function CheckoutInner({ slug }: { slug: string }) {
                                 {ms.handover.note}
                               </span>
                             </p>
+                          ) : null}
+                        </div>
+                      ) : isCompleted && ms.handoverRequiresAuth ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--hira-ink-secondary)]">
+                          <span className="inline-flex items-center gap-2">
+                            <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            Sign in with the creator, winner, or payer account to view this unlocked deliverable.
+                          </span>
+                          {!authenticated ? (
+                            <Button variant="outline" size="sm" onClick={handleConnect}>
+                              Sign In
+                            </Button>
                           ) : null}
                         </div>
                       ) : (
@@ -968,7 +1011,7 @@ function CheckoutInner({ slug }: { slug: string }) {
       {isExpired && invoice.status !== "COMPLETED" ? (
         <div
           role="alert"
-          className="mt-5 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-3.5 text-sm text-[var(--hira-status-error-fg)]"
+          className="mt-5 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3.5 text-sm text-[var(--hira-status-error-fg)]"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
@@ -982,7 +1025,7 @@ function CheckoutInner({ slug }: { slug: string }) {
       {activeAttemptId && isTrackingLive ? (
         <div
           role="status"
-          className="mt-5 rounded-[var(--hira-radius-control)] border border-[#FDE68A] bg-[var(--hira-status-pending-bg)] p-4 text-sm text-[var(--hira-status-pending-fg)]"
+          className="mt-5 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-pending-border)] bg-[var(--hira-status-pending-bg)] p-4 text-sm text-[var(--hira-status-pending-fg)]"
         >
           <div className="flex items-center gap-2 font-semibold">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -1020,7 +1063,7 @@ function CheckoutInner({ slug }: { slug: string }) {
               >
                 Pay from network
               </label>
-              <select
+              <Select
                 id="checkout-source-chain"
                 value={fromChainId}
                 onChange={(e) => {
@@ -1029,14 +1072,14 @@ function CheckoutInner({ slug }: { slug: string }) {
                   const nextTokens = getTokensForChain(nextChain);
                   setFromTokenAddress(nextTokens[0]?.address ?? "");
                 }}
-                className="mt-1.5 flex min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-sm text-[var(--hira-ink)]"
+                className="mt-1.5"
               >
                 {CHAIN_LIST.map((chain) => (
                   <option key={chain.id} value={chain.id}>
                     {chain.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             <div>
@@ -1046,18 +1089,18 @@ function CheckoutInner({ slug }: { slug: string }) {
               >
                 Asset
               </label>
-              <select
+              <Select
                 id="checkout-source-token"
                 value={fromTokenAddress}
                 onChange={(e) => setFromTokenAddress(e.target.value)}
-                className="mt-1.5 flex min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-sm text-[var(--hira-ink)]"
+                className="mt-1.5"
               >
                 {availableSourceTokens.map((token) => (
                   <option key={token.address} value={token.address}>
                     {token.symbol}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           </div>
 
@@ -1077,7 +1120,7 @@ function CheckoutInner({ slug }: { slug: string }) {
               {quoteError ? (
                 <div
                   role="alert"
-                  className="flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-3.5 text-sm text-[var(--hira-status-error-fg)]"
+                  className="flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3.5 text-sm text-[var(--hira-status-error-fg)]"
                 >
                   <ShieldAlert
                     className="mt-0.5 h-4 w-4 shrink-0"
@@ -1134,14 +1177,14 @@ function CheckoutInner({ slug }: { slug: string }) {
                   <div className="mb-3.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--hira-border)]">
                     <div
                       className={cn(
-                        "h-full transition-all duration-500",
+                        "h-full w-full origin-left transition-transform duration-500 ease-linear",
                         quoteExpired
-                          ? "bg-[#DC2626]"
+                          ? "bg-[var(--hira-status-error-bar)]"
                           : secondsLeft <= 10
-                            ? "bg-[#D97706]"
+                            ? "bg-[var(--hira-status-pending-bar)]"
                             : "bg-[var(--hira-accent)]"
                       )}
-                      style={{ width: `${progressPct}%` }}
+                      style={{ transform: `scaleX(${progressScale})` }}
                     />
                   </div>
 
@@ -1203,7 +1246,7 @@ function CheckoutInner({ slug }: { slug: string }) {
               {txError ? (
                 <div
                   role="alert"
-                  className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
+                  className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
                 >
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{txError}</span>
@@ -1297,7 +1340,7 @@ function CheckoutInner({ slug }: { slug: string }) {
           </span>
           <a
             href={`/api/receipt/${encodeURIComponent(activeAttemptId)}?slug=${encodeURIComponent(invoice.slug)}`}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--hira-accent-hover)]"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             Download PDF Receipt

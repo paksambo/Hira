@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -22,6 +21,8 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { HiraLogo } from "@/components/ui/hira-logo";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 import {
   WorkspaceProvider,
   useWorkspace,
@@ -121,14 +122,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
           onClick={onNavigate}
           className="inline-flex items-center"
         >
-          <Image
-            src="/brand/hira-logo-light.svg"
-            alt="Hira"
-            width={88}
-            height={28}
-            priority
-            className="h-7 w-auto"
-          />
+          <HiraLogo width={88} height={28} priority />
         </Link>
 
         <div
@@ -230,13 +224,15 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
                 "h-2 w-2 rounded-full",
                 user.telegramConnected
                   ? "bg-[var(--hira-accent)]"
-                  : "bg-[#D4D4D8]"
+                  : "bg-[var(--hira-indicator-idle)]"
               )}
               aria-hidden="true"
             />
             <span>Telegram</span>
           </Link>
         </div>
+
+        <ThemeToggle variant="compact" className="w-full justify-start" />
 
         <button
           type="button"
@@ -258,6 +254,7 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
   const openTriggerRef = useRef<HTMLButtonElement>(null);
   const closeTriggerRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -265,17 +262,42 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!mobileOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     closeTriggerRef.current?.focus();
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         setMobileOpen(false);
         openTriggerRef.current?.focus();
+        return;
+      }
+
+      if (event.key === "Tab" && drawerRef.current) {
+        const focusables = drawerRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0]!;
+        const last = focusables[focusables.length - 1]!;
+        if (event.shiftKey) {
+          if (document.activeElement === first || !drawerRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (document.activeElement === last || !drawerRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
       }
     }
 
     document.addEventListener("keydown", handleKeyDown);
     return () => {
+      document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [mobileOpen]);
@@ -307,13 +329,7 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
           <Link href="/dashboard" className="inline-flex items-center">
-            <Image
-              src="/brand/hira-logo-light.svg"
-              alt="Hira"
-              width={80}
-              height={26}
-              className="h-6 w-auto"
-            />
+            <HiraLogo width={80} height={26} className="h-6 w-auto" />
           </Link>
         </div>
 
@@ -337,10 +353,13 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
         >
           <div
             onClick={closeDrawer}
-            className="fixed inset-0 bg-[#09090B]/40 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-[var(--hira-backdrop)] backdrop-blur-[1px]"
             aria-hidden="true"
           />
-          <div className="relative z-10 flex h-dvh w-[min(280px,82dvw)] flex-col border-r border-[var(--hira-border)] bg-[var(--hira-surface)]">
+          <div
+            ref={drawerRef}
+            className="relative z-10 flex h-dvh w-[min(280px,82dvw)] flex-col border-r border-[var(--hira-border)] bg-[var(--hira-surface)]"
+          >
             <div className="flex items-center justify-end px-3 pt-3">
               <button
                 ref={closeTriggerRef}

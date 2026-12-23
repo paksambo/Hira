@@ -1,4 +1,4 @@
-import { erc20Abi, parseEventLogs, type Log } from "viem";
+import { decodeFunctionData, erc20Abi, parseEventLogs, type Log } from "viem";
 import type { SupportedChainId } from "@/config/chains";
 import type { TransferStatusResult } from "./lifi";
 import { getPublicClient } from "./rpc";
@@ -7,6 +7,17 @@ export const TX_HASH_REGEX = /^0x[0-9a-fA-F]{64}$/;
 export const NOT_FOUND_GRACE_MS = 2 * 60 * 1000;
 export const STALE_PROCESSING_TTL_MS = 15 * 60 * 1000;
 const INVOICE_TIMESTAMP_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * Deterministic EIP-191 message signed by `senderAddress` to prove ownership
+ * and bind a source transaction hash to a specific milestone.
+ */
+export function buildPaymentTrackingMessage(
+  milestoneId: string,
+  sourceTxHash: string
+): string {
+  return `Hira Payment Tracking\nMilestone: ${milestoneId}\nTransaction: ${sourceTxHash.toLowerCase()}`;
+}
 
 export interface VerificationClient {
   getTransactionReceipt: (args: { hash: `0x${string}` }) => Promise<{
@@ -19,6 +30,7 @@ export interface VerificationClient {
   getTransaction?: (args: { hash: `0x${string}` }) => Promise<{
     from: string;
     to: string | null;
+    input?: `0x${string}`;
   }>;
   getBlock?: (args: { blockNumber: bigint }) => Promise<{
     timestamp: bigint;
@@ -35,6 +47,7 @@ export type SourceTxVerificationResult =
       readonly ok: false;
       readonly code:
         | "TX_NOT_FOUND"
+        | "TX_PENDING_CONFIRMATION"
         | "TX_REVERTED"
         | "SENDER_MISMATCH"
         | "INVALID_TX_TARGET"
@@ -148,12 +161,15 @@ export async function verifySourceTransactionOnChain(
     readonly expectedSenderAddress: string;
     readonly sourceTokenAddress: string;
     readonly expectedSourceAmountUnits: bigint;
+    readonly expectedRecipientAddress?: string;
     readonly invoiceCreatedAt?: Date;
   },
   deps: VerificationDeps = {}
 ): Promise<SourceTxVerificationResult> {
   const client = (deps.getClient ?? getPublicClient)(params.sourceChainId);
   const expectedSender = params.expectedSenderAddress.toLowerCase();
+  const normalizedSourceToken = params.sourceTokenAddress.toLowerCase();
+  const normalizedRecipient = params.expectedRecipientAddress?.toLowerCase();
 
   try {
     const receipt = await client.getTransactionReceipt({
@@ -199,11 +215,24 @@ export async function verifySourceTransactionOnChain(
       }
     }
 
+    const isDirectTokenCall =
+      receipt.to.toLowerCase() === normalizedSourceToken;
     const transfers = sumMatchingErc20Transfers(
       receipt.logs,
       params.sourceTokenAddress,
-      { from: expectedSender }
+      isDirectTokenCall && normalizedRecipient
+        ? { from: expectedSender, to: normalizedRecipient }
+        : { from: expectedSender }
     );
+    const inflowsBackToSender = sumMatchingErc20Transfers(
+      receipt.logs,
+      params.sourceTokenAddress,
+      { to: expectedSender }
+    );
+    const netOutflow =
+      transfers.total > inflowsBackToSender.total
+        ? transfers.total - inflowsBackToSender.total
+        : 0n;
 
     const txFromMatches = receipt.from.toLowerCase() === expectedSender;
     if (!txFromMatches && transfers.count === 0) {
@@ -217,14 +246,14 @@ export async function verifySourceTransactionOnChain(
 
     if (
       transfers.count === 0 ||
-      transfers.total < params.expectedSourceAmountUnits
+      netOutflow < params.expectedSourceAmountUnits
     ) {
       return {
         ok: false,
         code: "SOURCE_TRANSFER_MISMATCH",
         status: 422,
         message:
-          "On-chain token transfer does not match the quoted source asset or amount.",
+          "On-chain token transfer does not match the quoted source asset, recipient, or amount.",
       };
     }
 
@@ -240,7 +269,9 @@ export async function verifySourceTransactionOnChain(
     }
   }
 
-  // Fallback for slow-block mempool transactions not yet included in a block.
+  // Fallback for pending mempool transactions not yet included in a block.
+  // Never lock PROCESSING on an unverified mempool transaction: only allow a pending
+  // direct ERC-20 transfer whose decoded calldata matches recipient and required amount.
   if (!client.getTransaction) {
     return {
       ok: false,
@@ -270,7 +301,40 @@ export async function verifySourceTransactionOnChain(
         message: "Source transaction target is not a valid payment contract.",
       };
     }
-    return { ok: true, confirmedOnChain: false };
+
+    if (
+      pendingTx.to.toLowerCase() === normalizedSourceToken &&
+      pendingTx.input &&
+      normalizedRecipient
+    ) {
+      try {
+        const decoded = decodeFunctionData({
+          abi: erc20Abi,
+          data: pendingTx.input,
+        });
+        if (decoded.functionName === "transfer") {
+          const [toAddr, amount] = decoded.args;
+          if (
+            typeof toAddr === "string" &&
+            toAddr.toLowerCase() === normalizedRecipient &&
+            typeof amount === "bigint" &&
+            amount >= params.expectedSourceAmountUnits
+          ) {
+            return { ok: true, confirmedOnChain: false };
+          }
+        }
+      } catch {
+        // Calldata is not a matching ERC-20 transfer; require block confirmation.
+      }
+    }
+
+    return {
+      ok: false,
+      code: "TX_PENDING_CONFIRMATION",
+      status: 422,
+      message:
+        "Source transaction is still pending on-chain confirmation. Please wait for confirmation and retry tracking.",
+    };
   } catch (err) {
     if (isNotFoundError(err)) {
       return {

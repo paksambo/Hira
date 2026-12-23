@@ -15,6 +15,7 @@ import {
 } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
 import { sumMilestoneUnits, toBigIntUnits } from "@/lib/money";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import {
   handleOpportunityApiError,
   parsePositiveUnits,
@@ -49,6 +50,15 @@ interface RouteContext {
 export async function POST(request: Request, context: RouteContext) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
+    const rate = checkRateLimit({
+      key: `hire:${user.id}`,
+      limit: 10,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
+
     const { id } = await context.params;
     const db = getDb();
 
@@ -121,6 +131,12 @@ export async function POST(request: Request, context: RouteContext) {
         { status: 409 }
       );
     }
+    if (prop.talentId === user.id) {
+      return NextResponse.json(
+        { error: "You cannot hire yourself for your own contract." },
+        { status: 409 }
+      );
+    }
 
     const [talent] = await db
       .select()
@@ -138,8 +154,8 @@ export async function POST(request: Request, context: RouteContext) {
     const tokenRes = resolveTargetToken({
       chainId: parsed.data.targetChainId,
       tokenSymbol: parsed.data.targetTokenSymbol,
-      fallbackChainId: talent.defaultPayoutChainId,
-      fallbackTokenSymbol: talent.defaultPayoutToken,
+      fallbackChainId: opp.budgetChainId ?? talent.defaultPayoutChainId,
+      fallbackTokenSymbol: opp.budgetTokenSymbol ?? talent.defaultPayoutToken,
       compensationText: opp.compensationText,
     });
     if (!tokenRes.ok) {

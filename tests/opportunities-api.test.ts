@@ -8,6 +8,7 @@ import {
   users,
 } from "@/db/schema";
 import { decryptHandover } from "@/lib/crypto";
+import { resetRateLimiterForTests } from "@/lib/rate-limit";
 
 const TEST_ENCRYPTION_KEY =
   "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -143,11 +144,15 @@ function createMockDb() {
         }));
       }
 
-      const matched = state.submissions.filter((s) =>
-        params.length === 2
-          ? s.id === params[0] && s.opportunityId === params[1]
-          : s.opportunityId === params[0]
-      );
+      const matched = state.submissions.filter((s) => {
+        if (params.length === 2) {
+          return (
+            (s.id === params[0] && s.opportunityId === params[1]) ||
+            (s.opportunityId === params[0] && s.talentId === params[1])
+          );
+        }
+        return s.opportunityId === params[0];
+      });
       if (fields && "talentName" in fields) {
         return matched.map((s) => {
           const talent = state.users.find((u) => u.id === s.talentId);
@@ -172,11 +177,15 @@ function createMockDb() {
     }
 
     if (tableName === "proposals") {
-      const matched = state.proposals.filter((p) =>
-        params.length === 2
-          ? p.id === params[0] && p.opportunityId === params[1]
-          : p.opportunityId === params[0]
-      );
+      const matched = state.proposals.filter((p) => {
+        if (params.length === 2) {
+          return (
+            (p.id === params[0] && p.opportunityId === params[1]) ||
+            (p.opportunityId === params[0] && p.talentId === params[1])
+          );
+        }
+        return p.opportunityId === params[0];
+      });
       if (fields && "talentName" in fields) {
         return matched.map((p) => {
           const talent = state.users.find((u) => u.id === p.talentId);
@@ -350,14 +359,18 @@ vi.mock("@/lib/auth", () => {
   };
 });
 
-vi.mock("@/lib/proof-of-funds", () => ({
-  verifyProofOfFunds: vi.fn(async () => ({
+const proofOfFundsMock = vi.hoisted(() => ({
+  verifyProofOfFunds: vi.fn(async (params: { requiredUnits: bigint | string; chainId: number }) => ({
     verified: true,
     balanceUnits: 1_000_000_000n,
-    requiredUnits: 500_000_000n,
-    chainId: 8453,
+    requiredUnits: BigInt(params.requiredUnits),
+    chainId: params.chainId,
     tokenSymbol: "USDC",
   })),
+}));
+
+vi.mock("@/lib/proof-of-funds", () => ({
+  verifyProofOfFunds: proofOfFundsMock.verifyProofOfFunds,
 }));
 
 vi.mock("@/lib/url-safety", () => ({
@@ -389,6 +402,8 @@ describe("Opportunities API end-to-end flows (T-18)", () => {
   const prevKey = process.env.HANDOVER_ENCRYPTION_KEY;
 
   beforeEach(() => {
+    resetRateLimiterForTests();
+    proofOfFundsMock.verifyProofOfFunds.mockClear();
     process.env.HANDOVER_ENCRYPTION_KEY = TEST_ENCRYPTION_KEY;
     resetState();
   });
@@ -869,5 +884,475 @@ describe("Opportunities API end-to-end flows (T-18)", () => {
     expect(typeof verifyJson.fundsVerifiedAt).toBe("string");
     expect(state.opportunities[0]?.fundsVerified).toBe(true);
     expect(state.opportunities[0]?.fundsVerifiedAt).toBeInstanceOf(Date);
+  });
+
+  it("F-01 regression: hides bounty invoiceSlug, invoiceId, and talentWalletAddress from public and unrelated viewers", async () => {
+    state.activeUser = COMPANY_USER;
+    const createRes = await postOpportunity(
+      new Request("http://localhost/api/opportunities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({
+          title: "Private Deliverable Bounty",
+          companyName: "Acme Labs",
+          description: "Build a secure landing page kit.",
+          category: "TECH",
+          jobType: "BOUNTY",
+          budgetAmount: "1000",
+          chainId: 8453,
+          tokenSymbol: "USDC",
+        }),
+      })
+    );
+    const { opportunity: opp } = await createRes.json();
+
+    state.activeUser = TALENT_USER;
+    const subRes = await postSubmission(
+      new Request(`http://localhost/api/opportunities/${opp.id}/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer talent" },
+        body: JSON.stringify({
+          previewUrl: "data:image/png;base64,iVBORw0KGgo=",
+          masterUrl: "https://github.com/raka/secret-master",
+          masterNote: "pw-1234",
+        }),
+      }),
+      { params: Promise.resolve({ id: opp.id }) }
+    );
+    const { submission } = await subRes.json();
+
+    state.activeUser = COMPANY_USER;
+    const winRes = await postSelectWinner(
+      new Request(`http://localhost/api/opportunities/${opp.id}/select-winner`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({ submissionId: submission.id }),
+      }),
+      { params: Promise.resolve({ id: opp.id }) }
+    );
+    const { invoiceSlug } = await winRes.json();
+
+    // Anonymous viewer -> invoiceSlug, invoiceId, talentWalletAddress MUST be null
+    state.activeUser = null;
+    const anonDetail = await (
+      await getOpportunityDetail(
+        new Request(`http://localhost/api/opportunities/${opp.id}`),
+        { params: Promise.resolve({ id: opp.id }) }
+      )
+    ).json();
+    expect(anonDetail.submissions[0].invoiceSlug).toBeNull();
+    expect(anonDetail.submissions[0].invoiceId).toBeNull();
+    expect(anonDetail.submissions[0].talentWalletAddress).toBeNull();
+
+    // Unrelated third-party user -> MUST also be null
+    state.activeUser = OTHER_USER;
+    const otherDetail = await (
+      await getOpportunityDetail(
+        new Request(`http://localhost/api/opportunities/${opp.id}`, {
+          headers: { Authorization: "Bearer other" },
+        }),
+        { params: Promise.resolve({ id: opp.id }) }
+      )
+    ).json();
+    expect(otherDetail.submissions[0].invoiceSlug).toBeNull();
+    expect(otherDetail.submissions[0].invoiceId).toBeNull();
+    expect(otherDetail.submissions[0].talentWalletAddress).toBeNull();
+
+    // Creator sees invoiceSlug
+    state.activeUser = COMPANY_USER;
+    const creatorDetail = await (
+      await getOpportunityDetail(
+        new Request(`http://localhost/api/opportunities/${opp.id}`, {
+          headers: { Authorization: "Bearer company" },
+        }),
+        { params: Promise.resolve({ id: opp.id }) }
+      )
+    ).json();
+    expect(creatorDetail.submissions[0].invoiceSlug).toBe(invoiceSlug);
+
+    // Winning submission owner sees invoiceSlug
+    state.activeUser = TALENT_USER;
+    const winnerDetail = await (
+      await getOpportunityDetail(
+        new Request(`http://localhost/api/opportunities/${opp.id}`, {
+          headers: { Authorization: "Bearer talent" },
+        }),
+        { params: Promise.resolve({ id: opp.id }) }
+      )
+    ).json();
+    expect(winnerDetail.submissions[0].invoiceSlug).toBe(invoiceSlug);
+  });
+
+  it("F-03 regression: stores budget token/decimals, scales verify-funds and select-winner across decimals, and blocks cross-peg spoofing", async () => {
+    state.activeUser = COMPANY_USER;
+
+    // Reject mismatched compensationText ($5,000 USDC on an IDRX budget)
+    const spoofLabelRes = await postOpportunity(
+      new Request("http://localhost/api/opportunities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({
+          title: "Misleading Label Bounty",
+          companyName: "Acme Labs",
+          description: "Testing cross-currency label validation.",
+          category: "TECH",
+          jobType: "BOUNTY",
+          budgetAmount: "1000",
+          chainId: 8453,
+          tokenSymbol: "IDRX",
+          compensationText: "$5,000 USDC",
+        }),
+      })
+    );
+    expect(spoofLabelRes.status).toBe(400);
+
+    // Post $1,000 Base USDC bounty (6 decimals -> 1000000000)
+    const createRes = await postOpportunity(
+      new Request("http://localhost/api/opportunities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({
+          title: "Base 1000 USDC Bounty",
+          companyName: "Acme Labs",
+          description: "Deliver production API security fixes.",
+          category: "TECH",
+          jobType: "BOUNTY",
+          budgetAmount: "1000",
+          chainId: 8453,
+          tokenSymbol: "USDC",
+        }),
+      })
+    );
+    expect(createRes.status).toBe(201);
+    const { opportunity: opp } = await createRes.json();
+    expect(opp.budgetUnits).toBe("1000000000");
+    expect(opp.budgetChainId).toBe(8453);
+    expect(opp.budgetTokenSymbol).toBe("USDC");
+    expect(opp.budgetDecimals).toBe(6);
+
+    // Verify funds with BSC USDC (18 decimals): requiredUnits MUST scale to 1000 * 10^18, NOT 1000000000!
+    const bscVerifyRes = await postVerifyFunds(
+      new Request(`http://localhost/api/opportunities/${opp.id}/verify-funds`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({ chainId: 56, tokenSymbol: "USDC" }),
+      }),
+      { params: Promise.resolve({ id: opp.id }) }
+    );
+    expect(bscVerifyRes.status).toBe(200);
+    expect(proofOfFundsMock.verifyProofOfFunds).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chainId: 56,
+        requiredUnits: 1_000_000_000_000_000_000_000n,
+      })
+    );
+
+    // Cross-peg verify-funds (USD bounty vs IDR token IDRX) -> 400
+    const idrxVerifyRes = await postVerifyFunds(
+      new Request(`http://localhost/api/opportunities/${opp.id}/verify-funds`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({ chainId: 8453, tokenSymbol: "IDRX" }),
+      }),
+      { params: Promise.resolve({ id: opp.id }) }
+    );
+    expect(idrxVerifyRes.status).toBe(400);
+
+    // Submit entry as talent
+    state.activeUser = TALENT_USER;
+    const subRes = await postSubmission(
+      new Request(`http://localhost/api/opportunities/${opp.id}/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer talent" },
+        body: JSON.stringify({
+          previewUrl: "data:image/png;base64,iVBORw0KGgo=",
+          masterUrl: "https://github.com/raka/security-fixes",
+        }),
+      }),
+      { params: Promise.resolve({ id: opp.id }) }
+    );
+    const { submission } = await subRes.json();
+
+    // Cross-peg select-winner (IDRX) -> 400
+    state.activeUser = COMPANY_USER;
+    const badWinRes = await postSelectWinner(
+      new Request(`http://localhost/api/opportunities/${opp.id}/select-winner`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({
+          submissionId: submission.id,
+          targetChainId: 8453,
+          targetTokenSymbol: "IDRX",
+        }),
+      }),
+      { params: Promise.resolve({ id: opp.id }) }
+    );
+    expect(badWinRes.status).toBe(400);
+
+    // Same-peg select-winner to BSC USDC (18 decimals) -> scales payout to 1000 * 10^18
+    const bscWinRes = await postSelectWinner(
+      new Request(`http://localhost/api/opportunities/${opp.id}/select-winner`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({
+          submissionId: submission.id,
+          targetChainId: 56,
+          targetTokenSymbol: "USDC",
+        }),
+      }),
+      { params: Promise.resolve({ id: opp.id }) }
+    );
+    expect(bscWinRes.status).toBe(201);
+    const bscWinJson = await bscWinRes.json();
+    expect(bscWinJson.invoice.targetChainId).toBe(56);
+    expect(bscWinJson.invoice.targetTokenDecimals).toBe(18);
+    expect(bscWinJson.invoice.totalAmountUnits).toBe("1000000000000000000000");
+
+    // Legacy bounty row (null budgetChainId/budgetTokenSymbol/budgetDecimals) still scales Base 6 -> BSC 18
+    state.opportunities.push({
+      id: "opp_legacy_bounty",
+      origin: "NATIVE",
+      creatorId: COMPANY_USER.id,
+      sourceName: "Hira",
+      externalId: null,
+      sourceUrl: null,
+      title: "Legacy Base USDC Bounty",
+      companyName: "Acme Labs",
+      description: "Pre-migration bounty row without explicit denomination columns.",
+      category: "TECH",
+      jobType: "BOUNTY",
+      tags: [],
+      compensationText: "1000 USDC (Base)",
+      budgetUnits: "1000000000",
+      budgetChainId: null,
+      budgetTokenSymbol: null,
+      budgetDecimals: null,
+      fundsVerified: false,
+      fundsVerifiedAt: null,
+      deadlineAt: null,
+      publishedAt: new Date(),
+      status: "ACTIVE",
+      scrapedAt: new Date(),
+    });
+    state.activeUser = TALENT_USER;
+    const legacySubRes = await postSubmission(
+      new Request("http://localhost/api/opportunities/opp_legacy_bounty/submissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer talent" },
+        body: JSON.stringify({
+          previewUrl: "data:image/png;base64,iVBORw0KGgo=",
+          masterUrl: "https://github.com/raka/legacy-fix",
+        }),
+      }),
+      { params: Promise.resolve({ id: "opp_legacy_bounty" }) }
+    );
+    const { submission: legacySub } = await legacySubRes.json();
+
+    state.activeUser = COMPANY_USER;
+    const legacyWinRes = await postSelectWinner(
+      new Request("http://localhost/api/opportunities/opp_legacy_bounty/select-winner", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({
+          submissionId: legacySub.id,
+          targetChainId: 56,
+          targetTokenSymbol: "USDC",
+        }),
+      }),
+      { params: Promise.resolve({ id: "opp_legacy_bounty" }) }
+    );
+    expect(legacyWinRes.status).toBe(201);
+    const legacyWinJson = await legacyWinRes.json();
+    expect(legacyWinJson.invoice.totalAmountUnits).toBe("1000000000000000000000");
+
+    // F-03 Bagian 2: Bounty compensationText cannot advertise a larger amount than budgetAmount ($5,000 USDC vs 1 USDC)
+    const spoofAmountRes = await postOpportunity(
+      new Request("http://localhost/api/opportunities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({
+          title: "Misleading Amount Bounty",
+          companyName: "Acme Labs",
+          description: "Testing bounty amount label spoofing rejection.",
+          category: "TECH",
+          jobType: "BOUNTY",
+          budgetAmount: "1",
+          chainId: 8453,
+          tokenSymbol: "USDC",
+          compensationText: "$5,000 USDC",
+        }),
+      })
+    );
+    expect(spoofAmountRes.status).toBe(400);
+
+    // F-03 Bagian 2: Legacy verify-funds ignores mutable user.defaultPayoutChainId (56) and scales from Base 6 -> BSC 18
+    state.opportunities.push({
+      id: "opp_legacy_verify",
+      origin: "NATIVE",
+      creatorId: COMPANY_USER.id,
+      sourceName: "Hira",
+      externalId: null,
+      sourceUrl: null,
+      title: "Legacy Verify Bounty",
+      companyName: "Acme Labs",
+      description: "Legacy bounty without chain in compensationText.",
+      category: "TECH",
+      jobType: "BOUNTY",
+      tags: [],
+      compensationText: "$1,000 USDC",
+      budgetUnits: "1000000000",
+      budgetChainId: null,
+      budgetTokenSymbol: null,
+      budgetDecimals: null,
+      fundsVerified: false,
+      fundsVerifiedAt: null,
+      deadlineAt: null,
+      publishedAt: new Date(),
+      status: "ACTIVE",
+      scrapedAt: new Date(),
+    });
+    state.activeUser = { ...COMPANY_USER, defaultPayoutChainId: 56 };
+    const legacyVerifyRes = await postVerifyFunds(
+      new Request("http://localhost/api/opportunities/opp_legacy_verify/verify-funds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({ chainId: 56, tokenSymbol: "USDC" }),
+      }),
+      { params: Promise.resolve({ id: "opp_legacy_verify" }) }
+    );
+    expect(legacyVerifyRes.status).toBe(200);
+    expect(proofOfFundsMock.verifyProofOfFunds).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        chainId: 56,
+        requiredUnits: 1_000_000_000_000_000_000_000n,
+      })
+    );
+  });
+
+  it("F-07 regression: blocks self-submission, self-proposal, duplicate proposals, and excessive bounty submissions", async () => {
+    state.activeUser = COMPANY_USER;
+    const bountyRes = await postOpportunity(
+      new Request("http://localhost/api/opportunities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({
+          title: "Integrity Test Bounty",
+          companyName: "Acme Labs",
+          description: "Testing self-submit and spam guards.",
+          category: "TECH",
+          jobType: "BOUNTY",
+          budgetAmount: "200",
+          chainId: 8453,
+          tokenSymbol: "USDC",
+        }),
+      })
+    );
+    const { opportunity: bounty } = await bountyRes.json();
+
+    // Creator self-submission -> 409
+    const selfSubRes = await postSubmission(
+      new Request(`http://localhost/api/opportunities/${bounty.id}/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({
+          previewUrl: "data:image/png;base64,iVBORw0KGgo=",
+          masterUrl: "https://github.com/acme/self-entry",
+        }),
+      }),
+      { params: Promise.resolve({ id: bounty.id }) }
+    );
+    expect(selfSubRes.status).toBe(409);
+
+    // Talent max 3 submissions per bounty; 4th -> 409
+    state.activeUser = TALENT_USER;
+    for (let i = 0; i < 3; i += 1) {
+      const okSub = await postSubmission(
+        new Request(`http://localhost/api/opportunities/${bounty.id}/submissions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer talent" },
+          body: JSON.stringify({
+            previewUrl: "data:image/png;base64,iVBORw0KGgo=",
+            masterUrl: `https://github.com/raka/entry-${i}`,
+          }),
+        }),
+        { params: Promise.resolve({ id: bounty.id }) }
+      );
+      expect(okSub.status).toBe(201);
+    }
+    const fourthSub = await postSubmission(
+      new Request(`http://localhost/api/opportunities/${bounty.id}/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer talent" },
+        body: JSON.stringify({
+          previewUrl: "data:image/png;base64,iVBORw0KGgo=",
+          masterUrl: "https://github.com/raka/entry-4",
+        }),
+      }),
+      { params: Promise.resolve({ id: bounty.id }) }
+    );
+    expect(fourthSub.status).toBe(409);
+
+    // Contract self-proposal & duplicate proposal -> 409
+    state.activeUser = COMPANY_USER;
+    const contractRes = await postOpportunity(
+      new Request("http://localhost/api/opportunities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({
+          title: "Integrity Test Contract",
+          companyName: "Acme Labs",
+          description: "Testing self-proposal and duplicate guards.",
+          category: "TECH",
+          jobType: "CONTRACT",
+          budgetAmount: "800",
+          chainId: 8453,
+          tokenSymbol: "USDC",
+        }),
+      })
+    );
+    const { opportunity: contract } = await contractRes.json();
+
+    const selfPropRes = await postProposal(
+      new Request(`http://localhost/api/opportunities/${contract.id}/proposals`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer company" },
+        body: JSON.stringify({
+          pitch: "Trying to submit proposal to my own contract.",
+          portfolioUrl: "https://github.com/acme/self",
+          proposedBudgetAmount: "800",
+        }),
+      }),
+      { params: Promise.resolve({ id: contract.id }) }
+    );
+    expect(selfPropRes.status).toBe(409);
+
+    state.activeUser = TALENT_USER;
+    const firstProp = await postProposal(
+      new Request(`http://localhost/api/opportunities/${contract.id}/proposals`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer talent" },
+        body: JSON.stringify({
+          pitch: "First valid proposal for this contract.",
+          portfolioUrl: "https://github.com/raka/first",
+          proposedBudgetAmount: "800",
+        }),
+      }),
+      { params: Promise.resolve({ id: contract.id }) }
+    );
+    expect(firstProp.status).toBe(201);
+
+    const dupProp = await postProposal(
+      new Request(`http://localhost/api/opportunities/${contract.id}/proposals`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer talent" },
+        body: JSON.stringify({
+          pitch: "Duplicate proposal for the same contract.",
+          portfolioUrl: "https://github.com/raka/second",
+          proposedBudgetAmount: "800",
+        }),
+      }),
+      { params: Promise.resolve({ id: contract.id }) }
+    );
+    expect(dupProp.status).toBe(409);
   });
 });

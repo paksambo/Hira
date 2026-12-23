@@ -16,6 +16,7 @@ import {
   Send,
   ShieldCheck,
 } from "lucide-react";
+import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { getChainConfig } from "@/config/chains";
@@ -29,6 +30,7 @@ import type {
   PaymentType,
 } from "@/db/schema";
 import { formatTokenAmount, toBigIntUnits } from "@/lib/money";
+import { getInvoiceStatusMeta } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 interface DashboardMilestone {
@@ -98,38 +100,6 @@ function sumUsdEquivalent6(invoices: readonly DashboardInvoice[]): bigint {
     }
   }
   return total;
-}
-
-function formatStatusLabel(status: InvoiceStatus): string {
-  switch (status) {
-    case "COMPLETED":
-      return "Settled";
-    case "IN_PROGRESS":
-      return "In Progress";
-    case "AWAITING_PAYMENT":
-      return "Awaiting Payment";
-    case "EXPIRED":
-      return "Expired";
-    case "CANCELLED":
-      return "Cancelled";
-    case "DRAFT":
-      return "Draft";
-  }
-}
-
-function getStatusBadgeClass(status: InvoiceStatus): string {
-  switch (status) {
-    case "COMPLETED":
-      return "border-[var(--hira-accent-border)] bg-[var(--hira-status-paid-bg)] text-[var(--hira-status-paid-fg)]";
-    case "IN_PROGRESS":
-    case "AWAITING_PAYMENT":
-      return "border-[#FDE68A] bg-[var(--hira-status-pending-bg)] text-[var(--hira-status-pending-fg)]";
-    case "EXPIRED":
-    case "CANCELLED":
-      return "border-[#FECACA] bg-[var(--hira-status-error-bg)] text-[var(--hira-status-error-fg)]";
-    case "DRAFT":
-      return "border-[var(--hira-border)] bg-[var(--hira-status-locked-bg)] text-[var(--hira-status-locked-fg)]";
-  }
 }
 
 export default function DashboardPage() {
@@ -326,7 +296,7 @@ export default function DashboardPage() {
       {error ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--hira-radius-card)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] px-4 py-3 text-sm text-[var(--hira-status-error-fg)]"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--hira-radius-card)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-4 py-3 text-sm text-[var(--hira-status-error-fg)]"
         >
           <div className="flex items-center gap-2">
             <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -563,7 +533,7 @@ export default function DashboardPage() {
 
                       <div className="flex items-center gap-3">
                         {opp.compensationText ? (
-                          <span className="tabular-money text-sm font-semibold text-[var(--hira-accent)]">
+                          <span className="tabular-money text-sm font-semibold text-[var(--hira-accent-text)]">
                             {opp.compensationText}
                           </span>
                         ) : null}
@@ -610,7 +580,7 @@ export default function DashboardPage() {
                       "h-2 w-2 rounded-full",
                       user.telegramConnected
                         ? "bg-[var(--hira-accent)]"
-                        : "bg-[#D4D4D8]"
+                        : "bg-[var(--hira-indicator-idle)]"
                     )}
                     aria-hidden="true"
                   />
@@ -787,7 +757,9 @@ export default function DashboardPage() {
               </div>
             ) : (
               <ul className="mt-4 divide-y divide-[var(--hira-border)]">
-                {companyMetrics.pendingList.map((inv) => (
+                {companyMetrics.pendingList.map((inv) => {
+                  const badge = getInvoiceStatusMeta(inv.status);
+                  return (
                   <li
                     key={inv.id}
                     className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1 last:pb-0"
@@ -796,14 +768,9 @@ export default function DashboardPage() {
                       <p className="truncate text-sm font-medium text-[var(--hira-ink)]">
                         {inv.title}
                       </p>
-                      <span
-                        className={cn(
-                          "mt-1 inline-flex rounded-[var(--hira-radius-pill)] border px-2 py-0.5 text-[11px] font-medium",
-                          getStatusBadgeClass(inv.status)
-                        )}
-                      >
-                        {formatStatusLabel(inv.status)}
-                      </span>
+                      <StatusBadge tone={badge.tone} className="mt-1 px-2 text-[11px]">
+                        {badge.label}
+                      </StatusBadge>
                     </div>
 
                     <div className="flex items-center gap-3">
@@ -823,7 +790,8 @@ export default function DashboardPage() {
                       </Link>
                     </div>
                   </li>
-                ))}
+                  );
+                })}
                 {myOpportunities.map((opp) => (
                   <li
                     key={opp.id}
@@ -840,7 +808,7 @@ export default function DashboardPage() {
 
                     <div className="flex items-center gap-3">
                       {opp.compensationText ? (
-                        <span className="tabular-money text-sm font-semibold text-[var(--hira-accent)]">
+                        <span className="tabular-money text-sm font-semibold text-[var(--hira-accent-text)]">
                           {opp.compensationText}
                         </span>
                       ) : null}

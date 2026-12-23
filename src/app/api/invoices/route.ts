@@ -19,6 +19,7 @@ import {
 import { AuthError, getOrCreateAuthenticatedUser } from "@/lib/auth";
 import { decryptHandover, encryptHandover } from "@/lib/crypto";
 import { parseTokenAmount, sumMilestoneUnits, toBigIntUnits } from "@/lib/money";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { verifySafeUrl } from "@/lib/url-safety";
 
 const milestoneInputSchema = z.object({
@@ -258,10 +259,9 @@ export async function GET(request: Request) {
       milestones: milestonesByInvoice.get(inv.id) ?? [],
     }));
 
+    // Only include invoices created by the user in `created` (never unsolicited third-party invoices).
     const created = formattedInvoices.filter(
-      (inv) =>
-        inv.creatorId === user.id ||
-        (userWallet !== "" && inv.recipientAddress.toLowerCase() === userWallet)
+      (inv) => inv.creatorId === user.id
     );
 
     const payables = formattedInvoices.filter(
@@ -272,17 +272,28 @@ export async function GET(request: Request) {
         paidInvoiceIds.has(inv.id)
     );
 
+    // Keep externally-created invoices addressed to userWallet isolated from `created` and pending metrics.
+    const received = formattedInvoices.filter(
+      (inv) =>
+        inv.creatorId !== user.id &&
+        !paidInvoiceIds.has(inv.id) &&
+        userWallet !== "" &&
+        inv.recipientAddress.toLowerCase() === userWallet
+    );
+
     let totalSettledUnits = 0n;
     let pendingUnits = 0n;
     let activeCount = 0;
 
     for (const inv of formattedInvoices) {
+      const isOwnedOrPaid =
+        inv.creatorId === user.id || paidInvoiceIds.has(inv.id);
       const token = getTokenByAddress(inv.targetChainId, inv.targetTokenAddress);
       const isUsd = !token || token.peggedCurrency === "USD";
       const isActive =
         inv.status === "AWAITING_PAYMENT" || inv.status === "IN_PROGRESS";
 
-      if (isActive) {
+      if (isOwnedOrPaid && isActive) {
         activeCount += 1;
       }
 
@@ -296,6 +307,7 @@ export async function GET(request: Request) {
         if (m.status === "COMPLETED") {
           totalSettledUnits += scaled;
         } else if (
+          isOwnedOrPaid &&
           isActive &&
           (m.status === "LOCKED" ||
             m.status === "AWAITING_PAYMENT" ||
@@ -310,6 +322,7 @@ export async function GET(request: Request) {
       {
         created,
         payables,
+        received,
         stats: {
           totalSettledUnits: totalSettledUnits.toString(),
           pendingUnits: pendingUnits.toString(),
@@ -335,6 +348,14 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
+    const rate = checkRateLimit({
+      key: `invoices-create:${user.id}`,
+      limit: 20,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
 
     let rawBody: unknown;
     try {
@@ -450,15 +471,18 @@ export async function POST(request: Request) {
         const safety = await verifySafeUrl(rawUrl);
         if (!safety.safe || !safety.normalizedUrl) {
           const isUnconfigured = safety.reason === "SAFETY_SCAN_UNCONFIGURED";
+          const isPending = safety.reason === "SAFETY_SCAN_PENDING";
           return NextResponse.json(
             {
               error: isUnconfigured
                 ? "URL safety verification service is not configured."
-                : "Handover link must use an approved HTTPS cloud domain and pass safety verification.",
+                : isPending
+                  ? "Handover link was submitted for safety scanning and is still pending verification. Retry shortly."
+                  : "Handover link must use an approved HTTPS cloud domain and pass safety verification.",
               reason: safety.reason,
               milestoneIndex: i,
             },
-            { status: isUnconfigured ? 503 : 400 }
+            { status: isUnconfigured || isPending ? 503 : 400 }
           );
         }
         const encrypted = encryptHandover(

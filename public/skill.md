@@ -32,7 +32,7 @@ Tokens are hashed with `SHA-256` at rest and can be revoked anytime from Setting
 | Scope | Capability |
 | --- | --- |
 | `opportunities:read` | Search and filter active remote, contract, freelance, and bounty opportunities |
-| `invoices:read` | List invoices created by or payable to your account (without encrypted handover secrets) |
+| `invoices:read` | List invoices created by your account (without encrypted handover secrets or handover-bearing checkout slugs) |
 | `invoices:write` | Draft a single or multi-milestone invoice and return a `/pay/[slug]` checkout link |
 | `proposals:write` | Submit a proposal to an active Native Contract opportunity |
 
@@ -93,7 +93,7 @@ Example response (`200 OK`):
 
 `GET /api/agent/invoices` (Requires scope: `invoices:read`)
 
-Returns up to 50 recent invoices created by or addressed to the authenticated user's wallet. Encrypted handover fields are never returned by agent endpoints.
+Returns up to 50 recent invoices created by the authenticated user. Encrypted handover fields are never returned by agent endpoints, and checkout `slug` / `paymentUrl` values are redacted (`null`, `handoverProtected: true`) for invoices with encrypted handovers so read-only keys cannot access unlocked deliverables.
 
 Example response (`200 OK`):
 
@@ -111,6 +111,7 @@ Example response (`200 OK`):
       "targetTokenDecimals": 6,
       "totalAmountUnits": "500000000",
       "paymentUrl": "/pay/abc123def456ghi789jkl",
+      "handoverProtected": false,
       "expiresAt": "2026-12-30T10:00:00.000Z",
       "milestones": [
         {
@@ -118,7 +119,7 @@ Example response (`200 OK`):
           "title": "Full Delivery",
           "amountUnits": "500000000",
           "status": "AWAITING_PAYMENT",
-          "hasHandover": true,
+          "hasHandover": false,
           "unlockedAt": null
         }
       ]
@@ -131,7 +132,7 @@ Example response (`200 OK`):
 
 `POST /api/agent/invoices` (Requires scope: `invoices:write`)
 
-Creates an invoice awaiting human review and payment. Handover URLs (if provided) must use HTTPS on an approved cloud domain (`drive.google.com`, `dropbox.com`, `figma.com`, `github.com`, `notion.so`, `loom.com`, `vimeo.com`) and pass URL safety checks.
+Creates an invoice awaiting human review and payment. Invoices drafted by agents can only target the account owner's own linked wallet address (third-party `recipientAddress` values are rejected with `403`). Handover URLs (if provided) must use HTTPS on an approved cloud domain (`drive.google.com`, `dropbox.com`, `figma.com`, `github.com`, `notion.so`, `loom.com`, `vimeo.com`) and pass URL safety checks.
 
 Request body (`FULL` invoice):
 

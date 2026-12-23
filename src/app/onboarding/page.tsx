@@ -1,7 +1,6 @@
 "use client";
 
 import { Suspense, useEffect, useRef, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
@@ -14,7 +13,10 @@ import {
 } from "lucide-react";
 import { usePrivyConfigured } from "@/app/providers";
 import { Button } from "@/components/ui/button";
+import { HiraLogo } from "@/components/ui/hira-logo";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { CHAIN_LIST, type SupportedChainId } from "@/config/chains";
 import {
   getTokensForChain,
@@ -36,17 +38,11 @@ function OnboardingShell({ children }: { children: React.ReactNode }) {
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center bg-[var(--hira-canvas)] px-4 py-12">
       <div className="w-full max-w-[480px] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-8">
-        <div className="mb-6">
+        <div className="mb-6 flex items-center justify-between gap-2">
           <Link href="/" className="inline-flex items-center">
-            <Image
-              src="/brand/hira-logo-light.svg"
-              alt="Hira"
-              width={88}
-              height={28}
-              priority
-              className="h-7 w-auto"
-            />
+            <HiraLogo width={88} height={28} priority />
           </Link>
+          <ThemeToggle variant="compact" />
         </div>
         {children}
       </div>
@@ -76,6 +72,7 @@ function OnboardingInner() {
   const displayNameRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const telegramRef = useRef<HTMLInputElement>(null);
+  const formErrorRef = useRef<HTMLDivElement>(null);
 
   const availableTokens = getTokensForChain(payoutChainId);
 
@@ -220,6 +217,7 @@ function OnboardingInner() {
         }
         setFormError(data.error ?? "Unable to save your profile.");
         setSubmitting(false);
+        requestAnimationFrame(() => formErrorRef.current?.focus());
         return;
       }
 
@@ -227,6 +225,7 @@ function OnboardingInner() {
     } catch {
       setFormError("Network error while saving profile. Please try again.");
       setSubmitting(false);
+      requestAnimationFrame(() => formErrorRef.current?.focus());
     }
   }
 
@@ -253,8 +252,10 @@ function OnboardingInner() {
 
       {formError ? (
         <div
+          ref={formErrorRef}
+          tabIndex={-1}
           role="alert"
-          className="mt-5 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-error-fg)]"
+          className="mt-5 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-error-fg)]"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{formError}</span>
@@ -273,7 +274,7 @@ function OnboardingInner() {
                 "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-ink)]",
                 defaultMode === "TALENT"
                   ? "border-[var(--hira-ink)] bg-[var(--hira-subtle)]"
-                  : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[#A1A1AA]"
+                  : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[var(--hira-border-hover)]"
               )}
             >
               <input
@@ -302,7 +303,7 @@ function OnboardingInner() {
                 "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-ink)]",
                 defaultMode === "COMPANY"
                   ? "border-[var(--hira-ink)] bg-[var(--hira-subtle)]"
-                  : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[#A1A1AA]"
+                  : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[var(--hira-border-hover)]"
               )}
             >
               <input
@@ -333,7 +334,7 @@ function OnboardingInner() {
             className="block text-sm font-medium text-[var(--hira-ink)]"
           >
             {defaultMode === "COMPANY" ? "Company or team name" : "Display name"}{" "}
-            <span className="text-[#DC2626]" aria-hidden="true">
+            <span className="text-[var(--hira-danger-text)]" aria-hidden="true">
               *
             </span>
           </label>
@@ -351,7 +352,7 @@ function OnboardingInner() {
               defaultMode === "COMPANY" ? "e.g. Northstar Studio" : "e.g. Nadia Kusuma"
             }
             value={displayName}
-            aria-invalid={fieldErrors.displayName ? "true" : undefined}
+            aria-invalid={fieldErrors.displayName ? "true" : "false"}
             aria-describedby={
               fieldErrors.displayName ? "display-name-error" : undefined
             }
@@ -392,7 +393,7 @@ function OnboardingInner() {
               enterKeyHint="next"
               placeholder="you@domain.com"
               value={email}
-              aria-invalid={fieldErrors.email ? "true" : undefined}
+              aria-invalid={fieldErrors.email ? "true" : "false"}
               aria-describedby={fieldErrors.email ? "email-error" : undefined}
               onChange={(e) => {
                 setEmail(e.target.value);
@@ -432,7 +433,7 @@ function OnboardingInner() {
               enterKeyHint={defaultMode === "TALENT" ? "next" : "done"}
               placeholder="@handle"
               value={telegramHandle}
-              aria-invalid={fieldErrors.telegramHandle ? "true" : undefined}
+              aria-invalid={fieldErrors.telegramHandle ? "true" : "false"}
               aria-describedby={
                 fieldErrors.telegramHandle ? "telegram-error" : undefined
               }
@@ -472,7 +473,7 @@ function OnboardingInner() {
                 >
                   Network
                 </label>
-                <select
+                <Select
                   id="payout-network"
                   name="defaultPayoutChainId"
                   value={payoutChainId}
@@ -484,14 +485,14 @@ function OnboardingInner() {
                       setPayoutToken(nextTokens[0]?.symbol ?? "USDC");
                     }
                   }}
-                  className="mt-1.5 flex min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-base text-[var(--hira-ink)]"
+                  className="mt-1.5"
                 >
                   {CHAIN_LIST.map((chain) => (
                     <option key={chain.id} value={chain.id}>
                       {chain.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div>
@@ -501,21 +502,21 @@ function OnboardingInner() {
                 >
                   Settlement asset
                 </label>
-                <select
+                <Select
                   id="payout-asset"
                   name="defaultPayoutToken"
                   value={payoutToken}
                   onChange={(e) =>
                     setPayoutToken(e.target.value as SupportedTokenSymbol)
                   }
-                  className="mt-1.5 flex min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-base text-[var(--hira-ink)]"
+                  className="mt-1.5"
                 >
                   {availableTokens.map((token) => (
                     <option key={token.symbol} value={token.symbol}>
                       {token.symbol}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
           </fieldset>

@@ -413,6 +413,28 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     );
     expect(unsafeRes.status).toBe(400);
 
+    // F-04 Bagian 2: FULL invoice with pending safety scan must return 503 (retryable)
+    vi.spyOn(urlSafetyModule, "verifySafeUrl").mockResolvedValueOnce({
+      safe: false,
+      scanStatus: "SUBMITTED_FOR_SCAN",
+      reason: "SAFETY_SCAN_PENDING",
+    });
+    const pendingRes = await postAgentInvoice(
+      new Request("http://localhost/api/agent/invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: "Pending Scan Deliverable",
+          targetChainId: 8453,
+          targetTokenSymbol: "USDC",
+          paymentType: "FULL",
+          amount: "500",
+          handoverUrl: "https://github.com/org/new-link?v=2",
+        }),
+      })
+    );
+    expect(pendingRes.status).toBe(503);
+
     // Valid milestone draft invoice
     vi.spyOn(urlSafetyModule, "verifySafeUrl").mockResolvedValueOnce({
       safe: true,
@@ -473,7 +495,26 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     expect(insertedMilestonesValues?.[1]?.status).toBe("LOCKED");
     expect(insertedMilestonesValues?.[1]?.handoverCiphertext).toBeTruthy();
 
-    // GET /api/agent/invoices omits encrypted ciphertext
+    // F-05 regression: third-party recipientAddress is blocked (prevents prompt-injection payable planting)
+    const thirdPartyRes = await postAgentInvoice(
+      new Request("http://localhost/api/agent/invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: "Attacker Planted Invoice",
+          recipientAddress: "0x9999999999999999999999999999999999999999",
+          targetChainId: 8453,
+          targetTokenSymbol: "USDC",
+          paymentType: "FULL",
+          amount: "5000",
+        }),
+      })
+    );
+    expect(thirdPartyRes.status).toBe(403);
+    const thirdPartyJson = (await thirdPartyRes.json()) as { code?: string };
+    expect(thirdPartyJson.code).toBe("THIRD_PARTY_RECIPIENT_BLOCKED");
+
+    // GET /api/agent/invoices omits encrypted ciphertext and redacts bearer slug on handover invoices (F-05)
     vi.spyOn(dbModule, "getDb").mockReturnValue({
       select: vi
         .fn()
@@ -498,6 +539,25 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
               expiresAt: new Date("2026-12-30T00:00:00Z"),
               createdAt: new Date("2026-12-23T00:00:00Z"),
             },
+            {
+              id: "inv_2",
+              slug: "slug_no_handover",
+              creatorId: SAMPLE_USER.id,
+              opportunityId: null,
+              mode: "INVOICE",
+              paymentType: "FULL",
+              title: "Consulting Retainer",
+              description: null,
+              recipientAddress: SAMPLE_USER.walletAddress,
+              targetChainId: 8453,
+              targetTokenAddress: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              targetTokenSymbol: "USDC",
+              targetTokenDecimals: 6,
+              totalAmountUnits: "500000000",
+              status: "AWAITING_PAYMENT",
+              expiresAt: new Date("2026-12-30T00:00:00Z"),
+              createdAt: new Date("2026-12-23T00:00:00Z"),
+            },
           ])
         )
         .mockImplementationOnce(() =>
@@ -512,6 +572,16 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
               hasHandover: true,
               unlockedAt: null,
             },
+            {
+              id: "ms_2",
+              invoiceId: "inv_2",
+              sequenceOrder: 1,
+              title: "Retainer",
+              amountUnits: "500000000",
+              status: "AWAITING_PAYMENT",
+              hasHandover: false,
+              unlockedAt: null,
+            },
           ])
         ),
     } as unknown as ReturnType<typeof dbModule.getDb>);
@@ -522,12 +592,22 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     expect(getRes.status).toBe(200);
     const getJson = (await getRes.json()) as {
       invoices: Array<{
-        paymentUrl: string;
+        id: string;
+        slug: string | null;
+        paymentUrl: string | null;
+        handoverProtected?: boolean;
         milestones: Array<Record<string, unknown>>;
       }>;
     };
-    expect(getJson.invoices[0]?.paymentUrl).toBe("/pay/slug_1");
+    // Handover-bearing invoice redacts bearer checkout slug so invoices:read cannot read unlocked handovers
+    expect(getJson.invoices[0]?.slug).toBeNull();
+    expect(getJson.invoices[0]?.paymentUrl).toBeNull();
+    expect(getJson.invoices[0]?.handoverProtected).toBe(true);
     expect(getJson.invoices[0]?.milestones[0]?.handoverCiphertext).toBeUndefined();
+    // Non-handover invoice preserves paymentUrl
+    expect(getJson.invoices[1]?.slug).toBe("slug_no_handover");
+    expect(getJson.invoices[1]?.paymentUrl).toBe("/pay/slug_no_handover");
+    expect(getJson.invoices[1]?.handoverProtected).toBe(false);
   });
 
   it("submits proposal on active Native Contract via POST /api/agent/proposals", async () => {
@@ -567,17 +647,20 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     const insertValues = vi.fn(() => ({ returning: insertReturning }));
 
     vi.spyOn(dbModule, "getDb").mockReturnValue({
-      select: vi.fn(() =>
-        makeSelectChain([
-          {
-            id: "opp_contract_1",
-            origin: "NATIVE",
-            jobType: "CONTRACT",
-            status: "ACTIVE",
-            creatorId: "company_user_2",
-          },
-        ])
-      ),
+      select: vi
+        .fn()
+        .mockImplementationOnce(() =>
+          makeSelectChain([
+            {
+              id: "opp_contract_1",
+              origin: "NATIVE",
+              jobType: "CONTRACT",
+              status: "ACTIVE",
+              creatorId: "company_user_2",
+            },
+          ])
+        )
+        .mockImplementationOnce(() => makeSelectChain([])),
       insert: vi.fn(() => ({ values: insertValues })),
     } as unknown as ReturnType<typeof dbModule.getDb>);
 
@@ -622,18 +705,19 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     });
 
     const insertedPayloads: Array<Record<string, unknown>> = [];
+    const oppRow = {
+      id: "opp_contract_2",
+      origin: "NATIVE",
+      jobType: "CONTRACT",
+      status: "ACTIVE",
+      creatorId: "company_user_2",
+      compensationText: "1500 DAI",
+    };
     vi.spyOn(dbModule, "getDb").mockReturnValue({
-      select: vi.fn(() =>
-        makeSelectChain([
-          {
-            id: "opp_contract_2",
-            origin: "NATIVE",
-            jobType: "CONTRACT",
-            status: "ACTIVE",
-            creatorId: "company_user_2",
-            compensationText: "1500 DAI",
-          },
-        ])
+      select: vi.fn((fields?: Record<string, unknown>) =>
+        fields && "origin" in fields
+          ? makeSelectChain([oppRow])
+          : makeSelectChain([])
       ),
       insert: vi.fn(() => ({
         values: vi.fn((vals: Record<string, unknown>) => {

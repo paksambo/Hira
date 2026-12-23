@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -20,7 +19,10 @@ import {
 } from "lucide-react";
 import { isAddress } from "viem";
 import { Button } from "@/components/ui/button";
+import { HiraLogo } from "@/components/ui/hira-logo";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { CLOUD_DOMAIN_ALLOWLIST, validateCloudAllowlistUrl } from "@/config/allowlist";
 import { CHAIN_LIST, getChainConfig, type SupportedChainId } from "@/config/chains";
@@ -98,13 +100,24 @@ export default function NewInvoicePage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{
+    title?: string;
+    recipientAddress?: string;
+    fullAmount?: string;
+    fullHandoverUrl?: string;
+    milestones?: Record<string, { title?: string; amount?: string; handoverUrl?: string }>;
+  }>({});
   const [createdResult, setCreatedResult] = useState<{
     slug: string;
     paymentUrl: string;
   } | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
+  const errorSummaryRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const recipientInputRef = useRef<HTMLInputElement>(null);
+  const fullAmountRef = useRef<HTMLInputElement>(null);
+  const fullHandoverUrlRef = useRef<HTMLInputElement>(null);
 
   const availableTokens = useMemo(
     () => getTokensForChain(targetChainId),
@@ -211,6 +224,16 @@ export default function NewInvoicePage() {
     setMilestones((prev) =>
       prev.map((m) => (m.id === id ? { ...m, ...patch } : m))
     );
+    setFieldErrors((prev) => {
+      if (!prev.milestones?.[id]) return prev;
+      const nextMs = { ...prev.milestones };
+      const current = { ...nextMs[id] };
+      if ("title" in patch) delete current.title;
+      if ("amount" in patch) delete current.amount;
+      if ("handoverUrl" in patch) delete current.handoverUrl;
+      nextMs[id] = current;
+      return { ...prev, milestones: nextMs };
+    });
   }
 
   async function handleCopyPaymentUrl(url: string) {
@@ -229,22 +252,29 @@ export default function NewInvoicePage() {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    setFieldErrors({});
 
     if (!selectedToken) {
       setError("Select a supported settlement network and asset.");
+      requestAnimationFrame(() => errorSummaryRef.current?.focus());
       return;
     }
 
     const cleanTitle = title.trim();
     if (cleanTitle.length < 2) {
-      setError("Enter an invoice title of at least 2 characters.");
+      const msg = "Enter an invoice title of at least 2 characters.";
+      setFieldErrors({ title: msg });
+      setError(msg);
       titleInputRef.current?.focus();
       return;
     }
 
     const cleanRecipient = recipientAddress.trim();
     if (!isAddress(cleanRecipient)) {
-      setError("Enter a valid EVM recipient wallet address starting with 0x.");
+      const msg = "Enter a valid EVM recipient wallet address starting with 0x.";
+      setFieldErrors({ recipientAddress: msg });
+      setError(msg);
+      recipientInputRef.current?.focus();
       return;
     }
 
@@ -263,15 +293,20 @@ export default function NewInvoicePage() {
           selectedToken.decimals
         );
       } catch (err) {
-        setError(
+        const msg =
           err instanceof Error
             ? err.message
-            : "Enter a valid positive invoice amount."
-        );
+            : "Enter a valid positive invoice amount.";
+        setFieldErrors({ fullAmount: msg });
+        setError(msg);
+        fullAmountRef.current?.focus();
         return;
       }
       if (amountUnitsBigInt <= 0n) {
-        setError("Invoice amount must be greater than zero.");
+        const msg = "Invoice amount must be greater than zero.";
+        setFieldErrors({ fullAmount: msg });
+        setError(msg);
+        fullAmountRef.current?.focus();
         return;
       }
 
@@ -279,9 +314,10 @@ export default function NewInvoicePage() {
       if (trimmedUrl) {
         const allowCheck = validateCloudAllowlistUrl(trimmedUrl);
         if (!allowCheck.ok) {
-          setError(
-            `Handover URL must use HTTPS on an approved domain (${CLOUD_DOMAIN_ALLOWLIST.join(", ")}).`
-          );
+          const msg = `Handover URL must use HTTPS on an approved domain (${CLOUD_DOMAIN_ALLOWLIST.join(", ")}).`;
+          setFieldErrors({ fullHandoverUrl: msg });
+          setError(msg);
+          fullHandoverUrlRef.current?.focus();
           return;
         }
       }
@@ -299,6 +335,7 @@ export default function NewInvoicePage() {
     } else {
       if (milestones.length < 2 || milestones.length > 5) {
         setError("Milestone invoices require between 2 and 5 sequential milestones.");
+        requestAnimationFrame(() => errorSummaryRef.current?.focus());
         return;
       }
 
@@ -306,7 +343,10 @@ export default function NewInvoicePage() {
         const ms = milestones[i]!;
         const msTitle = ms.title.trim();
         if (msTitle.length < 2) {
-          setError(`Milestone ${i + 1} needs a descriptive title.`);
+          const msg = `Milestone ${i + 1} needs a descriptive title.`;
+          setFieldErrors({ milestones: { [ms.id]: { title: msg } } });
+          setError(msg);
+          document.getElementById(`ms-title-${ms.id}`)?.focus();
           return;
         }
 
@@ -317,15 +357,19 @@ export default function NewInvoicePage() {
             selectedToken.decimals
           );
         } catch (err) {
-          setError(
-            `Milestone ${i + 1}: ${
-              err instanceof Error ? err.message : "Enter a valid amount."
-            }`
-          );
+          const msg = `Milestone ${i + 1}: ${
+            err instanceof Error ? err.message : "Enter a valid amount."
+          }`;
+          setFieldErrors({ milestones: { [ms.id]: { amount: msg } } });
+          setError(msg);
+          document.getElementById(`ms-amount-${ms.id}`)?.focus();
           return;
         }
         if (amountUnitsBigInt <= 0n) {
-          setError(`Milestone ${i + 1} amount must be greater than zero.`);
+          const msg = `Milestone ${i + 1} amount must be greater than zero.`;
+          setFieldErrors({ milestones: { [ms.id]: { amount: msg } } });
+          setError(msg);
+          document.getElementById(`ms-amount-${ms.id}`)?.focus();
           return;
         }
 
@@ -333,9 +377,10 @@ export default function NewInvoicePage() {
         if (trimmedUrl) {
           const allowCheck = validateCloudAllowlistUrl(trimmedUrl);
           if (!allowCheck.ok) {
-            setError(
-              `Milestone ${i + 1} handover URL must use HTTPS on an approved cloud domain (${CLOUD_DOMAIN_ALLOWLIST.join(", ")}).`
-            );
+            const msg = `Milestone ${i + 1} handover URL must use HTTPS on an approved cloud domain (${CLOUD_DOMAIN_ALLOWLIST.join(", ")}).`;
+            setFieldErrors({ milestones: { [ms.id]: { handoverUrl: msg } } });
+            setError(msg);
+            document.getElementById(`ms-url-${ms.id}`)?.focus();
             return;
           }
         }
@@ -357,6 +402,7 @@ export default function NewInvoicePage() {
       if (!token) {
         setError("Session expired. Please sign in again.");
         setSubmitting(false);
+        requestAnimationFrame(() => errorSummaryRef.current?.focus());
         return;
       }
 
@@ -394,6 +440,7 @@ export default function NewInvoicePage() {
       if (!res.ok || !data.invoice) {
         setError(data.error ?? "Could not create invoice. Please check your inputs.");
         setSubmitting(false);
+        requestAnimationFrame(() => errorSummaryRef.current?.focus());
         return;
       }
 
@@ -404,6 +451,7 @@ export default function NewInvoicePage() {
       });
     } catch {
       setError("Network error while creating invoice. Please try again.");
+      requestAnimationFrame(() => errorSummaryRef.current?.focus());
     } finally {
       setSubmitting(false);
     }
@@ -489,8 +537,10 @@ export default function NewInvoicePage() {
         >
           {error ? (
             <div
+              ref={errorSummaryRef}
+              tabIndex={-1}
               role="alert"
-              className="flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-error-fg)]"
+              className="flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-error-fg)]"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{error}</span>
@@ -505,10 +555,10 @@ export default function NewInvoicePage() {
               <label
                 htmlFor="type-full"
                 className={cn(
-                  "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors",
+                  "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-ink)]",
                   paymentType === "FULL"
                     ? "border-[var(--hira-ink)] bg-[var(--hira-subtle)]"
-                    : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[#A1A1AA]"
+                    : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[var(--hira-border-hover)]"
                 )}
               >
                 <input
@@ -533,10 +583,10 @@ export default function NewInvoicePage() {
               <label
                 htmlFor="type-milestone"
                 className={cn(
-                  "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors",
+                  "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-ink)]",
                   paymentType === "MILESTONE"
                     ? "border-[var(--hira-ink)] bg-[var(--hira-subtle)]"
-                    : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[#A1A1AA]"
+                    : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[var(--hira-border-hover)]"
                 )}
               >
                 <input
@@ -566,7 +616,7 @@ export default function NewInvoicePage() {
                 htmlFor="invoice-title"
                 className="block text-sm font-medium text-[var(--hira-ink)]"
               >
-                Invoice Title <span className="text-[#DC2626]">*</span>
+                Invoice Title <span className="text-[var(--hira-danger-text)]">*</span>
               </label>
               <Input
                 ref={titleInputRef}
@@ -577,9 +627,26 @@ export default function NewInvoicePage() {
                 maxLength={120}
                 placeholder="e.g. Design System & Landing Sprint"
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                aria-invalid={fieldErrors.title ? "true" : "false"}
+                aria-describedby={
+                  fieldErrors.title ? "invoice-title-error" : undefined
+                }
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  if (fieldErrors.title) {
+                    setFieldErrors((prev) => ({ ...prev, title: undefined }));
+                  }
+                }}
                 className="mt-1.5"
               />
+              {fieldErrors.title ? (
+                <p
+                  id="invoice-title-error"
+                  className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+                >
+                  {fieldErrors.title}
+                </p>
+              ) : null}
             </div>
 
             <div>
@@ -592,7 +659,7 @@ export default function NewInvoicePage() {
                   (optional)
                 </span>
               </label>
-              <textarea
+              <Textarea
                 id="invoice-description"
                 name="description"
                 rows={3}
@@ -600,7 +667,7 @@ export default function NewInvoicePage() {
                 placeholder="Deliverables included, timeline, or billing reference..."
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                className="mt-1.5 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2.5 text-base text-[var(--hira-ink)] placeholder:text-[var(--hira-ink-muted)]"
+                className="mt-1.5"
               />
             </div>
 
@@ -609,9 +676,10 @@ export default function NewInvoicePage() {
                 htmlFor="recipient-address"
                 className="block text-sm font-medium text-[var(--hira-ink)]"
               >
-                Recipient Payout Address <span className="text-[#DC2626]">*</span>
+                Recipient Payout Address <span className="text-[var(--hira-danger-text)]">*</span>
               </label>
               <Input
+                ref={recipientInputRef}
                 id="recipient-address"
                 name="recipientAddress"
                 required
@@ -621,9 +689,31 @@ export default function NewInvoicePage() {
                 spellCheck={false}
                 placeholder="0x..."
                 value={recipientAddress}
-                onChange={(e) => setRecipientAddress(e.target.value)}
-                className="tabular-money mt-1.5 text-sm"
+                aria-invalid={fieldErrors.recipientAddress ? "true" : "false"}
+                aria-describedby={
+                  fieldErrors.recipientAddress
+                    ? "recipient-address-error"
+                    : undefined
+                }
+                onChange={(e) => {
+                  setRecipientAddress(e.target.value);
+                  if (fieldErrors.recipientAddress) {
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      recipientAddress: undefined,
+                    }));
+                  }
+                }}
+                className="tabular-money mt-1.5 text-base md:text-sm"
               />
+              {fieldErrors.recipientAddress ? (
+                <p
+                  id="recipient-address-error"
+                  className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+                >
+                  {fieldErrors.recipientAddress}
+                </p>
+              ) : null}
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -634,7 +724,7 @@ export default function NewInvoicePage() {
                 >
                   Target Network
                 </label>
-                <select
+                <Select
                   id="target-chain"
                   name="targetChainId"
                   value={targetChainId}
@@ -646,14 +736,14 @@ export default function NewInvoicePage() {
                       setTargetTokenSymbol(nextTokens[0]?.symbol ?? "USDC");
                     }
                   }}
-                  className="mt-1.5 flex min-h-12 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-base text-[var(--hira-ink)]"
+                  className="mt-1.5 min-h-12"
                 >
                   {CHAIN_LIST.map((chain) => (
                     <option key={chain.id} value={chain.id}>
                       {chain.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div>
@@ -663,21 +753,21 @@ export default function NewInvoicePage() {
                 >
                   Settlement Asset
                 </label>
-                <select
+                <Select
                   id="target-token"
                   name="targetTokenSymbol"
                   value={selectedToken?.symbol ?? targetTokenSymbol}
                   onChange={(e) =>
                     setTargetTokenSymbol(e.target.value as SupportedTokenSymbol)
                   }
-                  className="mt-1.5 flex min-h-12 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-base text-[var(--hira-ink)]"
+                  className="mt-1.5 min-h-12"
                 >
                   {availableTokens.map((token) => (
                     <option key={token.symbol} value={token.symbol}>
                       {token.symbol}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div>
@@ -687,19 +777,19 @@ export default function NewInvoicePage() {
                 >
                   Link Expiry
                 </label>
-                <select
+                <Select
                   id="expiry-days"
                   name="expiryDays"
                   value={expiryDays}
                   onChange={(e) => setExpiryDays(Number(e.target.value))}
-                  className="mt-1.5 flex min-h-12 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-base text-[var(--hira-ink)]"
+                  className="mt-1.5 min-h-12"
                 >
                   {EXPIRY_OPTIONS.map((opt) => (
                     <option key={opt.days} value={opt.days}>
                       {opt.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
           </div>
@@ -712,9 +802,10 @@ export default function NewInvoicePage() {
                   className="block text-sm font-medium text-[var(--hira-ink)]"
                 >
                   Amount ({selectedToken?.symbol ?? "USDC"}){" "}
-                  <span className="text-[#DC2626]">*</span>
+                  <span className="text-[var(--hira-danger-text)]">*</span>
                 </label>
                 <Input
+                  ref={fullAmountRef}
                   id="full-amount"
                   name="fullAmount"
                   type="text"
@@ -722,9 +813,29 @@ export default function NewInvoicePage() {
                   required
                   placeholder="500.00"
                   value={fullAmount}
-                  onChange={(e) => setFullAmount(e.target.value)}
+                  aria-invalid={fieldErrors.fullAmount ? "true" : "false"}
+                  aria-describedby={
+                    fieldErrors.fullAmount ? "full-amount-error" : undefined
+                  }
+                  onChange={(e) => {
+                    setFullAmount(e.target.value);
+                    if (fieldErrors.fullAmount) {
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        fullAmount: undefined,
+                      }));
+                    }
+                  }}
                   className="tabular-money mt-1.5"
                 />
+                {fieldErrors.fullAmount ? (
+                  <p
+                    id="full-amount-error"
+                    className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+                  >
+                    {fieldErrors.fullAmount}
+                  </p>
+                ) : null}
               </div>
 
               <div className="border-t border-[var(--hira-border)] pt-4 space-y-3">
@@ -745,6 +856,7 @@ export default function NewInvoicePage() {
                     Deliverable URL
                   </label>
                   <Input
+                    ref={fullHandoverUrlRef}
                     id="full-handover-url"
                     name="fullHandoverUrl"
                     type="url"
@@ -753,9 +865,31 @@ export default function NewInvoicePage() {
                     spellCheck={false}
                     placeholder="https://drive.google.com/file/d/..."
                     value={fullHandoverUrl}
-                    onChange={(e) => setFullHandoverUrl(e.target.value)}
-                    className="mt-1 text-sm"
+                    aria-invalid={fieldErrors.fullHandoverUrl ? "true" : "false"}
+                    aria-describedby={
+                      fieldErrors.fullHandoverUrl
+                        ? "full-handover-url-error"
+                        : undefined
+                    }
+                    onChange={(e) => {
+                      setFullHandoverUrl(e.target.value);
+                      if (fieldErrors.fullHandoverUrl) {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          fullHandoverUrl: undefined,
+                        }));
+                      }
+                    }}
+                    className="mt-1 text-base md:text-sm"
                   />
+                  {fieldErrors.fullHandoverUrl ? (
+                    <p
+                      id="full-handover-url-error"
+                      className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+                    >
+                      {fieldErrors.fullHandoverUrl}
+                    </p>
+                  ) : null}
                 </div>
 
                 <div>
@@ -772,7 +906,7 @@ export default function NewInvoicePage() {
                     placeholder="Optional archive password or instructions"
                     value={fullHandoverNote}
                     onChange={(e) => setFullHandoverNote(e.target.value)}
-                    className="mt-1 text-sm"
+                    className="mt-1 text-base md:text-sm"
                   />
                 </div>
               </div>
@@ -808,7 +942,7 @@ export default function NewInvoicePage() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--hira-ink)]">
-                        <span className="tabular-money inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--hira-ink)] text-[11px] text-white">
+                        <span className="tabular-money inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--hira-cta-bg)] text-[11px] text-[var(--hira-cta-text)]">
                           {index + 1}
                         </span>
                         {index === 0
@@ -841,11 +975,29 @@ export default function NewInvoicePage() {
                           id={`ms-title-${ms.id}`}
                           required
                           value={ms.title}
+                          aria-invalid={
+                            fieldErrors.milestones?.[ms.id]?.title
+                              ? "true"
+                              : "false"
+                          }
+                          aria-describedby={
+                            fieldErrors.milestones?.[ms.id]?.title
+                              ? `ms-title-error-${ms.id}`
+                              : undefined
+                          }
                           onChange={(e) =>
                             updateMilestone(ms.id, { title: e.target.value })
                           }
-                          className="mt-1 min-h-11 text-sm"
+                          className="mt-1 min-h-11 text-base md:text-sm"
                         />
+                        {fieldErrors.milestones?.[ms.id]?.title ? (
+                          <p
+                            id={`ms-title-error-${ms.id}`}
+                            className="mt-1 text-xs text-[var(--hira-status-error-fg)]"
+                          >
+                            {fieldErrors.milestones[ms.id]?.title}
+                          </p>
+                        ) : null}
                       </div>
 
                       <div>
@@ -862,11 +1014,29 @@ export default function NewInvoicePage() {
                           required
                           placeholder="250.00"
                           value={ms.amount}
+                          aria-invalid={
+                            fieldErrors.milestones?.[ms.id]?.amount
+                              ? "true"
+                              : "false"
+                          }
+                          aria-describedby={
+                            fieldErrors.milestones?.[ms.id]?.amount
+                              ? `ms-amount-error-${ms.id}`
+                              : undefined
+                          }
                           onChange={(e) =>
                             updateMilestone(ms.id, { amount: e.target.value })
                           }
-                          className="tabular-money mt-1 min-h-11 text-sm"
+                          className="tabular-money mt-1 min-h-11 text-base md:text-sm"
                         />
+                        {fieldErrors.milestones?.[ms.id]?.amount ? (
+                          <p
+                            id={`ms-amount-error-${ms.id}`}
+                            className="mt-1 text-xs text-[var(--hira-status-error-fg)]"
+                          >
+                            {fieldErrors.milestones[ms.id]?.amount}
+                          </p>
+                        ) : null}
                       </div>
                     </div>
 
@@ -886,13 +1056,31 @@ export default function NewInvoicePage() {
                           spellCheck={false}
                           placeholder="https://figma.com/file/..."
                           value={ms.handoverUrl}
+                          aria-invalid={
+                            fieldErrors.milestones?.[ms.id]?.handoverUrl
+                              ? "true"
+                              : "false"
+                          }
+                          aria-describedby={
+                            fieldErrors.milestones?.[ms.id]?.handoverUrl
+                              ? `ms-url-error-${ms.id}`
+                              : undefined
+                          }
                           onChange={(e) =>
                             updateMilestone(ms.id, {
                               handoverUrl: e.target.value,
                             })
                           }
-                          className="mt-1 min-h-11 text-sm"
+                          className="mt-1 min-h-11 text-base md:text-sm"
                         />
+                        {fieldErrors.milestones?.[ms.id]?.handoverUrl ? (
+                          <p
+                            id={`ms-url-error-${ms.id}`}
+                            className="mt-1 text-xs text-[var(--hira-status-error-fg)]"
+                          >
+                            {fieldErrors.milestones[ms.id]?.handoverUrl}
+                          </p>
+                        ) : null}
                       </div>
 
                       <div>
@@ -912,7 +1100,7 @@ export default function NewInvoicePage() {
                               handoverNote: e.target.value,
                             })
                           }
-                          className="mt-1 min-h-11 text-sm"
+                          className="mt-1 min-h-11 text-base md:text-sm"
                         />
                       </div>
                     </div>
@@ -956,13 +1144,7 @@ export default function NewInvoicePage() {
           <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:sticky lg:top-8">
             <div className="flex items-center justify-between border-b border-[var(--hira-border)] pb-4">
               <div className="flex items-center gap-2.5">
-                <Image
-                  src="/brand/hira-logo-light.svg"
-                  alt="Hira"
-                  width={72}
-                  height={22}
-                  className="h-5 w-auto"
-                />
+                <HiraLogo width={72} height={22} className="h-5 w-auto" />
                 <span className="text-xs text-[var(--hira-ink-muted)]">
                   Checkout Preview
                 </span>

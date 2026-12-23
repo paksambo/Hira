@@ -4,11 +4,20 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { users } from "@/db/schema";
 import { AuthError, getOrCreateAuthenticatedUser } from "@/lib/auth";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { TELEGRAM_LINK_TOKEN_TTL_MS } from "@/lib/telegram";
 
 export async function POST(request: Request) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
+    const rate = checkRateLimit({
+      key: `settings-telegram:${user.id}`,
+      limit: 10,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
     const token = nanoid(24);
     const expiresAt = new Date(Date.now() + TELEGRAM_LINK_TOKEN_TTL_MS);
 

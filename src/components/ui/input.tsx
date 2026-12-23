@@ -10,7 +10,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         ref={ref}
         type={type}
         className={cn(
-          "flex min-h-12 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2.5 text-base text-[var(--hira-ink)] placeholder:text-[var(--hira-ink-muted)] transition-colors duration-150 hover:border-[#A1A1AA] disabled:cursor-not-allowed disabled:opacity-50",
+          "flex min-h-12 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2.5 text-base max-md:text-base text-[var(--hira-ink)] placeholder:text-[var(--hira-ink-muted)] transition-colors duration-150 hover:border-[var(--hira-border-hover)] disabled:cursor-not-allowed disabled:opacity-50",
           className
         )}
         {...props}

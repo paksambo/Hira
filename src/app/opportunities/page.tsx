@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePrivy } from "@privy-io/react-auth";
 import {
@@ -18,6 +17,8 @@ import {
 } from "lucide-react";
 import { usePrivyConfigured } from "@/app/providers";
 import { Button } from "@/components/ui/button";
+import { HiraLogo } from "@/components/ui/hira-logo";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 import type {
   OpportunityCategory,
   OpportunityJobType,
@@ -40,6 +41,9 @@ interface OpportunityFeedItem {
   tags: string[];
   compensationText: string | null;
   budgetUnits: string | null;
+  budgetChainId?: number | null;
+  budgetTokenSymbol?: string | null;
+  budgetDecimals?: number | null;
   fundsVerified: boolean;
   deadlineAt: string | null;
   publishedAt: string | null;
@@ -114,8 +118,16 @@ function formatCompensation(item: OpportunityFeedItem): string {
     return item.compensationText;
   }
   if (item.budgetUnits) {
-    const decimals = item.budgetUnits.length >= 18 ? 18 : 6;
-    return `$${formatTokenAmount(item.budgetUnits, decimals, 2)}`;
+    const decimals =
+      typeof item.budgetDecimals === "number" && item.budgetDecimals >= 0
+        ? item.budgetDecimals
+        : item.budgetUnits.length >= 18
+          ? 18
+          : 6;
+    const formatted = formatTokenAmount(item.budgetUnits, decimals, 2);
+    return item.budgetTokenSymbol
+      ? `${formatted} ${item.budgetTokenSymbol}`
+      : `$${formatted}`;
   }
   return "Open rate";
 }
@@ -262,14 +274,7 @@ export default function OpportunitiesPage() {
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-6">
             <Link href="/" className="inline-flex items-center">
-              <Image
-                src="/brand/hira-logo-light.svg"
-                alt="Hira"
-                width={88}
-                height={28}
-                priority
-                className="h-7 w-auto"
-              />
+              <HiraLogo width={88} height={28} priority />
             </Link>
             <nav aria-label="Primary" className="hidden items-center gap-5 sm:flex">
               <Link
@@ -294,6 +299,7 @@ export default function OpportunitiesPage() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            <ThemeToggle variant="compact" className="min-h-11" />
             {privyConfigured ? (
               <HeaderSessionLinks />
             ) : (
@@ -352,7 +358,7 @@ export default function OpportunitiesPage() {
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
                   placeholder="Search titles, skills, or companies..."
-                  className="min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] py-2 pr-3.5 pl-10 text-sm text-[var(--hira-ink)] placeholder:text-[var(--hira-ink-muted)] hover:border-[#A1A1AA]"
+                  className="min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] py-2 pr-3.5 pl-10 text-base md:text-sm text-[var(--hira-ink)] placeholder:text-[var(--hira-ink-muted)] hover:border-[var(--hira-border-hover)]"
                 />
               </div>
 
@@ -420,8 +426,8 @@ export default function OpportunitiesPage() {
                     className={cn(
                       "min-h-9 cursor-pointer rounded-[var(--hira-radius-pill)] border px-3.5 text-xs font-medium transition-colors",
                       jobType === opt.value
-                        ? "border-[var(--hira-ink)] bg-[var(--hira-ink)] text-white"
-                        : "border-[var(--hira-border)] bg-[var(--hira-surface)] text-[var(--hira-ink-secondary)] hover:border-[#A1A1AA] hover:text-[var(--hira-ink)]"
+                        ? "border-[var(--hira-cta-bg)] bg-[var(--hira-cta-bg)] text-[var(--hira-cta-text)]"
+                        : "border-[var(--hira-border)] bg-[var(--hira-surface)] text-[var(--hira-ink-secondary)] hover:border-[var(--hira-border-hover)] hover:text-[var(--hira-ink)]"
                     )}
                   >
                     {opt.label}
@@ -456,7 +462,7 @@ export default function OpportunitiesPage() {
         {error ? (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--hira-radius-card)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-5 text-sm text-[var(--hira-status-error-fg)]"
+            className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--hira-radius-card)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-5 text-sm text-[var(--hira-status-error-fg)]"
           >
             <span>{error}</span>
             <Button variant="outline" size="sm" onClick={() => void fetchOpportunities()}>
@@ -527,23 +533,23 @@ export default function OpportunitiesPage() {
                 return (
                   <aside
                     key={entry.key}
-                    className="col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[#27272A] bg-[#09090B] p-5 text-white md:col-span-4"
+                    className="col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-promo-border)] bg-[var(--hira-promo-bg)] p-5 text-[var(--hira-promo-fg)] md:col-span-4"
                   >
                     <div>
-                      <div className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--hira-radius-control)] bg-[#18181B] text-[#10B981]">
+                      <div className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--hira-radius-control)] bg-[var(--hira-promo-surface)] text-[var(--hira-promo-accent)]">
                         <ActionIcon className="h-4 w-4" aria-hidden="true" />
                       </div>
-                      <h2 className="mt-4 font-display text-lg font-semibold text-white">
+                      <h2 className="mt-4 font-display text-lg font-semibold text-[var(--hira-promo-fg)]">
                         {entry.card.title}
                       </h2>
-                      <p className="mt-1.5 text-sm leading-relaxed text-[#D4D4D8]">
+                      <p className="mt-1.5 text-sm leading-relaxed text-[var(--hira-promo-muted)]">
                         {entry.card.description}
                       </p>
                     </div>
                     <div className="mt-5">
                       <Link
                         href={entry.card.href}
-                        className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[var(--hira-radius-control)] bg-white px-4 py-2 text-sm font-medium text-[#09090B] transition-colors hover:bg-[#E4E4E7]"
+                        className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-promo-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-promo-cta-fg)] transition-colors hover:bg-[var(--hira-promo-cta-hover)]"
                       >
                         <span>{entry.card.ctaLabel}</span>
                         <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -562,7 +568,7 @@ export default function OpportunitiesPage() {
                 <article
                   key={item.id}
                   className={cn(
-                    "flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 transition-colors hover:border-[#A1A1AA]",
+                    "flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 transition-colors hover:border-[var(--hira-border-hover)]",
                     isBounty ? "col-span-12 md:col-span-6" : "col-span-12 md:col-span-4"
                   )}
                 >
@@ -605,7 +611,7 @@ export default function OpportunitiesPage() {
 
                       {isBounty ? (
                         <div className="shrink-0 text-right">
-                          <p className="tabular-money text-xl font-bold text-[var(--hira-accent)]">
+                          <p className="tabular-money text-xl font-bold text-[var(--hira-accent-text)]">
                             {compensation}
                           </p>
                           {isNative ? (

@@ -6,8 +6,15 @@ import { SUPPORTED_TOKEN_SYMBOLS } from "@/config/tokens";
 import { getDb } from "@/db";
 import { opportunities } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
+import { toBigIntUnits } from "@/lib/money";
 import { verifyProofOfFunds } from "@/lib/proof-of-funds";
-import { handleOpportunityApiError, resolveTargetToken } from "../../_lib";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import {
+  convertSamePegUnits,
+  handleOpportunityApiError,
+  resolveOpportunityBudgetToken,
+  resolveTargetToken,
+} from "../../_lib";
 
 const verifyFundsSchema = z
   .object({
@@ -27,6 +34,15 @@ interface RouteContext {
 export async function POST(request: Request, context: RouteContext) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
+    const rate = checkRateLimit({
+      key: `verify-funds:${user.id}`,
+      limit: 10,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
+
     const { id } = await context.params;
     const db = getDb();
 
@@ -85,22 +101,58 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
-    const tokenRes = resolveTargetToken({
-      chainId: parsed.data?.chainId,
-      tokenSymbol: parsed.data?.tokenSymbol,
-      fallbackChainId: user.defaultPayoutChainId ?? 8453,
-      fallbackTokenSymbol: user.defaultPayoutToken ?? null,
+    // Never trust mutable user profile preferences for legacy rows; default to Base USDC (6 decimals).
+    const budgetTokenRes = resolveOpportunityBudgetToken(opp, {
+      chainId: 8453,
+      tokenSymbol: "USDC",
+    });
+    if (!budgetTokenRes.ok) {
+      return NextResponse.json({ error: budgetTokenRes.error }, { status: 400 });
+    }
+
+    const verifyTokenRes = resolveTargetToken({
+      chainId: parsed.data?.chainId ?? budgetTokenRes.token.chainId,
+      tokenSymbol: parsed.data?.tokenSymbol ?? budgetTokenRes.token.symbol,
+      fallbackChainId: budgetTokenRes.token.chainId,
+      fallbackTokenSymbol: budgetTokenRes.token.symbol,
       compensationText: opp.compensationText,
     });
-    if (!tokenRes.ok) {
-      return NextResponse.json({ error: tokenRes.error }, { status: 400 });
+    if (!verifyTokenRes.ok) {
+      return NextResponse.json({ error: verifyTokenRes.error }, { status: 400 });
+    }
+
+    let rawBudgetUnits: bigint;
+    try {
+      rawBudgetUnits = toBigIntUnits(opp.budgetUnits);
+      if (rawBudgetUnits <= 0n) {
+        throw new Error("Budget units must be positive.");
+      }
+    } catch {
+      return NextResponse.json(
+        { error: "This bounty has an invalid budget amount." },
+        { status: 400 }
+      );
+    }
+
+    // Scale required balance to the verification token's decimals and reject cross-peg mismatches.
+    const scaledRequiredRes = convertSamePegUnits({
+      units: rawBudgetUnits,
+      fromToken: budgetTokenRes.token,
+      toToken: verifyTokenRes.token,
+      fromDecimals: budgetTokenRes.decimals,
+    });
+    if (!scaledRequiredRes.ok) {
+      return NextResponse.json(
+        { error: scaledRequiredRes.error },
+        { status: 400 }
+      );
     }
 
     const proof = await verifyProofOfFunds({
       walletAddress: user.walletAddress,
-      chainId: tokenRes.token.chainId,
-      tokenAddress: tokenRes.token.address,
-      requiredUnits: opp.budgetUnits,
+      chainId: verifyTokenRes.token.chainId,
+      tokenAddress: verifyTokenRes.token.address,
+      requiredUnits: scaledRequiredRes.units,
     });
 
     const verifiedAt = proof.verified ? new Date() : null;

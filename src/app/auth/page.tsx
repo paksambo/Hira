@@ -1,29 +1,24 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
 import { AlertCircle, Loader2, Mail, ShieldCheck, Wallet } from "lucide-react";
 import { usePrivyConfigured } from "@/app/providers";
 import { Button } from "@/components/ui/button";
+import { HiraLogo } from "@/components/ui/hira-logo";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 
 function AuthShell({ children }: { children: React.ReactNode }) {
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center bg-[var(--hira-canvas)] px-4 py-12">
       <div className="w-full max-w-[420px] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-8">
-        <div className="mb-6 flex items-center justify-between">
+        <div className="mb-6 flex items-center justify-between gap-2">
           <Link href="/" className="inline-flex items-center">
-            <Image
-              src="/brand/hira-logo-light.svg"
-              alt="Hira"
-              width={88}
-              height={28}
-              priority
-              className="h-7 w-auto"
-            />
+            <HiraLogo width={88} height={28} priority />
           </Link>
+          <ThemeToggle variant="compact" />
         </div>
         {children}
       </div>
@@ -103,7 +98,7 @@ function AuthInner() {
       {error ? (
         <div
           role="alert"
-          className="mt-5 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-error-fg)]"
+          className="mt-5 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-error-fg)]"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{error}</span>
@@ -166,7 +161,7 @@ function UnconfiguredNotice() {
       </h1>
       <div
         role="alert"
-        className="mt-5 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[#FDE68A] bg-[var(--hira-status-pending-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-pending-fg)]"
+        className="mt-5 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-pending-border)] bg-[var(--hira-status-pending-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-pending-fg)]"
       >
         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         <span>

@@ -12,12 +12,14 @@ import {
   RefreshCw,
   Search,
 } from "lucide-react";
+import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { getChainConfig } from "@/config/chains";
 import type { InvoiceMode, MilestoneStatus, PaymentAttemptStatus, PaymentType } from "@/db/schema";
 import { formatTokenAmount } from "@/lib/money";
+import { getAttemptStatusMeta } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 interface TransactionRecord {
@@ -67,24 +69,9 @@ function shortenHash(hash: string): string {
   return `${hash.slice(0, 8)}...${hash.slice(-6)}`;
 }
 
-function StatusBadge({ status }: { status: PaymentAttemptStatus }) {
-  const styles =
-    status === "COMPLETED"
-      ? "border-[var(--hira-accent-border)] bg-[var(--hira-status-paid-bg)] text-[var(--hira-status-paid-fg)]"
-      : status === "SUBMITTED" || status === "BRIDGING"
-        ? "border-[#FDE68A] bg-[var(--hira-status-pending-bg)] text-[var(--hira-status-pending-fg)]"
-        : "border-[#FECACA] bg-[var(--hira-status-error-bg)] text-[var(--hira-status-error-fg)]";
-
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center rounded-[var(--hira-radius-pill)] border px-2.5 py-0.5 text-xs font-medium",
-        styles
-      )}
-    >
-      {status}
-    </span>
-  );
+function AttemptBadge({ status }: { status: PaymentAttemptStatus }) {
+  const meta = getAttemptStatusMeta(status);
+  return <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>;
 }
 
 export default function TransactionsPage() {
@@ -212,7 +199,7 @@ export default function TransactionsPage() {
               className={cn(
                 "min-h-10 rounded-[var(--hira-radius-pill)] px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
                 directionFilter === dir
-                  ? "bg-[var(--hira-ink)] text-white"
+                  ? "bg-[var(--hira-cta-bg)] text-[var(--hira-cta-text)]"
                   : "bg-[var(--hira-subtle)] text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
               )}
             >
@@ -254,7 +241,7 @@ export default function TransactionsPage() {
             placeholder="Search reference or tx hash..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="min-h-10 pl-9 text-sm"
+            className="min-h-10 pl-9 text-base md:text-sm"
           />
         </div>
       </div>
@@ -262,7 +249,7 @@ export default function TransactionsPage() {
       {error ? (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-[var(--hira-radius-card)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] p-4 text-sm text-[var(--hira-status-error-fg)]"
+          className="flex items-start gap-2.5 rounded-[var(--hira-radius-card)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-4 text-sm text-[var(--hira-status-error-fg)]"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{error}</span>
@@ -300,7 +287,10 @@ export default function TransactionsPage() {
           aria-labelledby="tx-table-title"
           className="overflow-x-auto rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)]"
         >
-          <table className="w-full border-collapse text-left text-sm">
+          <table className="w-full border-collapse text-left text-sm max-md:block">
+            <caption className="visually-hidden">
+              Transaction settlement history and PDF receipts
+            </caption>
             <thead className="sticky top-0 z-10 border-b border-[var(--hira-border)] bg-[var(--hira-canvas)] text-xs font-semibold uppercase tracking-wide text-[var(--hira-ink-secondary)] max-md:hidden">
               <tr>
                 <th scope="col" className="px-4 py-3.5">
@@ -320,7 +310,7 @@ export default function TransactionsPage() {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--hira-border)]">
+            <tbody className="divide-y divide-[var(--hira-border)] max-md:block">
               {filtered.map((tx) => {
                 const sourceChain = getChainConfig(tx.sourceChainId);
                 const targetChain = getChainConfig(tx.invoice.targetChainId);
@@ -382,10 +372,7 @@ export default function TransactionsPage() {
                     </th>
 
                     <td className="px-4 py-3.5 align-top max-md:block max-md:px-0 max-md:py-1.5">
-                      <span
-                        aria-hidden="true"
-                        className="mr-2 text-xs font-medium text-[var(--hira-ink-muted)] md:hidden"
-                      >
+                      <span className="mr-2 text-xs font-medium text-[var(--hira-ink-muted)] md:hidden">
                         Amount:
                       </span>
                       <span className="tabular-money font-semibold text-[var(--hira-ink)]">
@@ -397,10 +384,7 @@ export default function TransactionsPage() {
                     </td>
 
                     <td className="px-4 py-3.5 align-top text-xs text-[var(--hira-ink-secondary)] max-md:block max-md:px-0 max-md:py-1.5">
-                      <span
-                        aria-hidden="true"
-                        className="mr-2 font-medium text-[var(--hira-ink-muted)] md:hidden"
-                      >
+                      <span className="mr-2 font-medium text-[var(--hira-ink-muted)] md:hidden">
                         Route:
                       </span>
                       <span className="text-[var(--hira-ink)]">
@@ -413,13 +397,10 @@ export default function TransactionsPage() {
                     </td>
 
                     <td className="px-4 py-3.5 align-top max-md:block max-md:px-0 max-md:py-1.5">
-                      <span
-                        aria-hidden="true"
-                        className="mr-2 text-xs font-medium text-[var(--hira-ink-muted)] md:hidden"
-                      >
+                      <span className="mr-2 text-xs font-medium text-[var(--hira-ink-muted)] md:hidden">
                         Status:
                       </span>
-                      <StatusBadge status={tx.status} />
+                      <AttemptBadge status={tx.status} />
                     </td>
 
                     <td className="px-4 py-3.5 align-top text-right max-md:block max-md:px-0 max-md:pt-2 max-md:text-left">
@@ -451,8 +432,8 @@ export default function TransactionsPage() {
 
                         {tx.status === "COMPLETED" ? (
                           <a
-                            href={`/api/receipt/${encodeURIComponent(tx.id)}`}
-                            className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--hira-accent-hover)]"
+                            href={`/api/receipt/${encodeURIComponent(tx.id)}?slug=${encodeURIComponent(tx.invoice.slug)}`}
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
                           >
                             <Download className="h-3.5 w-3.5" aria-hidden="true" />
                             PDF

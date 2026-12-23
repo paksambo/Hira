@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { PrivyProvider } from "@privy-io/react-auth";
 import { createConfig, WagmiProvider } from "@privy-io/wagmi";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ThemeProvider, useTheme } from "next-themes";
 import { http } from "viem";
 import { arbitrum, base, bsc, mainnet, polygon } from "viem/chains";
 
@@ -25,8 +26,9 @@ export function usePrivyConfigured(): boolean {
   return useContext(PrivyConfiguredContext);
 }
 
-export function Providers({ children }: { children: React.ReactNode }) {
+function AppProviders({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const { resolvedTheme } = useTheme();
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -54,6 +56,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const isDark = resolvedTheme === "dark";
+
   return (
     <PrivyConfiguredContext.Provider value={true}>
       <PrivyProvider
@@ -68,9 +72,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
             },
           },
           appearance: {
-            theme: "light",
-            accentColor: "#059669",
-            logo: "/brand/hira-logo-light.svg",
+            theme: isDark ? "dark" : "light",
+            accentColor: isDark ? "#10B981" : "#047857",
+            logo: isDark
+              ? "/brand/hira-logo-dark.svg"
+              : "/brand/hira-logo-light.svg",
             walletChainType: "ethereum-only",
           },
         }}
@@ -80,5 +86,18 @@ export function Providers({ children }: { children: React.ReactNode }) {
         </QueryClientProvider>
       </PrivyProvider>
     </PrivyConfiguredContext.Provider>
+  );
+}
+
+export function Providers({ children }: { children: React.ReactNode }) {
+  return (
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="system"
+      enableSystem
+      disableTransitionOnChange
+    >
+      <AppProviders>{children}</AppProviders>
+    </ThemeProvider>
   );
 }

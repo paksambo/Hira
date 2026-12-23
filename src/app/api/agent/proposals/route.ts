@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -78,14 +78,17 @@ export async function POST(request: Request) {
     const safety = await verifySafeUrl(data.portfolioUrl);
     if (!safety.safe || !safety.normalizedUrl) {
       const isUnconfigured = safety.reason === "SAFETY_SCAN_UNCONFIGURED";
+      const isPending = safety.reason === "SAFETY_SCAN_PENDING";
       return NextResponse.json(
         {
           error: isUnconfigured
             ? "URL safety verification service is not configured."
-            : "Portfolio URL failed allowlist or safety verification.",
+            : isPending
+              ? "Portfolio URL was submitted for safety scanning and is still pending verification. Retry shortly."
+              : "Portfolio URL failed allowlist or safety verification.",
           reason: safety.reason,
         },
-        { status: isUnconfigured ? 503 : 400 }
+        { status: isUnconfigured || isPending ? 503 : 400 }
       );
     }
 
@@ -139,6 +142,24 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "You cannot submit a proposal to your own opportunity." },
         { status: 409 }
+      );
+    }
+
+    const existingProposals = await db
+      .select({ id: proposals.id })
+      .from(proposals)
+      .where(
+        and(
+          eq(proposals.opportunityId, opportunity.id),
+          eq(proposals.talentId, user.id)
+        )
+      )
+      .limit(1);
+
+    if (existingProposals.length > 0) {
+      return NextResponse.json(
+        { error: "You have already submitted a proposal to this contract." },
+        { status: 409, headers: { "Cache-Control": "no-store" } }
       );
     }
 

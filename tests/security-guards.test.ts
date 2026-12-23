@@ -164,7 +164,12 @@ describe("URL allowlist & safety scan (T-07)", () => {
         JSON.stringify({
           data: {
             attributes: {
-              last_analysis_stats: { malicious: 0, suspicious: 0 },
+              last_analysis_stats: {
+                malicious: 0,
+                suspicious: 0,
+                harmless: 55,
+                undetected: 12,
+              },
             },
           },
         }),
@@ -191,33 +196,114 @@ describe("URL allowlist & safety scan (T-07)", () => {
     expect(res.reason).toBe("SAFETY_SCAN_FAILED");
   });
 
-  it("submits unindexed URLs to VirusTotal on 404 and fails closed if submission fails (OFF-03)", async () => {
-    const vtFetcher = vi
+  it("polls VirusTotal analysis on 404, fails closed while pending/flagged, and passes only when verified clean (F-04 / OFF-03)", async () => {
+    // Case 1: 404 -> submitted -> analysis still queued -> fail closed (SAFETY_SCAN_PENDING)
+    const pendingFetcher = vi
       .fn()
       .mockResolvedValueOnce(new Response("not found", { status: 404 }))
       .mockResolvedValueOnce(
         new Response(
-          JSON.stringify({ data: { type: "analysis", id: "an_123" } }),
+          JSON.stringify({ data: { type: "analysis", id: "an_pending" } }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: { attributes: { status: "queued" } },
+          }),
           { status: 200 }
         )
       );
 
-    const submitted = await verifySafeUrl("https://github.com/org/new-release", {
-      fetcher: vtFetcher as unknown as typeof fetch,
+    const pending = await verifySafeUrl("https://github.com/org/new-release?cb=123", {
+      fetcher: pendingFetcher as unknown as typeof fetch,
       safeBrowsingApiKey: "",
       virusTotalApiKey: "vt-key",
+      virusTotalPollAttempts: 1,
+      virusTotalPollDelayMs: 0,
     });
 
-    expect(submitted.safe).toBe(true);
-    expect(submitted.scanStatus).toBe("SUBMITTED_FOR_SCAN");
-    expect(vtFetcher).toHaveBeenCalledTimes(2);
-    expect(vtFetcher.mock.calls[1]?.[0]).toBe(
+    expect(pending.safe).toBe(false);
+    expect(pending.reason).toBe("SAFETY_SCAN_PENDING");
+    expect(pending.scanStatus).toBe("SUBMITTED_FOR_SCAN");
+    expect(pendingFetcher).toHaveBeenCalledTimes(3);
+    expect(pendingFetcher.mock.calls[1]?.[0]).toBe(
       "https://www.virustotal.com/api/v3/urls"
     );
-    expect(vtFetcher.mock.calls[1]?.[1]).toMatchObject({
-      method: "POST",
-    });
+    expect(pendingFetcher.mock.calls[2]?.[0]).toBe(
+      "https://www.virustotal.com/api/v3/analyses/an_pending"
+    );
 
+    // Case 2: 404 -> submitted -> analysis completes malicious -> blocked (UNSAFE_URL)
+    const maliciousFetcher = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("not found", { status: 404 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ data: { type: "analysis", id: "an_bad" } }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: {
+              attributes: {
+                status: "completed",
+                stats: { malicious: 1, suspicious: 0, harmless: 40, undetected: 10 },
+              },
+            },
+          }),
+          { status: 200 }
+        )
+      );
+
+    const malicious = await verifySafeUrl("https://github.com/org/phish?v=999", {
+      fetcher: maliciousFetcher as unknown as typeof fetch,
+      safeBrowsingApiKey: "",
+      virusTotalApiKey: "vt-key",
+      virusTotalPollAttempts: 2,
+      virusTotalPollDelayMs: 0,
+    });
+    expect(malicious.safe).toBe(false);
+    expect(malicious.reason).toBe("UNSAFE_URL");
+
+    // Case 3: 404 -> submitted -> analysis completes clean -> allowed (VERIFIED)
+    const cleanFetcher = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("not found", { status: 404 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ data: { type: "analysis", id: "an_ok" } }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: {
+              attributes: {
+                status: "completed",
+                stats: { malicious: 0, suspicious: 0, harmless: 55, undetected: 12 },
+              },
+            },
+          }),
+          { status: 200 }
+        )
+      );
+
+    const clean = await verifySafeUrl("https://github.com/org/verified-release", {
+      fetcher: cleanFetcher as unknown as typeof fetch,
+      safeBrowsingApiKey: "",
+      virusTotalApiKey: "vt-key",
+      virusTotalPollAttempts: 2,
+      virusTotalPollDelayMs: 0,
+    });
+    expect(clean.safe).toBe(true);
+    expect(clean.scanStatus).toBe("VERIFIED");
+
+    // Case 4: Submit fails -> SAFETY_SCAN_FAILED
     const failedSubmitFetcher = vi
       .fn()
       .mockResolvedValueOnce(new Response("not found", { status: 404 }))
@@ -227,10 +313,40 @@ describe("URL allowlist & safety scan (T-07)", () => {
       fetcher: failedSubmitFetcher as unknown as typeof fetch,
       safeBrowsingApiKey: "",
       virusTotalApiKey: "vt-key",
+      virusTotalPollAttempts: 1,
+      virusTotalPollDelayMs: 0,
     });
 
     expect(failed.safe).toBe(false);
     expect(failed.reason).toBe("SAFETY_SCAN_FAILED");
+
+    // Case 5 (F-04 Bagian 2): 200 OK with all-zero last_analysis_stats (just submitted, scan not finished) -> fail closed
+    const zeroStatsFetcher = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: {
+              attributes: {
+                last_analysis_stats: {
+                  malicious: 0,
+                  suspicious: 0,
+                  harmless: 0,
+                  undetected: 0,
+                },
+              },
+            },
+          }),
+          { status: 200 }
+        )
+    );
+    const zeroStats = await verifySafeUrl("https://github.com/org/fresh-url?v=1", {
+      fetcher: zeroStatsFetcher as unknown as typeof fetch,
+      safeBrowsingApiKey: "",
+      virusTotalApiKey: "vt-key",
+    });
+    expect(zeroStats.safe).toBe(false);
+    expect(zeroStats.reason).toBe("SAFETY_SCAN_PENDING");
+    expect(zeroStats.scanStatus).toBe("SUBMITTED_FOR_SCAN");
   });
 
   it("fails closed when scanner keys are missing in required/production mode (OFF-03)", async () => {

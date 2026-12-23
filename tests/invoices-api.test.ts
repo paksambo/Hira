@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoices, milestones, paymentAttempts } from "@/db/schema";
+import { resetRateLimiterForTests } from "@/lib/rate-limit";
 
 const TEST_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const USER_1 = {
@@ -82,6 +83,7 @@ function createFakeDb() {
 
 const mocks = vi.hoisted(() => ({
   getOrCreateAuthenticatedUser: vi.fn(),
+  getOptionalUser: vi.fn(),
   verifySafeUrl: vi.fn(),
   getDb: vi.fn(),
 }));
@@ -91,6 +93,16 @@ vi.mock("@/lib/auth", async () => {
   return {
     ...actual,
     getOrCreateAuthenticatedUser: mocks.getOrCreateAuthenticatedUser,
+  };
+});
+
+vi.mock("@/app/api/opportunities/_lib", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/app/api/opportunities/_lib")
+  >("@/app/api/opportunities/_lib");
+  return {
+    ...actual,
+    getOptionalUser: mocks.getOptionalUser,
   };
 });
 
@@ -110,10 +122,12 @@ describe("Invoices API (T-11)", () => {
   let fakeDb: ReturnType<typeof createFakeDb>;
 
   beforeEach(() => {
+    resetRateLimiterForTests();
     process.env.HANDOVER_ENCRYPTION_KEY = TEST_KEY;
     fakeDb = createFakeDb();
     mocks.getDb.mockReturnValue(fakeDb);
     mocks.getOrCreateAuthenticatedUser.mockResolvedValue(USER_1);
+    mocks.getOptionalUser.mockResolvedValue(null);
     mocks.verifySafeUrl.mockImplementation(async (url: string) => {
       if (url.startsWith("https://github.com/")) {
         return { safe: true, normalizedUrl: url, hostname: "github.com", scanStatus: "VERIFIED" };
@@ -260,5 +274,102 @@ describe("Invoices API (T-11)", () => {
     expect(listJson.stats.totalSettledUnits).toBe("200000000");
     expect(listJson.stats.pendingUnits).toBe("300000000");
     expect(listJson.stats.activeCount).toBe(1);
+  });
+
+  it("F-01 / F-05 regression: isolates third-party invoices from created/pendingUnits and gates opportunity handover decryption", async () => {
+    // User A creates a $500,000 invoice addressed to USER_1's wallet
+    fakeDb.store.invoices.push({
+      id: "inv_spam",
+      slug: "spam_slug",
+      creatorId: "user_attacker",
+      opportunityId: "opp_bounty_1",
+      mode: "INVOICE",
+      paymentType: "FULL",
+      title: "Unsolicited $500k Invoice",
+      description: null,
+      recipientAddress: USER_1.walletAddress.toLowerCase(),
+      targetChainId: 8453,
+      targetTokenAddress: BASE_USDC,
+      targetTokenSymbol: "USDC",
+      targetTokenDecimals: 6,
+      totalAmountUnits: "500000000000",
+      status: "AWAITING_PAYMENT",
+      expiresAt: new Date(Date.now() + 86_400_000),
+      createdAt: new Date(),
+    });
+    fakeDb.store.milestones.push({
+      id: "ms_spam",
+      invoiceId: "inv_spam",
+      sequenceOrder: 1,
+      title: "Fake Milestone",
+      amountUnits: "500000000000",
+      status: "AWAITING_PAYMENT",
+      handoverCiphertext: null,
+      handoverIv: null,
+      handoverAuthTag: null,
+      unlockedAt: null,
+    });
+
+    // F-05: USER_1's GET /api/invoices must NOT include it in `created` or inflate `pendingUnits`/`activeCount`
+    const listRes = await listInvoices(new Request("http://localhost/api/invoices"));
+    expect(listRes.status).toBe(200);
+    const listJson = await listRes.json();
+    expect(listJson.created).toHaveLength(0);
+    expect(listJson.received).toHaveLength(1);
+    expect(listJson.stats.pendingUnits).toBe("0");
+    expect(listJson.stats.activeCount).toBe(0);
+
+    // F-01: Opportunity-linked invoice with COMPLETED handover hides handover from unauthenticated viewers
+    const createdReq = new Request("http://localhost/api/invoices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "INVOICE",
+        paymentType: "FULL",
+        title: "Bounty Payout",
+        opportunityId: "opp_bounty_2",
+        recipientAddress: "0x2222222222222222222222222222222222222222",
+        targetChainId: 8453,
+        targetTokenAddress: BASE_USDC,
+        amountUnits: "100000000",
+        handoverUrl: "https://github.com/hira/bounty-master",
+        handoverNote: "secret-pass",
+      }),
+    });
+    const createdRes = await createInvoice(createdReq);
+    expect(createdRes.status).toBe(201);
+    const { invoice: bountyInv } = await createdRes.json();
+    const bountyMs = fakeDb.store.milestones.find(
+      (m) => m.invoiceId === bountyInv.id
+    )!;
+    bountyMs.status = "COMPLETED";
+
+    // Filter mock to return the bounty invoice by slug
+    fakeDb.store.invoices.splice(0, 1);
+    fakeDb.store.milestones.splice(0, 1);
+
+    // Anonymous viewer -> handover is null and handoverRequiresAuth is true
+    mocks.getOptionalUser.mockResolvedValueOnce(null);
+    const anonRes = await getInvoiceBySlug(
+      new Request(`http://localhost/api/invoices/${bountyInv.slug}`),
+      { params: Promise.resolve({ slug: bountyInv.slug }) }
+    );
+    const anonJson = await anonRes.json();
+    expect(anonJson.milestones[0].handover).toBeNull();
+    expect(anonJson.milestones[0].handoverRequiresAuth).toBe(true);
+
+    // Authorized creator -> handover decrypted
+    mocks.getOptionalUser.mockResolvedValueOnce(USER_1);
+    const creatorRes = await getInvoiceBySlug(
+      new Request(`http://localhost/api/invoices/${bountyInv.slug}`, {
+        headers: { Authorization: "Bearer creator" },
+      }),
+      { params: Promise.resolve({ slug: bountyInv.slug }) }
+    );
+    const creatorJson = await creatorRes.json();
+    expect(creatorJson.milestones[0].handover).toEqual({
+      url: "https://github.com/hira/bounty-master",
+      note: "secret-pass",
+    });
   });
 });

@@ -73,6 +73,30 @@ export function sumMilestoneUnits(amounts: readonly (bigint | string)[]): bigint
   return total;
 }
 
+/**
+ * Converts integer base units between two decimal precisions for same-peg assets.
+ * Uses ceiling rounding by default so required payout/verification amounts never round down.
+ */
+export function scaleTokenUnits(
+  units: bigint | string,
+  fromDecimals: number,
+  toDecimals: number,
+  rounding: "ceil" | "floor" = "ceil"
+): bigint {
+  assertValidDecimals(fromDecimals);
+  assertValidDecimals(toDecimals);
+  const value = toBigIntUnits(units);
+  if (fromDecimals === toDecimals) return value;
+  if (toDecimals > fromDecimals) {
+    return value * 10n ** BigInt(toDecimals - fromDecimals);
+  }
+  const factor = 10n ** BigInt(fromDecimals - toDecimals);
+  if (rounding === "floor") {
+    return value / factor;
+  }
+  return value === 0n ? 0n : (value + factor - 1n) / factor;
+}
+
 export interface FeeBreakdown {
   readonly baseUnits: bigint;
   readonly feeBps: number;

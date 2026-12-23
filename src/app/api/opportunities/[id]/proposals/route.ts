@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -7,6 +7,7 @@ import { SUPPORTED_TOKEN_SYMBOLS } from "@/config/tokens";
 import { getDb } from "@/db";
 import { opportunities, proposals } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { verifySafeUrl } from "@/lib/url-safety";
 import {
   handleOpportunityApiError,
@@ -46,6 +47,15 @@ interface RouteContext {
 export async function POST(request: Request, context: RouteContext) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
+    const rate = checkRateLimit({
+      key: `proposals-create:${user.id}`,
+      limit: 15,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
+
     const { id } = await context.params;
     const db = getDb();
 
@@ -64,6 +74,12 @@ export async function POST(request: Request, context: RouteContext) {
         { status: 400 }
       );
     }
+    if (opp.creatorId === user.id) {
+      return NextResponse.json(
+        { error: "You cannot submit a proposal to your own contract." },
+        { status: 409 }
+      );
+    }
     if (opp.status !== "ACTIVE") {
       return NextResponse.json(
         { error: "This contract is no longer accepting proposals." },
@@ -73,6 +89,21 @@ export async function POST(request: Request, context: RouteContext) {
     if (opp.deadlineAt && opp.deadlineAt.getTime() <= Date.now()) {
       return NextResponse.json(
         { error: "This contract proposal deadline has passed." },
+        { status: 409 }
+      );
+    }
+
+    const existingProposals = await db
+      .select({ id: proposals.id })
+      .from(proposals)
+      .where(
+        and(eq(proposals.opportunityId, opp.id), eq(proposals.talentId, user.id))
+      )
+      .limit(1);
+
+    if (existingProposals.length > 0) {
+      return NextResponse.json(
+        { error: "You have already submitted a proposal to this contract." },
         { status: 409 }
       );
     }
@@ -99,20 +130,26 @@ export async function POST(request: Request, context: RouteContext) {
     if (!portfolioCheck.safe || !portfolioCheck.normalizedUrl) {
       const isUnconfigured =
         portfolioCheck.reason === "SAFETY_SCAN_UNCONFIGURED";
+      const isPending = portfolioCheck.reason === "SAFETY_SCAN_PENDING";
       return NextResponse.json(
         {
           error: isUnconfigured
             ? "URL safety verification service is not configured."
-            : "Portfolio link must be an allowlisted, verified safe HTTPS URL.",
+            : isPending
+              ? "Portfolio link was submitted for safety scanning and is still pending verification. Retry shortly."
+              : "Portfolio link must be an allowlisted, verified safe HTTPS URL.",
           reason: portfolioCheck.reason,
         },
-        { status: isUnconfigured ? 503 : 400 }
+        { status: isUnconfigured || isPending ? 503 : 400 }
       );
     }
 
     const tokenRes = resolveTargetToken({
       chainId: parsed.data.chainId,
       tokenSymbol: parsed.data.tokenSymbol,
+      fallbackChainId: opp.budgetChainId ?? user.defaultPayoutChainId,
+      fallbackTokenSymbol: opp.budgetTokenSymbol ?? user.defaultPayoutToken,
+      compensationText: opp.compensationText,
     });
     if (!tokenRes.ok) {
       return NextResponse.json({ error: tokenRes.error }, { status: 400 });

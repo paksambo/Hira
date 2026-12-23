@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -6,12 +6,14 @@ import { getDb } from "@/db";
 import { opportunities, submissions } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
 import { encryptHandover, sha256Hex } from "@/lib/crypto";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { verifySafeUrl } from "@/lib/url-safety";
 import { handleOpportunityApiError } from "../../_lib";
 
 const DATA_IMAGE_URI_REGEX =
   /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
 const MAX_DATA_URI_LENGTH = 1_500_000;
+const MAX_SUBMISSIONS_PER_USER_PER_BOUNTY = 3;
 
 const submissionSchema = z.object({
   previewUrl: z.string().trim().min(1, "Preview URL or watermarked image is required."),
@@ -27,6 +29,15 @@ interface RouteContext {
 export async function POST(request: Request, context: RouteContext) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
+    const rate = checkRateLimit({
+      key: `submissions-create:${user.id}`,
+      limit: 10,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
+
     const { id } = await context.params;
     const db = getDb();
 
@@ -45,6 +56,12 @@ export async function POST(request: Request, context: RouteContext) {
         { status: 400 }
       );
     }
+    if (opp.creatorId === user.id) {
+      return NextResponse.json(
+        { error: "You cannot submit work to your own bounty." },
+        { status: 409 }
+      );
+    }
     if (opp.status !== "ACTIVE") {
       return NextResponse.json(
         { error: "This bounty is no longer accepting submissions." },
@@ -54,6 +71,25 @@ export async function POST(request: Request, context: RouteContext) {
     if (opp.deadlineAt && opp.deadlineAt.getTime() <= Date.now()) {
       return NextResponse.json(
         { error: "This bounty submission deadline has passed." },
+        { status: 409 }
+      );
+    }
+
+    const existingUserSubmissions = await db
+      .select({ id: submissions.id })
+      .from(submissions)
+      .where(
+        and(
+          eq(submissions.opportunityId, opp.id),
+          eq(submissions.talentId, user.id)
+        )
+      );
+
+    if (existingUserSubmissions.length >= MAX_SUBMISSIONS_PER_USER_PER_BOUNTY) {
+      return NextResponse.json(
+        {
+          error: `You have reached the maximum of ${MAX_SUBMISSIONS_PER_USER_PER_BOUNTY} submissions for this bounty.`,
+        },
         { status: 409 }
       );
     }
@@ -97,14 +133,17 @@ export async function POST(request: Request, context: RouteContext) {
       if (!previewCheck.safe || !previewCheck.normalizedUrl) {
         const isUnconfigured =
           previewCheck.reason === "SAFETY_SCAN_UNCONFIGURED";
+        const isPending = previewCheck.reason === "SAFETY_SCAN_PENDING";
         return NextResponse.json(
           {
             error: isUnconfigured
               ? "URL safety verification service is not configured."
-              : "Preview link must be an allowlisted, verified safe HTTPS URL.",
+              : isPending
+                ? "Preview link was submitted for safety scanning and is still pending verification. Retry shortly."
+                : "Preview link must be an allowlisted, verified safe HTTPS URL.",
             reason: previewCheck.reason,
           },
-          { status: isUnconfigured ? 503 : 400 }
+          { status: isUnconfigured || isPending ? 503 : 400 }
         );
       }
       normalizedPreviewUrl = previewCheck.normalizedUrl;
@@ -113,14 +152,17 @@ export async function POST(request: Request, context: RouteContext) {
     const masterCheck = await verifySafeUrl(masterUrl);
     if (!masterCheck.safe || !masterCheck.normalizedUrl) {
       const isUnconfigured = masterCheck.reason === "SAFETY_SCAN_UNCONFIGURED";
+      const isPending = masterCheck.reason === "SAFETY_SCAN_PENDING";
       return NextResponse.json(
         {
           error: isUnconfigured
             ? "URL safety verification service is not configured."
-            : "Master file link must be an allowlisted, verified safe HTTPS URL.",
+            : isPending
+              ? "Master file link was submitted for safety scanning and is still pending verification. Retry shortly."
+              : "Master file link must be an allowlisted, verified safe HTTPS URL.",
           reason: masterCheck.reason,
         },
-        { status: isUnconfigured ? 503 : 400 }
+        { status: isUnconfigured || isPending ? 503 : 400 }
       );
     }
 

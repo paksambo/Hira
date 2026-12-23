@@ -1,41 +1,69 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
-/* Hira UI/UX Design Tokens (v0.1) — synced from Assets/ui-ux/hira-tokens.css */
+/* Hira UI/UX Design Tokens (v0.1) - canonical source documented in DESIGN.md */
 :root {
+  color-scheme: light dark;
+
   /* 60% Surfaces */
   --hira-canvas: #FAFAFA;
   --hira-surface: #FFFFFF;
   --hira-subtle: #F4F4F5;
   --hira-border: #E4E4E7;
+  --hira-border-hover: #A1A1AA;
+  --hira-indicator-idle: #D4D4D8;
+  --hira-backdrop: rgb(9 9 11 / 0.45);
 
   /* 30% Ink & Primary Action */
   --hira-ink: #09090B;
   --hira-ink-secondary: #52525B;
-  --hira-ink-muted: #71717A;
+  --hira-ink-muted: #5E5E66;
   --hira-cta-bg: #09090B;
   --hira-cta-hover: #27272A;
   --hira-cta-text: #FFFFFF;
 
-  /* 10% Brand Settlement Accent */
+  /* 10% Brand Settlement Accent (WCAG AA separated text/bg tokens) */
   --hira-accent: #059669;
-  --hira-accent-hover: #047857;
+  --hira-accent-text: #047857;
+  --hira-accent-bg: #047857;
+  --hira-accent-hover: #065F46;
+  --hira-accent-fg: #FFFFFF;
   --hira-accent-soft: #ECFDF5;
   --hira-accent-border: #A7F3D0;
 
   /* Semantic Status */
   --hira-status-paid-bg: #ECFDF5;
   --hira-status-paid-fg: #065F46;
+  --hira-status-paid-border: #A7F3D0;
   --hira-status-pending-bg: #FFFBEB;
   --hira-status-pending-fg: #92400E;
+  --hira-status-pending-border: #FDE68A;
+  --hira-status-pending-bar: #D97706;
   --hira-status-error-bg: #FEF2F2;
   --hira-status-error-fg: #991B1B;
+  --hira-status-error-border: #FECACA;
+  --hira-status-error-bar: #DC2626;
   --hira-status-locked-bg: #F4F4F5;
   --hira-status-locked-fg: #3F3F46;
+  --hira-status-locked-border: #E4E4E7;
+  --hira-danger-text: #B91C1C;
 
-  /* Radii & Spacing */
+  /* Inverted Promo Action Card */
+  --hira-promo-bg: #09090B;
+  --hira-promo-surface: #18181B;
+  --hira-promo-border: #27272A;
+  --hira-promo-fg: #FFFFFF;
+  --hira-promo-muted: #D4D4D8;
+  --hira-promo-accent: #34D399;
+  --hira-promo-cta-bg: #FFFFFF;
+  --hira-promo-cta-hover: #E4E4E7;
+  --hira-promo-cta-fg: #09090B;
+
+  /* Radii & Scrollbar */
   --hira-radius-card: 12px;
   --hira-radius-control: 8px;
   --hira-radius-pill: 9999px;
+  --hira-scrollbar-thumb: #D4D4D8;
 
   /* shadcn/ui semantic bridge */
   --background: var(--hira-canvas);
@@ -51,7 +79,7 @@
   --muted: var(--hira-subtle);
   --muted-foreground: var(--hira-ink-muted);
   --accent: var(--hira-accent-soft);
-  --accent-foreground: var(--hira-accent);
+  --accent-foreground: var(--hira-accent-text);
   --destructive: #DC2626;
   --destructive-foreground: #FFFFFF;
   --border: var(--hira-border);
@@ -60,28 +88,72 @@
   --radius: 0.5rem;
 }
 
+.light {
+  color-scheme: light;
+}
+
 .dark {
+  color-scheme: dark;
+
   --hira-canvas: #09090B;
   --hira-surface: #111114;
   --hira-subtle: #18181B;
   --hira-border: #27272A;
+  --hira-border-hover: #52525B;
+  --hira-indicator-idle: #52525B;
+  --hira-backdrop: rgb(0 0 0 / 0.65);
+
   --hira-ink: #FAFAFA;
-  --hira-ink-secondary: #A1A1AA;
-  --hira-ink-muted: #71717A;
+  --hira-ink-secondary: #D4D4D8;
+  --hira-ink-muted: #A1A1AA;
   --hira-cta-bg: #FAFAFA;
   --hira-cta-hover: #E4E4E7;
   --hira-cta-text: #09090B;
+
   --hira-accent: #10B981;
-  --hira-accent-hover: #059669;
-  --hira-accent-soft: #064E3B;
+  --hira-accent-text: #34D399;
+  --hira-accent-bg: #10B981;
+  --hira-accent-hover: #34D399;
+  --hira-accent-fg: #052E16;
+  --hira-accent-soft: #052E16;
   --hira-accent-border: #065F46;
+
+  --hira-status-paid-bg: #052E16;
+  --hira-status-paid-fg: #6EE7B7;
+  --hira-status-paid-border: #065F46;
+  --hira-status-pending-bg: #451A03;
+  --hira-status-pending-fg: #FDE68A;
+  --hira-status-pending-border: #92400E;
+  --hira-status-pending-bar: #F59E0B;
+  --hira-status-error-bg: #450A0A;
+  --hira-status-error-fg: #FCA5A5;
+  --hira-status-error-border: #991B1B;
+  --hira-status-error-bar: #EF4444;
+  --hira-status-locked-bg: #27272A;
+  --hira-status-locked-fg: #D4D4D8;
+  --hira-status-locked-border: #3F3F46;
+  --hira-danger-text: #F87171;
+
+  --hira-promo-bg: #18181B;
+  --hira-promo-surface: #27272A;
+  --hira-promo-border: #3F3F46;
+  --hira-promo-fg: #FAFAFA;
+  --hira-promo-muted: #D4D4D8;
+  --hira-promo-accent: #34D399;
+  --hira-promo-cta-bg: #FAFAFA;
+  --hira-promo-cta-hover: #E4E4E7;
+  --hira-promo-cta-fg: #09090B;
+
+  --hira-scrollbar-thumb: #3F3F46;
+  --destructive: #EF4444;
+  --destructive-foreground: #FAFAFA;
 }
 
 @theme inline {
+  /* Hira semantic tokens */
   --color-canvas: var(--hira-canvas);
   --color-surface: var(--hira-surface);
   --color-subtle: var(--hira-subtle);
-  --color-border: var(--hira-border);
   --color-ink: var(--hira-ink);
   --color-ink-secondary: var(--hira-ink-secondary);
   --color-ink-muted: var(--hira-ink-muted);
@@ -89,9 +161,37 @@
   --color-cta-hover: var(--hira-cta-hover);
   --color-cta-text: var(--hira-cta-text);
   --color-emerald-brand: var(--hira-accent);
+  --color-emerald-brand-text: var(--hira-accent-text);
+  --color-emerald-brand-bg: var(--hira-accent-bg);
   --color-emerald-brand-hover: var(--hira-accent-hover);
   --color-emerald-soft: var(--hira-accent-soft);
   --color-emerald-border: var(--hira-accent-border);
+
+  /* shadcn/ui semantic tokens */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: var(--hira-radius-card);
+
   --font-display: var(--font-plus-jakarta-sans), "Plus Jakarta Sans", system-ui, sans-serif;
   --font-sans: var(--font-inter), "Inter", system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, monospace;
@@ -104,9 +204,9 @@
     font-family: var(--font-sans);
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
-    accent-color: var(--hira-accent);
+    accent-color: var(--hira-accent-bg);
     caret-color: var(--hira-ink);
-    scrollbar-color: #D4D4D8 transparent;
+    scrollbar-color: var(--hira-scrollbar-thumb) transparent;
     scrollbar-width: thin;
   }
 
@@ -132,7 +232,31 @@
     text-underline-offset: 0.2em;
   }
 
-  :where(a:any-link, button, input, select, textarea, [tabindex]):focus-visible {
+  a[href],
+  button:not(:disabled),
+  select:not(:disabled),
+  summary,
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  textarea:disabled {
+    cursor: not-allowed;
+  }
+
+  :where(
+      a:any-link,
+      button,
+      input,
+      select,
+      textarea,
+      [tabindex]:not([tabindex="-1"])
+    ):focus-visible {
     outline: 2px solid var(--hira-ink);
     outline-offset: 2px;
   }
@@ -140,7 +264,7 @@
   input:user-invalid,
   select:user-invalid,
   textarea:user-invalid {
-    border-color: #DC2626;
+    border-color: var(--destructive);
   }
 }
 
@@ -159,4 +283,26 @@
   padding: 0 !important;
   border: 0 !important;
   white-space: nowrap !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+
+  .animate-pulse {
+    animation: none !important;
+    opacity: 0.72;
+  }
+
+  .animate-spin {
+    animation: none !important;
+  }
 }

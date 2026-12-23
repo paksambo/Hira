@@ -121,6 +121,9 @@ export const opportunities = pgTable(
     compensationText: text("compensation_text"),
     // Monetary values stored strictly as TEXT base units (BigInt), never floating-point.
     budgetUnits: text("budget_units"),
+    budgetChainId: integer("budget_chain_id"),
+    budgetTokenSymbol: text("budget_token_symbol"),
+    budgetDecimals: integer("budget_decimals"),
     fundsVerified: boolean("funds_verified").notNull().default(false),
     fundsVerifiedAt: timestamp("funds_verified_at", { withTimezone: true }),
     deadlineAt: timestamp("deadline_at", { withTimezone: true }),

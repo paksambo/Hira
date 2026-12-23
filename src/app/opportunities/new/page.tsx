@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Image from "next/image";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
@@ -16,7 +15,11 @@ import {
 } from "lucide-react";
 import { usePrivyConfigured } from "@/app/providers";
 import { Button } from "@/components/ui/button";
+import { HiraLogo } from "@/components/ui/hira-logo";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { CHAIN_LIST, type SupportedChainId } from "@/config/chains";
 import {
   getTokensForChain,
@@ -34,16 +37,10 @@ function NewOpportunityShell({ children }: { children: React.ReactNode }) {
       <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3.5 sm:px-6">
           <Link href="/" className="inline-flex items-center">
-            <Image
-              src="/brand/hira-logo-light.svg"
-              alt="Hira"
-              width={88}
-              height={28}
-              priority
-              className="h-7 w-auto"
-            />
+            <HiraLogo width={88} height={28} priority />
           </Link>
           <div className="flex items-center gap-3">
+            <ThemeToggle variant="compact" />
             <Link
               href="/opportunities"
               className="inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
@@ -82,6 +79,18 @@ function NewOpportunityInner() {
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{
+    companyName?: string;
+    title?: string;
+    description?: string;
+    budgetAmount?: string;
+  }>({});
+
+  const formErrorRef = useRef<HTMLDivElement>(null);
+  const companyRef = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
+  const budgetRef = useRef<HTMLInputElement>(null);
 
   const availableTokens = getTokensForChain(chainId);
 
@@ -128,44 +137,61 @@ function NewOpportunityInner() {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
+    setFieldErrors({});
 
-    if (title.trim().length < 4) {
-      setFormError("Enter a clear opportunity title (at least 4 characters).");
+    if (companyName.trim().length < 2) {
+      const msg = "Enter your company or organization name.";
+      setFieldErrors({ companyName: msg });
+      setFormError(msg);
+      companyRef.current?.focus();
       return;
     }
-    if (companyName.trim().length < 2) {
-      setFormError("Enter your company or organization name.");
+    if (title.trim().length < 4) {
+      const msg = "Enter a clear opportunity title (at least 4 characters).";
+      setFieldErrors({ title: msg });
+      setFormError(msg);
+      titleRef.current?.focus();
       return;
     }
     if (description.trim().length < 20) {
-      setFormError(
-        "Provide a clear brief and acceptance expectations (at least 20 characters)."
-      );
+      const msg =
+        "Provide a clear brief and acceptance expectations (at least 20 characters).";
+      setFieldErrors({ description: msg });
+      setFormError(msg);
+      descriptionRef.current?.focus();
       return;
     }
 
     const selectedToken = availableTokens.find((t) => t.symbol === tokenSymbol);
     if (!selectedToken) {
       setFormError("Select a supported settlement asset.");
+      requestAnimationFrame(() => formErrorRef.current?.focus());
       return;
     }
 
     const trimmedBudget = budgetAmount.trim();
     if (!trimmedBudget) {
-      setFormError("Enter a reward or target budget amount.");
+      const msg = "Enter a reward or target budget amount.";
+      setFieldErrors({ budgetAmount: msg });
+      setFormError(msg);
+      budgetRef.current?.focus();
       return;
     }
 
     try {
       const units = parseTokenAmount(trimmedBudget, selectedToken.decimals);
       if (units <= 0n) {
-        setFormError("Budget amount must be greater than zero.");
+        const msg = "Budget amount must be greater than zero.";
+        setFieldErrors({ budgetAmount: msg });
+        setFormError(msg);
+        budgetRef.current?.focus();
         return;
       }
     } catch {
-      setFormError(
-        `Enter a valid ${selectedToken.symbol} amount (up to ${selectedToken.decimals} decimals).`
-      );
+      const msg = `Enter a valid ${selectedToken.symbol} amount (up to ${selectedToken.decimals} decimals).`;
+      setFieldErrors({ budgetAmount: msg });
+      setFormError(msg);
+      budgetRef.current?.focus();
       return;
     }
 
@@ -213,6 +239,7 @@ function NewOpportunityInner() {
       if (!res.ok || !data.opportunity) {
         setFormError(data.error ?? "Unable to publish opportunity.");
         setSubmitting(false);
+        requestAnimationFrame(() => formErrorRef.current?.focus());
         return;
       }
 
@@ -220,6 +247,7 @@ function NewOpportunityInner() {
     } catch {
       setFormError("Network error while publishing opportunity. Please try again.");
       setSubmitting(false);
+      requestAnimationFrame(() => formErrorRef.current?.focus());
     }
   }
 
@@ -268,7 +296,7 @@ function NewOpportunityInner() {
         </p>
 
         {userMode === "TALENT" ? (
-          <div className="mt-4 rounded-[var(--hira-radius-control)] border border-[#FDE68A] bg-[var(--hira-status-pending-bg)] px-3.5 py-2.5 text-xs text-[var(--hira-status-pending-fg)]">
+          <div className="mt-4 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-pending-border)] bg-[var(--hira-status-pending-bg)] px-3.5 py-2.5 text-xs text-[var(--hira-status-pending-fg)]">
             Your default profile mode is Talent. You can switch to Company mode anytime in{" "}
             <Link href="/settings" className="font-semibold underline">
               Settings
@@ -279,8 +307,10 @@ function NewOpportunityInner() {
 
         {formError ? (
           <div
+            ref={formErrorRef}
+            tabIndex={-1}
             role="alert"
-            className="mt-5 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-error-fg)]"
+            className="mt-5 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-error-fg)]"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{formError}</span>
@@ -296,10 +326,10 @@ function NewOpportunityInner() {
               <label
                 htmlFor="type-bounty"
                 className={cn(
-                  "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors",
+                  "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-ink)]",
                   jobType === "BOUNTY"
                     ? "border-[var(--hira-ink)] bg-[var(--hira-subtle)]"
-                    : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[#A1A1AA]"
+                    : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[var(--hira-border-hover)]"
                 )}
               >
                 <input
@@ -325,10 +355,10 @@ function NewOpportunityInner() {
               <label
                 htmlFor="type-contract"
                 className={cn(
-                  "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors",
+                  "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-ink)]",
                   jobType === "CONTRACT"
                     ? "border-[var(--hira-ink)] bg-[var(--hira-subtle)]"
-                    : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[#A1A1AA]"
+                    : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[var(--hira-border-hover)]"
                 )}
               >
                 <input
@@ -361,15 +391,15 @@ function NewOpportunityInner() {
               >
                 Category
               </label>
-              <select
+              <Select
                 id="opp-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value as OpportunityCategory)}
-                className="mt-1.5 flex min-h-12 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2.5 text-base text-[var(--hira-ink)]"
+                className="mt-1.5 min-h-12"
               >
                 <option value="TECH">Tech (Engineering, Data, Security)</option>
                 <option value="NON_TECH">Non-Tech (Design, Content, Ops, Growth)</option>
-              </select>
+              </Select>
             </div>
 
             <div>
@@ -380,13 +410,35 @@ function NewOpportunityInner() {
                 Company or team name
               </label>
               <Input
+                ref={companyRef}
                 id="opp-company"
+                autoComplete="organization"
                 value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
+                aria-invalid={fieldErrors.companyName ? "true" : "false"}
+                aria-describedby={
+                  fieldErrors.companyName ? "opp-company-error" : undefined
+                }
+                onChange={(e) => {
+                  setCompanyName(e.target.value);
+                  if (fieldErrors.companyName) {
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      companyName: undefined,
+                    }));
+                  }
+                }}
                 placeholder="e.g. Northstar Labs"
                 required
                 className="mt-1.5"
               />
+              {fieldErrors.companyName ? (
+                <p
+                  id="opp-company-error"
+                  className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+                >
+                  {fieldErrors.companyName}
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -398,9 +450,19 @@ function NewOpportunityInner() {
               Opportunity title
             </label>
             <Input
+              ref={titleRef}
               id="opp-title"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              aria-invalid={fieldErrors.title ? "true" : "false"}
+              aria-describedby={
+                fieldErrors.title ? "opp-title-error" : undefined
+              }
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (fieldErrors.title) {
+                  setFieldErrors((prev) => ({ ...prev, title: undefined }));
+                }
+              }}
               placeholder={
                 jobType === "BOUNTY"
                   ? "e.g. Design responsive onboarding illustrations"
@@ -409,6 +471,14 @@ function NewOpportunityInner() {
               required
               className="mt-1.5"
             />
+            {fieldErrors.title ? (
+              <p
+                id="opp-title-error"
+                className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+              >
+                {fieldErrors.title}
+              </p>
+            ) : null}
           </div>
 
           <div>
@@ -418,15 +488,36 @@ function NewOpportunityInner() {
             >
               Scope & deliverable expectations
             </label>
-            <textarea
+            <Textarea
+              ref={descriptionRef}
               id="opp-description"
               rows={5}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              aria-invalid={fieldErrors.description ? "true" : "false"}
+              aria-describedby={
+                fieldErrors.description ? "opp-description-error" : undefined
+              }
+              onChange={(e) => {
+                setDescription(e.target.value);
+                if (fieldErrors.description) {
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    description: undefined,
+                  }));
+                }
+              }}
               placeholder="Outline requirements, evaluation criteria, and expected deliverable format."
               required
-              className="mt-1.5 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2.5 text-sm leading-relaxed text-[var(--hira-ink)] placeholder:text-[var(--hira-ink-muted)] hover:border-[#A1A1AA]"
+              className="mt-1.5"
             />
+            {fieldErrors.description ? (
+              <p
+                id="opp-description-error"
+                className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+              >
+                {fieldErrors.description}
+              </p>
+            ) : null}
           </div>
 
           <fieldset className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
@@ -442,14 +533,35 @@ function NewOpportunityInner() {
                   Amount
                 </label>
                 <Input
+                  ref={budgetRef}
                   id="opp-budget"
                   type="text"
                   inputMode="decimal"
                   value={budgetAmount}
-                  onChange={(e) => setBudgetAmount(e.target.value)}
+                  aria-invalid={fieldErrors.budgetAmount ? "true" : "false"}
+                  aria-describedby={
+                    fieldErrors.budgetAmount ? "opp-budget-error" : undefined
+                  }
+                  onChange={(e) => {
+                    setBudgetAmount(e.target.value);
+                    if (fieldErrors.budgetAmount) {
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        budgetAmount: undefined,
+                      }));
+                    }
+                  }}
                   placeholder="2500"
                   className="tabular-money mt-1.5"
                 />
+                {fieldErrors.budgetAmount ? (
+                  <p
+                    id="opp-budget-error"
+                    className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+                  >
+                    {fieldErrors.budgetAmount}
+                  </p>
+                ) : null}
               </div>
 
               <div>
@@ -459,7 +571,7 @@ function NewOpportunityInner() {
                 >
                   Network
                 </label>
-                <select
+                <Select
                   id="opp-chain"
                   value={chainId}
                   onChange={(e) => {
@@ -470,14 +582,14 @@ function NewOpportunityInner() {
                       setTokenSymbol(nextTokens[0]?.symbol ?? "USDC");
                     }
                   }}
-                  className="mt-1.5 flex min-h-12 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2.5 text-sm text-[var(--hira-ink)]"
+                  className="mt-1.5 min-h-12"
                 >
                   {CHAIN_LIST.map((chain) => (
                     <option key={chain.id} value={chain.id}>
                       {chain.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div>
@@ -487,20 +599,20 @@ function NewOpportunityInner() {
                 >
                   Asset
                 </label>
-                <select
+                <Select
                   id="opp-token"
                   value={tokenSymbol}
                   onChange={(e) =>
                     setTokenSymbol(e.target.value as SupportedTokenSymbol)
                   }
-                  className="mt-1.5 flex min-h-12 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2.5 text-sm text-[var(--hira-ink)]"
+                  className="mt-1.5 min-h-12"
                 >
                   {availableTokens.map((token) => (
                     <option key={token.symbol} value={token.symbol}>
                       {token.symbol}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
           </fieldset>
@@ -542,7 +654,7 @@ function NewOpportunityInner() {
           {jobType === "BOUNTY" ? (
             <label
               htmlFor="opp-verify-funds"
-              className="flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4"
+              className="flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-ink)]"
             >
               <input
                 id="opp-verify-funds"

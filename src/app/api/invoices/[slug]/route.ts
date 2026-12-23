@@ -9,6 +9,7 @@ import {
   type Milestone,
   type PaymentAttempt,
 } from "@/db/schema";
+import { getOptionalUser } from "@/app/api/opportunities/_lib";
 import { decryptHandover } from "@/lib/crypto";
 
 function sanitizeAttempt(attempt: PaymentAttempt) {
@@ -33,15 +34,20 @@ function sanitizeAttempt(attempt: PaymentAttempt) {
 
 function sanitizePublicMilestone(
   m: Milestone,
-  latestAttempt: PaymentAttempt | null
+  latestAttempt: PaymentAttempt | null,
+  allowHandoverDecryption: boolean
 ) {
   const hasHandover = Boolean(
     m.handoverCiphertext && m.handoverIv && m.handoverAuthTag
   );
   let handover: { url: string | null; note?: string | null } | null = null;
+  const handoverRequiresAuth = Boolean(
+    m.status === "COMPLETED" && hasHandover && !allowHandoverDecryption
+  );
 
-  // Handover payload stays encrypted until this milestone reaches COMPLETED.
-  if (m.status === "COMPLETED" && hasHandover) {
+  // Handover payload stays encrypted until this milestone reaches COMPLETED
+  // and (for opportunity-linked payouts) viewer is an authorized party.
+  if (m.status === "COMPLETED" && hasHandover && allowHandoverDecryption) {
     try {
       const plaintext = decryptHandover({
         ciphertext: m.handoverCiphertext!,
@@ -66,13 +72,14 @@ function sanitizePublicMilestone(
     status: m.status,
     unlockedAt: m.unlockedAt,
     hasHandover,
+    handoverRequiresAuth,
     handover,
     latestAttempt: latestAttempt ? sanitizeAttempt(latestAttempt) : null,
   };
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ slug: string }> }
 ) {
   try {
@@ -126,9 +133,31 @@ export async function GET(
         ? "EXPIRED"
         : invoice.status;
 
-    const sanitizedMilestones = invoiceMilestones.map((m) =>
-      sanitizePublicMilestone(m, latestByMilestone.get(m.id) ?? null)
-    );
+    const viewer = invoice.opportunityId
+      ? await getOptionalUser(request)
+      : null;
+    const viewerWallet = viewer?.walletAddress?.toLowerCase() ?? "";
+
+    const sanitizedMilestones = invoiceMilestones.map((m) => {
+      const latestAttempt = latestByMilestone.get(m.id) ?? null;
+      const allowHandoverDecryption = !invoice.opportunityId
+        ? true
+        : Boolean(
+            viewer &&
+              (viewer.id === invoice.creatorId ||
+                (viewerWallet !== "" &&
+                  (viewerWallet === invoice.recipientAddress.toLowerCase() ||
+                    (latestAttempt &&
+                      viewerWallet ===
+                        latestAttempt.senderAddress.toLowerCase()))))
+          );
+
+      return sanitizePublicMilestone(
+        m,
+        latestAttempt,
+        allowHandoverDecryption
+      );
+    });
 
     const paymentUrl = `/pay/${invoice.slug}`;
     const sanitizedInvoice = {

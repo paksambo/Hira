@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { CHAIN_LIST, type SupportedChainId } from "@/config/chains";
 import {
@@ -121,6 +123,16 @@ function SettingsInner() {
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileFieldErrors, setProfileFieldErrors] = useState<{
+    displayName?: string;
+    email?: string;
+    telegramHandle?: string;
+  }>({});
+
+  const profileErrorRef = useRef<HTMLDivElement>(null);
+  const displayNameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const telegramRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setDisplayName(user.displayName ?? "");
@@ -141,12 +153,42 @@ function SettingsInner() {
     event.preventDefault();
     setProfileNotice(null);
     setProfileError(null);
+
+    const nextFieldErrors: {
+      displayName?: string;
+      email?: string;
+      telegramHandle?: string;
+    } = {};
+
+    if (displayName.trim().length < 2) {
+      nextFieldErrors.displayName = "Display name must be at least 2 characters.";
+    }
+    const trimmedEmail = email.trim();
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      nextFieldErrors.email = "Enter a valid email address.";
+    }
+    const trimmedTg = telegramHandle.trim();
+    if (trimmedTg && !/^@?[A-Za-z0-9_]{3,32}$/.test(trimmedTg)) {
+      nextFieldErrors.telegramHandle =
+        "Enter a valid Telegram handle (3 to 32 letters, numbers, or underscores).";
+    }
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setProfileFieldErrors(nextFieldErrors);
+      if (nextFieldErrors.displayName) displayNameRef.current?.focus();
+      else if (nextFieldErrors.email) emailRef.current?.focus();
+      else if (nextFieldErrors.telegramHandle) telegramRef.current?.focus();
+      return;
+    }
+
+    setProfileFieldErrors({});
     setProfileSaving(true);
 
     try {
       const token = await getAccessToken();
       if (!token) {
         setProfileError("Your session expired. Please sign in again.");
+        requestAnimationFrame(() => profileErrorRef.current?.focus());
         return;
       }
 
@@ -172,12 +214,26 @@ function SettingsInner() {
       };
 
       if (!res.ok) {
+        if (data.fieldErrors) {
+          const serverErrors = {
+            displayName: data.fieldErrors.displayName?.[0],
+            email: data.fieldErrors.email?.[0],
+            telegramHandle: data.fieldErrors.telegramHandle?.[0],
+          };
+          setProfileFieldErrors(serverErrors);
+          if (serverErrors.displayName) displayNameRef.current?.focus();
+          else if (serverErrors.email) emailRef.current?.focus();
+          else if (serverErrors.telegramHandle) telegramRef.current?.focus();
+        }
         const firstFieldError = data.fieldErrors
           ? Object.values(data.fieldErrors).flat().find(Boolean)
           : undefined;
         setProfileError(
           firstFieldError ?? data.error ?? "Unable to save profile settings."
         );
+        if (!data.fieldErrors) {
+          requestAnimationFrame(() => profileErrorRef.current?.focus());
+        }
         return;
       }
 
@@ -186,6 +242,7 @@ function SettingsInner() {
       setProfileNotice("Profile and default payout settings saved.");
     } catch {
       setProfileError("Network error while saving settings. Please try again.");
+      requestAnimationFrame(() => profileErrorRef.current?.focus());
     } finally {
       setProfileSaving(false);
     }
@@ -240,6 +297,10 @@ function SettingsInner() {
   const [keys, setKeys] = useState<AgentKeyRecord[]>([]);
   const [keysLoading, setKeysLoading] = useState(true);
   const [keysError, setKeysError] = useState<string | null>(null);
+  const [keyFieldErrors, setKeyFieldErrors] = useState<{
+    keyName?: string;
+    scopes?: string;
+  }>({});
   const [keyName, setKeyName] = useState("");
   const [selectedScopes, setSelectedScopes] = useState<AgentScope[]>([
     ...AGENT_SCOPES,
@@ -248,6 +309,10 @@ function SettingsInner() {
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [skillCopied, setSkillCopied] = useState(false);
 
+  const keysErrorRef = useRef<HTMLDivElement>(null);
+  const keyNameInputRef = useRef<HTMLInputElement>(null);
+  const generateKeyButtonRef = useRef<HTMLButtonElement>(null);
+
   // One-time secret modal state
   const [revealedKey, setRevealedKey] = useState<{
     name: string;
@@ -255,6 +320,7 @@ function SettingsInner() {
   } | null>(null);
   const [secretCopied, setSecretCopied] = useState(false);
   const secretDialogRef = useRef<HTMLDialogElement>(null);
+  const secretOpenerRef = useRef<HTMLElement | null>(null);
 
   const loadAgentKeys = useCallback(async () => {
     setKeysError(null);
@@ -307,20 +373,35 @@ function SettingsInner() {
     event.preventDefault();
     setKeysError(null);
 
+    const nextKeyErrors: { keyName?: string; scopes?: string } = {};
     if (keyName.trim().length < 2) {
-      setKeysError("Enter a descriptive key name (at least 2 characters).");
-      return;
+      nextKeyErrors.keyName =
+        "Enter a descriptive key name (at least 2 characters).";
     }
     if (selectedScopes.length === 0) {
-      setKeysError("Select at least one permission scope.");
+      nextKeyErrors.scopes = "Select at least one permission scope.";
+    }
+    if (Object.keys(nextKeyErrors).length > 0) {
+      setKeyFieldErrors(nextKeyErrors);
+      if (nextKeyErrors.keyName) {
+        keyNameInputRef.current?.focus();
+      } else {
+        setKeysError(nextKeyErrors.scopes ?? null);
+        requestAnimationFrame(() => keysErrorRef.current?.focus());
+      }
       return;
     }
 
+    setKeyFieldErrors({});
+    secretOpenerRef.current =
+      (document.activeElement as HTMLElement | null) ??
+      generateKeyButtonRef.current;
     setCreatingKey(true);
     try {
       const token = await getAccessToken();
       if (!token) {
         setKeysError("Your session expired. Please sign in again.");
+        requestAnimationFrame(() => keysErrorRef.current?.focus());
         return;
       }
 
@@ -344,6 +425,7 @@ function SettingsInner() {
 
       if (!res.ok || !data.key || !data.plainKey) {
         setKeysError(data.error ?? "Unable to generate API key.");
+        requestAnimationFrame(() => keysErrorRef.current?.focus());
         return;
       }
 
@@ -356,6 +438,7 @@ function SettingsInner() {
       });
     } catch {
       setKeysError("Network error while generating API key.");
+      requestAnimationFrame(() => keysErrorRef.current?.focus());
     } finally {
       setCreatingKey(false);
     }
@@ -420,6 +503,10 @@ function SettingsInner() {
   function closeSecretModal() {
     setRevealedKey(null);
     setSecretCopied(false);
+    requestAnimationFrame(() => {
+      const target = secretOpenerRef.current ?? generateKeyButtonRef.current;
+      target?.focus();
+    });
   }
 
   function handleTabKeyDown(
@@ -472,13 +559,14 @@ function SettingsInner() {
               role="tab"
               id={`tab-${tab.id}`}
               aria-selected={selected}
+              aria-controls={`panel-${tab.id}`}
               tabIndex={selected ? 0 : -1}
               onClick={() => setActiveTab(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, index)}
               className={cn(
                 "relative flex min-h-11 shrink-0 items-center gap-2 px-4 py-2.5 text-sm font-medium whitespace-nowrap transition-colors cursor-pointer",
                 selected
-                  ? "text-[var(--hira-ink)] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[var(--hira-ink)]"
+                  ? "text-[var(--hira-ink)] after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-[var(--hira-ink)]"
                   : "text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
               )}
             >
@@ -507,8 +595,10 @@ function SettingsInner() {
 
           {profileError ? (
             <div
+              ref={profileErrorRef}
+              tabIndex={-1}
               role="alert"
-              className="mt-4 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-error-fg)]"
+              className="mt-4 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-error-fg)]"
             >
               <AlertCircle
                 className="mt-0.5 h-4 w-4 shrink-0"
@@ -531,7 +621,7 @@ function SettingsInner() {
             </div>
           ) : null}
 
-          <form onSubmit={handleSaveProfile} className="mt-6 space-y-5">
+          <form onSubmit={handleSaveProfile} noValidate className="mt-6 space-y-5">
             <fieldset>
               <legend className="text-sm font-medium text-[var(--hira-ink)]">
                 Default workspace mode
@@ -540,10 +630,10 @@ function SettingsInner() {
                 <label
                   htmlFor="settings-mode-talent"
                   className={cn(
-                    "flex cursor-pointer items-center gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors",
+                    "flex cursor-pointer items-center gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-ink)]",
                     defaultMode === "TALENT"
                       ? "border-[var(--hira-ink)] bg-[var(--hira-subtle)]"
-                      : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[#A1A1AA]"
+                      : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[var(--hira-border-hover)]"
                   )}
                 >
                   <input
@@ -564,10 +654,10 @@ function SettingsInner() {
                 <label
                   htmlFor="settings-mode-company"
                   className={cn(
-                    "flex cursor-pointer items-center gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors",
+                    "flex cursor-pointer items-center gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-ink)]",
                     defaultMode === "COMPANY"
                       ? "border-[var(--hira-ink)] bg-[var(--hira-subtle)]"
-                      : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[#A1A1AA]"
+                      : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[var(--hira-border-hover)]"
                   )}
                 >
                   <input
@@ -595,15 +685,39 @@ function SettingsInner() {
                 Display name
               </label>
               <Input
+                ref={displayNameRef}
                 id="settings-display-name"
                 type="text"
                 required
                 minLength={2}
                 maxLength={80}
+                autoComplete={defaultMode === "COMPANY" ? "organization" : "name"}
                 value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
+                aria-invalid={profileFieldErrors.displayName ? "true" : "false"}
+                aria-describedby={
+                  profileFieldErrors.displayName
+                    ? "settings-display-name-error"
+                    : undefined
+                }
+                onChange={(e) => {
+                  setDisplayName(e.target.value);
+                  if (profileFieldErrors.displayName) {
+                    setProfileFieldErrors((prev) => ({
+                      ...prev,
+                      displayName: undefined,
+                    }));
+                  }
+                }}
                 className="mt-1.5"
               />
+              {profileFieldErrors.displayName ? (
+                <p
+                  id="settings-display-name-error"
+                  className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+                >
+                  {profileFieldErrors.displayName}
+                </p>
+              ) : null}
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -615,13 +729,36 @@ function SettingsInner() {
                   Email
                 </label>
                 <Input
+                  ref={emailRef}
                   id="settings-email"
                   type="email"
+                  autoComplete="email"
+                  spellCheck={false}
                   placeholder="you@domain.com"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  aria-invalid={profileFieldErrors.email ? "true" : "false"}
+                  aria-describedby={
+                    profileFieldErrors.email ? "settings-email-error" : undefined
+                  }
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (profileFieldErrors.email) {
+                      setProfileFieldErrors((prev) => ({
+                        ...prev,
+                        email: undefined,
+                      }));
+                    }
+                  }}
                   className="mt-1.5"
                 />
+                {profileFieldErrors.email ? (
+                  <p
+                    id="settings-email-error"
+                    className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+                  >
+                    {profileFieldErrors.email}
+                  </p>
+                ) : null}
               </div>
 
               <div>
@@ -632,13 +769,42 @@ function SettingsInner() {
                   Telegram handle
                 </label>
                 <Input
+                  ref={telegramRef}
                   id="settings-telegram"
                   type="text"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   placeholder="@handle"
                   value={telegramHandle}
-                  onChange={(e) => setTelegramHandle(e.target.value)}
+                  aria-invalid={
+                    profileFieldErrors.telegramHandle ? "true" : "false"
+                  }
+                  aria-describedby={
+                    profileFieldErrors.telegramHandle
+                      ? "settings-telegram-error"
+                      : undefined
+                  }
+                  onChange={(e) => {
+                    setTelegramHandle(e.target.value);
+                    if (profileFieldErrors.telegramHandle) {
+                      setProfileFieldErrors((prev) => ({
+                        ...prev,
+                        telegramHandle: undefined,
+                      }));
+                    }
+                  }}
                   className="mt-1.5"
                 />
+                {profileFieldErrors.telegramHandle ? (
+                  <p
+                    id="settings-telegram-error"
+                    className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+                  >
+                    {profileFieldErrors.telegramHandle}
+                  </p>
+                ) : null}
               </div>
             </div>
 
@@ -650,7 +816,7 @@ function SettingsInner() {
                 >
                   Default payout network
                 </label>
-                <select
+                <Select
                   id="settings-payout-chain"
                   value={payoutChainId}
                   onChange={(e) => {
@@ -663,14 +829,14 @@ function SettingsInner() {
                       setPayoutToken(nextTokens[0]?.symbol ?? "USDC");
                     }
                   }}
-                  className="mt-1.5 flex min-h-12 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2.5 text-base text-[var(--hira-ink)]"
+                  className="mt-1.5 min-h-12"
                 >
                   {CHAIN_LIST.map((chain) => (
                     <option key={chain.id} value={chain.id}>
                       {chain.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div>
@@ -680,20 +846,20 @@ function SettingsInner() {
                 >
                   Default settlement asset
                 </label>
-                <select
+                <Select
                   id="settings-payout-token"
                   value={payoutToken}
                   onChange={(e) =>
                     setPayoutToken(e.target.value as SupportedTokenSymbol)
                   }
-                  className="mt-1.5 flex min-h-12 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2.5 text-base text-[var(--hira-ink)]"
+                  className="mt-1.5 min-h-12"
                 >
                   {availableTokens.map((token) => (
                     <option key={token.symbol} value={token.symbol}>
                       {token.symbol}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
 
@@ -713,6 +879,20 @@ function SettingsInner() {
               </Button>
             </div>
           </form>
+
+          <div className="mt-8 border-t border-[var(--hira-border)] pt-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h3 className="font-display text-base font-semibold text-[var(--hira-ink)]">
+                  Appearance
+                </h3>
+                <p className="mt-0.5 text-xs text-[var(--hira-ink-secondary)]">
+                  Choose Light, Dark, or follow your system preference.
+                </p>
+              </div>
+              <ThemeToggle variant="segmented" />
+            </div>
+          </div>
         </div>
       </div>
 
@@ -748,7 +928,7 @@ function SettingsInner() {
                   "h-2 w-2 rounded-full",
                   user.telegramConnected
                     ? "bg-[var(--hira-accent)]"
-                    : "bg-[#A1A1AA]"
+                    : "bg-[var(--hira-indicator-idle)]"
                 )}
                 aria-hidden="true"
               />
@@ -759,7 +939,7 @@ function SettingsInner() {
           {tgError ? (
             <div
               role="alert"
-              className="flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-error-fg)]"
+              className="flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-error-fg)]"
             >
               <AlertCircle
                 className="mt-0.5 h-4 w-4 shrink-0"
@@ -802,7 +982,7 @@ function SettingsInner() {
                   href={tgLink.deepLink}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent)] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[var(--hira-accent-hover)]"
+                  className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-accent-fg)] transition-colors hover:bg-[var(--hira-accent-hover)]"
                 >
                   Open @{tgLink.botUsername}
                   <ExternalLink className="h-4 w-4" aria-hidden="true" />
@@ -917,8 +1097,10 @@ function SettingsInner() {
 
             {keysError ? (
               <div
+                ref={keysErrorRef}
+                tabIndex={-1}
                 role="alert"
-                className="mt-4 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[#FECACA] bg-[var(--hira-status-error-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-error-fg)]"
+                className="mt-4 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-error-fg)]"
               >
                 <AlertCircle
                   className="mt-0.5 h-4 w-4 shrink-0"
@@ -928,7 +1110,11 @@ function SettingsInner() {
               </div>
             ) : null}
 
-            <form onSubmit={handleCreateAgentKey} className="mt-5 space-y-4">
+            <form
+              onSubmit={handleCreateAgentKey}
+              noValidate
+              className="mt-5 space-y-4"
+            >
               <div>
                 <label
                   htmlFor="agent-key-name"
@@ -937,14 +1123,35 @@ function SettingsInner() {
                   Key label
                 </label>
                 <Input
+                  ref={keyNameInputRef}
                   id="agent-key-name"
                   type="text"
                   placeholder="e.g. Personal Research Assistant"
                   maxLength={60}
                   value={keyName}
-                  onChange={(e) => setKeyName(e.target.value)}
+                  aria-invalid={keyFieldErrors.keyName ? "true" : "false"}
+                  aria-describedby={
+                    keyFieldErrors.keyName ? "agent-key-name-error" : undefined
+                  }
+                  onChange={(e) => {
+                    setKeyName(e.target.value);
+                    if (keyFieldErrors.keyName) {
+                      setKeyFieldErrors((prev) => ({
+                        ...prev,
+                        keyName: undefined,
+                      }));
+                    }
+                  }}
                   className="mt-1.5 max-w-md"
                 />
+                {keyFieldErrors.keyName ? (
+                  <p
+                    id="agent-key-name-error"
+                    className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+                  >
+                    {keyFieldErrors.keyName}
+                  </p>
+                ) : null}
               </div>
 
               <fieldset>
@@ -959,10 +1166,10 @@ function SettingsInner() {
                         key={scope}
                         htmlFor={`scope-${scope}`}
                         className={cn(
-                          "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[var(--hira-radius-control)] border px-3.5 py-2 text-xs font-medium transition-colors",
+                          "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[var(--hira-radius-control)] border px-3.5 py-2 text-xs font-medium transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-ink)]",
                           checked
                             ? "border-[var(--hira-ink)] bg-[var(--hira-subtle)] text-[var(--hira-ink)]"
-                            : "border-[var(--hira-border)] bg-[var(--hira-surface)] text-[var(--hira-ink-secondary)]"
+                            : "border-[var(--hira-border)] bg-[var(--hira-surface)] text-[var(--hira-ink-secondary)] hover:border-[var(--hira-border-hover)]"
                         )}
                       >
                         <input
@@ -979,7 +1186,12 @@ function SettingsInner() {
                 </div>
               </fieldset>
 
-              <Button type="submit" variant="primary" disabled={creatingKey}>
+              <Button
+                ref={generateKeyButtonRef}
+                type="submit"
+                variant="primary"
+                disabled={creatingKey}
+              >
                 {creatingKey ? (
                   <>
                     <Loader2
@@ -1086,17 +1298,21 @@ function SettingsInner() {
       <dialog
         ref={secretDialogRef}
         aria-labelledby="agent-secret-modal-title"
+        closedby="any"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) closeSecretModal();
+        }}
         onClose={closeSecretModal}
-        className="m-auto w-[min(520px,calc(100dvw-2rem))] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-[var(--hira-ink)] shadow-xl overscroll-contain backdrop:bg-[#09090B]/45 backdrop:overflow-hidden backdrop:overscroll-contain"
+        className="m-auto w-[min(520px,calc(100dvw-2rem))] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-[var(--hira-ink)] shadow-xl overscroll-contain backdrop:bg-[var(--hira-backdrop)] backdrop:overflow-hidden backdrop:overscroll-contain"
       >
         {revealedKey ? (
           <div className="space-y-4">
-            <h1
+            <h2
               id="agent-secret-modal-title"
               className="font-display text-lg font-bold text-[var(--hira-ink)]"
             >
               Save your API key now
-            </h1>
+            </h2>
             <p className="text-sm text-[var(--hira-ink-secondary)]">
               This is the only time{" "}
               <span className="font-semibold text-[var(--hira-ink)]">

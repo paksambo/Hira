@@ -1,6 +1,7 @@
-import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, Lock, ShieldCheck } from "lucide-react";
+import { HiraLogo } from "@/components/ui/hira-logo";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 
 export default function HomePage() {
   return (
@@ -12,17 +13,11 @@ export default function HomePage() {
       <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
           <Link href="/" className="inline-flex items-center">
-            <Image
-              src="/brand/hira-logo-light.svg"
-              alt="Hira"
-              width={92}
-              height={28}
-              priority
-              className="h-7 w-auto"
-            />
+            <HiraLogo width={92} height={28} priority />
           </Link>
 
           <nav aria-label="Primary" className="flex items-center gap-3">
+            <ThemeToggle variant="compact" className="min-h-11" />
             <Link
               href="/auth"
               className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] transition-colors hover:bg-[var(--hira-cta-hover)]"
@@ -79,7 +74,7 @@ export default function HomePage() {
                 <dt className="font-medium text-[var(--hira-ink)]">
                   Hira flat fee (0.3%)
                 </dt>
-                <dd className="tabular-money font-semibold text-[var(--hira-accent)]">
+                <dd className="tabular-money font-semibold text-[var(--hira-accent-text)]">
                   $3.00
                 </dd>
               </div>

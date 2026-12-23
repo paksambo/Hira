@@ -146,6 +146,14 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
+    const rate = checkRateLimit({
+      key: `opportunities-create:${user.id}`,
+      limit: 10,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
 
     let rawBody: unknown;
     try {
@@ -175,6 +183,9 @@ export async function POST(request: Request) {
     }
 
     let budgetUnits: string | null = null;
+    let budgetChainId: number | null = null;
+    let budgetTokenSymbol: string | null = null;
+    let budgetDecimals: number | null = null;
     let compensationText = data.compensationText || null;
     let fundsVerified = false;
     let fundsVerifiedAt: Date | null = null;
@@ -194,6 +205,46 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: tokenRes.error }, { status: 400 });
       }
 
+      // Prevent misleading compensationText that advertises a different asset, peg, or amount than budgetUnits.
+      if (compensationText) {
+        const mentionedTokens = Array.from(
+          compensationText.matchAll(/\b(USDC|USDT|DAI|IDRX)\b/gi)
+        ).map((m) => m[1]!.toUpperCase());
+        const mismatchedToken = mentionedTokens.find(
+          (sym) => sym !== tokenRes.token.symbol
+        );
+        if (mismatchedToken) {
+          return NextResponse.json(
+            {
+              error: `Compensation label (${mismatchedToken}) must match the selected budget asset (${tokenRes.token.symbol}).`,
+            },
+            { status: 400 }
+          );
+        }
+        if (
+          tokenRes.token.peggedCurrency !== "USD" &&
+          /\$|USD\b/i.test(compensationText)
+        ) {
+          return NextResponse.json(
+            {
+              error: `Compensation label cannot display USD for a ${tokenRes.token.symbol} (${tokenRes.token.peggedCurrency}) budget.`,
+            },
+            { status: 400 }
+          );
+        }
+        if (
+          tokenRes.token.peggedCurrency === "USD" &&
+          /\b(IDR|RP)\b/i.test(compensationText)
+        ) {
+          return NextResponse.json(
+            {
+              error: `Compensation label cannot display IDR for a ${tokenRes.token.symbol} (${tokenRes.token.peggedCurrency}) budget.`,
+            },
+            { status: 400 }
+          );
+        }
+      }
+
       const unitsRes = parsePositiveUnits({
         amount: data.budgetAmount,
         amountUnits: data.budgetUnits,
@@ -203,7 +254,34 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: unitsRes.error }, { status: 400 });
       }
 
+      if (data.jobType === "BOUNTY" && compensationText) {
+        const monetaryMatch = compensationText.match(
+          /(?:\$\s*|Rp\.?\s*)?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?=\s*(?:USDC|USDT|DAI|IDRX|USD|IDR)\b|$)/i
+        );
+        if (monetaryMatch) {
+          const normalizedNumeric =
+            monetaryMatch[1]!.replace(/,/g, "") +
+            (monetaryMatch[2] ? `.${monetaryMatch[2]}` : "");
+          const labelUnitsRes = parsePositiveUnits({
+            amount: normalizedNumeric,
+            decimals: tokenRes.token.decimals,
+          });
+          if (labelUnitsRes.ok && labelUnitsRes.units !== unitsRes.units) {
+            return NextResponse.json(
+              {
+                error:
+                  "Compensation label amount must match the configured bounty budget.",
+              },
+              { status: 400 }
+            );
+          }
+        }
+      }
+
       budgetUnits = unitsRes.units.toString();
+      budgetChainId = tokenRes.token.chainId;
+      budgetTokenSymbol = tokenRes.token.symbol;
+      budgetDecimals = tokenRes.token.decimals;
       if (!compensationText && data.budgetAmount) {
         const chain = getChainConfig(tokenRes.token.chainId);
         compensationText = `${data.budgetAmount} ${tokenRes.token.symbol}${chain ? ` (${chain.shortName})` : ""}`;
@@ -258,6 +336,9 @@ export async function POST(request: Request) {
         tags: data.tags,
         compensationText,
         budgetUnits,
+        budgetChainId,
+        budgetTokenSymbol,
+        budgetDecimals,
         fundsVerified,
         fundsVerifiedAt,
         deadlineAt,

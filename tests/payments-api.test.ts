@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Log } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 import {
   invoices,
   milestones,
@@ -8,10 +9,14 @@ import {
   users,
 } from "@/db/schema";
 import { encryptHandover } from "@/lib/crypto";
+import { buildPaymentTrackingMessage } from "@/lib/payment-verification";
 import { resetRateLimiterForTests } from "@/lib/rate-limit";
 
 const TEST_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-const SENDER = "0x1111111111111111111111111111111111111111";
+const SENDER_ACCOUNT = privateKeyToAccount(
+  "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+);
+const SENDER = SENDER_ACCOUNT.address;
 const RECIPIENT = "0x2222222222222222222222222222222222222222";
 const ATTACKER = "0x9999999999999999999999999999999999999999";
 const LIFI_ROUTER = "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE";
@@ -20,6 +25,12 @@ const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const TX_HASH = `0x${"a".repeat(64)}`;
 const DEST_TX_B = `0x${"b".repeat(64)}`;
 const DEST_TX_C = `0x${"c".repeat(64)}`;
+
+async function signTrackProof(milestoneId: string, sourceTxHash: string) {
+  return SENDER_ACCOUNT.signMessage({
+    message: buildPaymentTrackingMessage(milestoneId, sourceTxHash),
+  });
+}
 
 function makeTransferLog(
   tokenAddress: string,
@@ -172,8 +183,8 @@ function createStatefulFakeDb(options: { twoMilestones?: boolean } = {}) {
     insert: (table: unknown) => ({
       values: (vals: Row) => ({
         onConflictDoNothing: () => ({
-          returning: () => ({
-            __exec: () => {
+          returning: () => {
+            const exec = () => {
               const list = getList(table);
               if (
                 table === paymentAttempts &&
@@ -188,8 +199,12 @@ function createStatefulFakeDb(options: { twoMilestones?: boolean } = {}) {
               };
               list.push(row);
               return [row];
-            },
-          }),
+            };
+            return {
+              __exec: exec,
+              then: (resolve: (rows: Row[]) => void) => resolve(exec()),
+            };
+          },
         }),
       }),
     }),
@@ -214,7 +229,9 @@ function createStatefulFakeDb(options: { twoMilestones?: boolean } = {}) {
                 return [{ ...target }];
               }
               if (patch.status === "AWAITING_PAYMENT") {
-                const target = list.find((r) => r.status === "LOCKED");
+                const target =
+                  list.find((r) => r.status === "PROCESSING") ??
+                  list.find((r) => r.status === "LOCKED");
                 if (!target) return [];
                 Object.assign(target, patch);
                 return [{ ...target }];
@@ -260,6 +277,7 @@ const mocks = vi.hoisted(() => ({
   getTransferStatus: vi.fn(),
   sendTelegramMessage: vi.fn(),
   getPublicClient: vi.fn(),
+  getOptionalUser: vi.fn(),
 }));
 
 vi.mock("@/db", () => ({
@@ -269,6 +287,16 @@ vi.mock("@/db", () => ({
 vi.mock("@/lib/rpc", () => ({
   getPublicClient: mocks.getPublicClient,
 }));
+
+vi.mock("@/app/api/opportunities/_lib", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/app/api/opportunities/_lib")
+  >("@/app/api/opportunities/_lib");
+  return {
+    ...actual,
+    getOptionalUser: mocks.getOptionalUser,
+  };
+});
 
 vi.mock("@/lib/lifi", async () => {
   const actual = await vi.importActual<typeof import("@/lib/lifi")>("@/lib/lifi");
@@ -298,6 +326,7 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
     resetRateLimiterForTests();
     process.env.HANDOVER_ENCRYPTION_KEY = TEST_KEY;
     mocks.sendTelegramMessage.mockResolvedValue({ ok: true });
+    mocks.getOptionalUser.mockResolvedValue(null);
     mocks.getPublicClient.mockImplementation((chainId: number) => ({
       getTransactionReceipt: async () => ({
         status: "success",
@@ -321,13 +350,16 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
     else process.env.HANDOVER_ENCRYPTION_KEY = prevKey;
   });
 
-  it("tracks sourceTxHash idempotently and marks milestone PROCESSING", async () => {
+  it("tracks sourceTxHash idempotently with EIP-191 proof and marks milestone PROCESSING", async () => {
     const fakeDb = createStatefulFakeDb({ twoMilestones: true });
     mocks.getDb.mockReturnValue(fakeDb);
 
+    const senderSignature = await signTrackProof("ms_1", TX_HASH);
     const payload = {
       milestoneId: "ms_1",
+      invoiceSlug: "inv_slug_1",
       senderAddress: SENDER,
+      senderSignature,
       sourceChainId: 42161,
       sourceTokenAddress: ARB_USDT,
       sourceAmountUnits: "201000000",
@@ -361,7 +393,7 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
     expect(fakeDb.store.paymentAttempts).toHaveLength(1);
   });
 
-  it("advances sequential milestone 1 -> 2, unlocks handover, and sends Telegram once on parallel polls", async () => {
+  it("advances sequential milestone 1 -> 2, unlocks handover for authorized participant, and sends Telegram once on parallel polls", async () => {
     const fakeDb = createStatefulFakeDb({ twoMilestones: true });
     fakeDb.store.paymentAttempts.push({
       id: "att_1",
@@ -382,6 +414,10 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
     });
     fakeDb.store.milestones[0]!.status = "PROCESSING";
     mocks.getDb.mockReturnValue(fakeDb);
+    mocks.getOptionalUser.mockResolvedValue({
+      id: "user_creator",
+      walletAddress: SENDER,
+    });
 
     mocks.getTransferStatus.mockResolvedValue({
       status: "COMPLETED",
@@ -403,11 +439,11 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
 
     const [resA, resB] = await Promise.all([
       getPaymentStatus(
-        new Request("http://localhost/api/payments/att_1/status"),
+        new Request("http://localhost/api/payments/att_1/status?slug=inv_slug_1"),
         { params: Promise.resolve({ attemptId: "att_1" }) }
       ),
       getPaymentStatus(
-        new Request("http://localhost/api/payments/att_1/status"),
+        new Request("http://localhost/api/payments/att_1/status?slug=inv_slug_1"),
         { params: Promise.resolve({ attemptId: "att_1" }) }
       ),
     ]);
@@ -474,7 +510,7 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
     });
 
     const res = await getPaymentStatus(
-      new Request("http://localhost/api/payments/att_full/status"),
+      new Request("http://localhost/api/payments/att_full/status?slug=inv_slug_1"),
       { params: Promise.resolve({ attemptId: "att_full" }) }
     );
 
@@ -482,14 +518,103 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
     const json = await res.json();
     expect(json.invoice.status).toBe("COMPLETED");
     expect(json.nextMilestone).toBeNull();
+    // F-01 defense-in-depth: anonymous caller on bounty invoice cannot decrypt handover via /status
+    expect(json.milestone.handover).toBeNull();
+    expect(json.milestone.handoverRequiresAuth).toBe(true);
     expect(fakeDb.store.submissions[0]!.status).toBe("PAID");
     expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
   });
 
-  it("OFF-01 regression: rejects fabricated sourceTxHash in POST /api/payments/track without locking milestone", async () => {
+  it("OFF-01 / F-02 regression: rejects fabricated sourceTxHash, unauthenticated tracking, and dust amounts without locking milestone", async () => {
     const fakeDb = createStatefulFakeDb({ twoMilestones: true });
     mocks.getDb.mockReturnValue(fakeDb);
 
+    // 1. Unauthenticated / unsigned tracking request -> 401 SENDER_AUTH_REQUIRED
+    const unauthRes = await trackPayment(
+      new Request("http://localhost/api/payments/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          milestoneId: "ms_1",
+          invoiceSlug: "inv_slug_1",
+          senderAddress: SENDER,
+          sourceChainId: 42161,
+          sourceTokenAddress: ARB_USDT,
+          sourceAmountUnits: "201000000",
+          minAmountOutUnits: "200000000",
+          sourceTxHash: TX_HASH,
+        }),
+      })
+    );
+    expect(unauthRes.status).toBe(401);
+    expect((await unauthRes.json()).code).toBe("SENDER_AUTH_REQUIRED");
+    expect(fakeDb.store.milestones[0]!.status).toBe("AWAITING_PAYMENT");
+
+    // 2. Missing invoiceSlug -> 400
+    const dustSig = await signTrackProof("ms_1", TX_HASH);
+    const missingSlugRes = await trackPayment(
+      new Request("http://localhost/api/payments/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          milestoneId: "ms_1",
+          senderAddress: SENDER,
+          senderSignature: dustSig,
+          sourceChainId: 42161,
+          sourceTokenAddress: ARB_USDT,
+          sourceAmountUnits: "201000000",
+          minAmountOutUnits: "200000000",
+          sourceTxHash: TX_HASH,
+        }),
+      })
+    );
+    expect(missingSlugRes.status).toBe(400);
+
+    // 3. Dust amount (sourceAmountUnits = "1") for 200 USDC milestone -> 422
+    const dustRes = await trackPayment(
+      new Request("http://localhost/api/payments/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          milestoneId: "ms_1",
+          invoiceSlug: "inv_slug_1",
+          senderAddress: SENDER,
+          senderSignature: dustSig,
+          sourceChainId: 42161,
+          sourceTokenAddress: ARB_USDT,
+          sourceAmountUnits: "1",
+          minAmountOutUnits: "200000000",
+          sourceTxHash: TX_HASH,
+        }),
+      })
+    );
+    expect(dustRes.status).toBe(422);
+    expect((await dustRes.json()).code).toBe("SOURCE_AMOUNT_BELOW_MILESTONE");
+    expect(fakeDb.store.milestones[0]!.status).toBe("AWAITING_PAYMENT");
+
+    // 4. minAmountOutUnits below milestone.amountUnits -> 422
+    const lowMinOutRes = await trackPayment(
+      new Request("http://localhost/api/payments/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          milestoneId: "ms_1",
+          invoiceSlug: "inv_slug_1",
+          senderAddress: SENDER,
+          senderSignature: dustSig,
+          sourceChainId: 42161,
+          sourceTokenAddress: ARB_USDT,
+          sourceAmountUnits: "201000000",
+          minAmountOutUnits: "1",
+          sourceTxHash: TX_HASH,
+        }),
+      })
+    );
+    expect(lowMinOutRes.status).toBe(422);
+    expect((await lowMinOutRes.json()).code).toBe("AMOUNT_BELOW_MILESTONE");
+    expect(fakeDb.store.milestones[0]!.status).toBe("AWAITING_PAYMENT");
+
+    // 5. Non-existent tx on-chain -> 422 TX_NOT_FOUND
     const notFoundReceiptErr = Object.assign(
       new Error("Transaction receipt could not be found."),
       { name: "TransactionReceiptNotFoundError" }
@@ -507,18 +632,22 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
       },
     });
 
+    const missingHash = `0x${"f".repeat(64)}`;
+    const missingSig = await signTrackProof("ms_1", missingHash);
     const res = await trackPayment(
       new Request("http://localhost/api/payments/track", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           milestoneId: "ms_1",
+          invoiceSlug: "inv_slug_1",
           senderAddress: SENDER,
+          senderSignature: missingSig,
           sourceChainId: 42161,
           sourceTokenAddress: ARB_USDT,
           sourceAmountUnits: "201000000",
           minAmountOutUnits: "200000000",
-          sourceTxHash: `0x${"f".repeat(64)}`,
+          sourceTxHash: missingHash,
         }),
       })
     );
@@ -528,6 +657,52 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
     expect(json.code).toBe("TX_NOT_FOUND");
     expect(fakeDb.store.paymentAttempts).toHaveLength(0);
     expect(fakeDb.store.milestones[0]!.status).toBe("AWAITING_PAYMENT");
+  });
+
+  it("F-02 regression: allows verified sender to reclaim sourceTxHash from a previously FAILED attempt", async () => {
+    const fakeDb = createStatefulFakeDb({ twoMilestones: true });
+    fakeDb.store.paymentAttempts.push({
+      id: "att_old_failed",
+      milestoneId: "ms_other",
+      senderAddress: ATTACKER,
+      sourceChainId: 42161,
+      sourceTokenAddress: ARB_USDT,
+      sourceAmountUnits: "201000000",
+      minAmountOutUnits: "200000000",
+      platformFeeBps: 30,
+      lifiTool: null,
+      sourceTxHash: TX_HASH,
+      destTxHash: null,
+      status: "FAILED",
+      failureReason: "Unverified attempt",
+      createdAt: new Date(Date.now() - 60_000),
+      updatedAt: new Date(Date.now() - 60_000),
+    });
+    mocks.getDb.mockReturnValue(fakeDb);
+
+    const senderSignature = await signTrackProof("ms_1", TX_HASH);
+    const res = await trackPayment(
+      new Request("http://localhost/api/payments/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          milestoneId: "ms_1",
+          invoiceSlug: "inv_slug_1",
+          senderAddress: SENDER,
+          senderSignature,
+          sourceChainId: 42161,
+          sourceTokenAddress: ARB_USDT,
+          sourceAmountUnits: "201000000",
+          minAmountOutUnits: "200000000",
+          sourceTxHash: TX_HASH,
+        }),
+      })
+    );
+    expect(res.status).toBe(201);
+    const json = await res.json();
+    expect(json.recovered).toBe(true);
+    expect(json.attempt.milestoneId).toBe("ms_1");
+    expect(json.attempt.status).toBe("SUBMITTED");
   });
 
   it("ON-01 regression: rejects settlement & keeps handover null when LI.FI receiving.address or amount is spoofed", async () => {
@@ -566,7 +741,7 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
     });
 
     const resWrongRecipient = await getPaymentStatus(
-      new Request("http://localhost/api/payments/att_spoof/status"),
+      new Request("http://localhost/api/payments/att_spoof/status?slug=inv_slug_1"),
       { params: Promise.resolve({ attemptId: "att_spoof" }) }
     );
     expect(resWrongRecipient.status).toBe(200);
@@ -594,7 +769,7 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
     });
 
     const resUnderpaid = await getPaymentStatus(
-      new Request("http://localhost/api/payments/att_spoof/status"),
+      new Request("http://localhost/api/payments/att_spoof/status?slug=inv_slug_1"),
       { params: Promise.resolve({ attemptId: "att_spoof" }) }
     );
     const jsonUnderpaid = await resUnderpaid.json();
@@ -632,7 +807,7 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
     });
 
     const res = await getPaymentStatus(
-      new Request("http://localhost/api/payments/att_stale_nf/status"),
+      new Request("http://localhost/api/payments/att_stale_nf/status?slug=inv_slug_1"),
       { params: Promise.resolve({ attemptId: "att_stale_nf" }) }
     );
     expect(res.status).toBe(200);
@@ -667,7 +842,7 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
     // BRIDGING leaves handover null and does not notify
     mocks.getTransferStatus.mockResolvedValueOnce({ status: "BRIDGING" });
     const bridgingRes = await getPaymentStatus(
-      new Request("http://localhost/api/payments/att_fail/status"),
+      new Request("http://localhost/api/payments/att_fail/status?slug=inv_slug_1"),
       { params: Promise.resolve({ attemptId: "att_fail" }) }
     );
     expect(bridgingRes.status).toBe(200);
@@ -682,7 +857,7 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
       message: "Bridge execution reverted",
     });
     const failedRes = await getPaymentStatus(
-      new Request("http://localhost/api/payments/att_fail/status"),
+      new Request("http://localhost/api/payments/att_fail/status?slug=inv_slug_1"),
       { params: Promise.resolve({ attemptId: "att_fail" }) }
     );
     expect(failedRes.status).toBe(200);
@@ -719,7 +894,7 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
     expect(limitedRes.headers.get("Retry-After")).toBeTruthy();
   });
 
-  it("OFF-06: sanitizes invoice fields, validates optional slug binding, and sets noindex/no-referrer headers on status", async () => {
+  it("OFF-06 / F-06: requires ?slug=, sanitizes invoice fields, enforces rate limits, and sets noindex/no-referrer headers on status", async () => {
     const fakeDb = createStatefulFakeDb({ twoMilestones: false });
     fakeDb.store.paymentAttempts.push({
       id: "att_priv",
@@ -741,6 +916,13 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
     fakeDb.store.milestones[0]!.status = "COMPLETED";
     mocks.getDb.mockReturnValue(fakeDb);
 
+    // Missing ?slug= must fail closed with 400
+    const missingSlugRes = await getPaymentStatus(
+      new Request("http://localhost/api/payments/att_priv/status"),
+      { params: Promise.resolve({ attemptId: "att_priv" }) }
+    );
+    expect(missingSlugRes.status).toBe(400);
+
     // Mismatched ?slug= must fail closed with 404
     const mismatchRes = await getPaymentStatus(
       new Request("http://localhost/api/payments/att_priv/status?slug=wrong-slug"),
@@ -760,5 +942,94 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
     expect(json.invoice.creatorId).toBeUndefined();
     expect(json.invoice.opportunityId).toBeUndefined();
     expect(json.invoice.slug).toBe("inv_slug_1");
+
+    // Rate limit per attemptId triggers 429 after 30 requests
+    for (let i = 0; i < 28; i++) {
+      await getPaymentStatus(
+        new Request("http://localhost/api/payments/att_priv/status?slug=inv_slug_1", {
+          headers: { "x-forwarded-for": `198.51.100.${(i % 200) + 1}` },
+        }),
+        { params: Promise.resolve({ attemptId: "att_priv" }) }
+      );
+    }
+    const limitedStatus = await getPaymentStatus(
+      new Request("http://localhost/api/payments/att_priv/status?slug=inv_slug_1", {
+        headers: { "x-forwarded-for": "198.51.100.250" },
+      }),
+      { params: Promise.resolve({ attemptId: "att_priv" }) }
+    );
+    expect(limitedStatus.status).toBe(429);
+  });
+
+  it("F-02 Bagian 2 regression: idempotent track requires matching invoiceSlug and matching senderAddress", async () => {
+    const fakeDb = createStatefulFakeDb({ twoMilestones: false });
+    fakeDb.store.paymentAttempts.push({
+      id: "att_existing",
+      milestoneId: "ms_1",
+      senderAddress: SENDER.toLowerCase(),
+      sourceChainId: 42161,
+      sourceTokenAddress: ARB_USDT,
+      sourceAmountUnits: "201000000",
+      minAmountOutUnits: "200000000",
+      platformFeeBps: 30,
+      lifiTool: "stargateV2",
+      sourceTxHash: TX_HASH,
+      destTxHash: null,
+      status: "SUBMITTED",
+      failureReason: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    fakeDb.store.milestones[0]!.status = "PROCESSING";
+    mocks.getDb.mockReturnValue(fakeDb);
+
+    // Wrong invoiceSlug must be rejected with 404 even if sourceTxHash already exists for ms_1
+    const sig = await signTrackProof("ms_1", TX_HASH);
+    const wrongSlugRes = await trackPayment(
+      new Request("http://localhost/api/payments/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          milestoneId: "ms_1",
+          invoiceSlug: "wrong_slug",
+          senderAddress: SENDER,
+          senderSignature: sig,
+          sourceChainId: 42161,
+          sourceTokenAddress: ARB_USDT,
+          sourceAmountUnits: "201000000",
+          minAmountOutUnits: "200000000",
+          sourceTxHash: TX_HASH,
+        }),
+      })
+    );
+    expect(wrongSlugRes.status).toBe(404);
+
+    // Different authenticated sender trying to probe existing attempt for same ms_1 -> 409 TX_HASH_CONFLICT
+    mocks.getOptionalUser.mockResolvedValueOnce({
+      id: "user_attacker",
+      walletAddress: ATTACKER,
+    });
+    const probeRes = await trackPayment(
+      new Request("http://localhost/api/payments/track", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer attacker",
+        },
+        body: JSON.stringify({
+          milestoneId: "ms_1",
+          invoiceSlug: "inv_slug_1",
+          senderAddress: ATTACKER,
+          sourceChainId: 42161,
+          sourceTokenAddress: ARB_USDT,
+          sourceAmountUnits: "201000000",
+          minAmountOutUnits: "200000000",
+          sourceTxHash: TX_HASH,
+        }),
+      })
+    );
+    expect(probeRes.status).toBe(409);
+    const probeJson = await probeRes.json();
+    expect(probeJson.code).toBe("TX_HASH_CONFLICT");
   });
 });

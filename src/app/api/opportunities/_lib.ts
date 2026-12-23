@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { isSupportedChainId, type SupportedChainId } from "@/config/chains";
 import {
@@ -13,7 +13,7 @@ import {
   extractAccessToken,
   getOrCreateAuthenticatedUser,
 } from "@/lib/auth";
-import { parseTokenAmount, toBigIntUnits } from "@/lib/money";
+import { parseTokenAmount, scaleTokenUnits, toBigIntUnits } from "@/lib/money";
 
 export interface HirerReputation {
   readonly paidCount: number;
@@ -69,6 +69,7 @@ export async function getReputationMap(
       .where(
         and(
           eq(submissions.status, "PAID"),
+          ne(submissions.talentId, opportunities.creatorId),
           inArray(opportunities.creatorId, uniqueIds)
         )
       )
@@ -158,8 +159,95 @@ export function parsePositiveUnits(params: {
   }
 }
 
+export function convertSamePegUnits(params: {
+  units: bigint;
+  fromToken: TokenConfig;
+  toToken: TokenConfig;
+  fromDecimals?: number | null;
+}): { ok: true; units: bigint } | { ok: false; error: string } {
+  if (params.fromToken.peggedCurrency !== params.toToken.peggedCurrency) {
+    return {
+      ok: false,
+      error: `Currency mismatch: bounty is denominated in ${params.fromToken.symbol} (${params.fromToken.peggedCurrency}) and cannot be matched against ${params.toToken.symbol} (${params.toToken.peggedCurrency}).`,
+    };
+  }
+
+  const sourceDecimals = params.fromDecimals ?? params.fromToken.decimals;
+  try {
+    const converted = scaleTokenUnits(
+      params.units,
+      sourceDecimals,
+      params.toToken.decimals,
+      "ceil"
+    );
+    if (converted <= 0n) {
+      return { ok: false, error: "Converted amount must be greater than zero." };
+    }
+    return { ok: true, units: converted };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Unable to scale token units.",
+    };
+  }
+}
+
+function inferLegacyChainId(compensationText?: string | null): SupportedChainId | undefined {
+  if (!compensationText) return undefined;
+  const lower = compensationText.toLowerCase();
+  if (/\b(bsc|bnb)\b/.test(lower)) return 56;
+  if (/\barbitrum\b/.test(lower)) return 42161;
+  if (/\bpolygon\b/.test(lower)) return 137;
+  if (/\bethereum\b/.test(lower)) return 1;
+  if (/\bbase\b/.test(lower)) return 8453;
+  return undefined;
+}
+
+export function resolveOpportunityBudgetToken(
+  opp: Pick<
+    Opportunity,
+    "budgetChainId" | "budgetTokenSymbol" | "budgetDecimals" | "compensationText"
+  >,
+  fallback?: { chainId?: number | null; tokenSymbol?: string | null }
+): { ok: true; token: TokenConfig; decimals: number } | { ok: false; error: string } {
+  if (opp.budgetChainId && opp.budgetTokenSymbol) {
+    const stored = getTokenBySymbol(opp.budgetChainId, opp.budgetTokenSymbol);
+    if (!stored) {
+      return {
+        ok: false,
+        error: `Stored bounty asset ${opp.budgetTokenSymbol} on chain ${opp.budgetChainId} is no longer supported.`,
+      };
+    }
+    return {
+      ok: true,
+      token: stored,
+      decimals: opp.budgetDecimals ?? stored.decimals,
+    };
+  }
+
+  const inferredChain = inferLegacyChainId(opp.compensationText);
+  const fallbackRes = resolveTargetToken({
+    fallbackChainId: inferredChain ?? fallback?.chainId ?? 8453,
+    fallbackTokenSymbol: fallback?.tokenSymbol ?? null,
+    compensationText: opp.compensationText,
+  });
+  if (!fallbackRes.ok) return fallbackRes;
+  return {
+    ok: true,
+    token: fallbackRes.token,
+    decimals: opp.budgetDecimals ?? fallbackRes.token.decimals,
+  };
+}
+
 export function resolveOpportunityPayoutUnits(
-  opp: Pick<Opportunity, "budgetUnits" | "compensationText">,
+  opp: Pick<
+    Opportunity,
+    | "budgetUnits"
+    | "budgetChainId"
+    | "budgetTokenSymbol"
+    | "budgetDecimals"
+    | "compensationText"
+  >,
   token: TokenConfig,
   overrideAmount?: string | null
 ): { ok: true; units: bigint } | { ok: false; error: string } {
@@ -167,9 +255,24 @@ export function resolveOpportunityPayoutUnits(
     return parsePositiveUnits({ amount: overrideAmount, decimals: token.decimals });
   }
   if (opp.budgetUnits) {
-    return parsePositiveUnits({
+    const rawUnitsRes = parsePositiveUnits({
       amountUnits: opp.budgetUnits,
-      decimals: token.decimals,
+      decimals: opp.budgetDecimals ?? token.decimals,
+    });
+    if (!rawUnitsRes.ok) return rawUnitsRes;
+
+    // Never trust caller-chosen payout chain as legacy source chain; default legacy rows to Base (8453).
+    const sourceTokenRes = resolveOpportunityBudgetToken(opp, {
+      chainId: 8453,
+      tokenSymbol: "USDC",
+    });
+    if (!sourceTokenRes.ok) return sourceTokenRes;
+
+    return convertSamePegUnits({
+      units: rawUnitsRes.units,
+      fromToken: sourceTokenRes.token,
+      toToken: token,
+      fromDecimals: sourceTokenRes.decimals,
     });
   }
   return {
