@@ -8,8 +8,8 @@ Living state file for seamless handoff across AI models, providers, and sessions
 - **Next Task**: **`T-22`** (Mainnet L2 Smoke Test — Arbitrum <-> Base/Polygon $1–$5 real tx verification)
 - **Last Updated**: `2026-12-23`
 - **Active Blockers**:
-  - **T-22 (Mainnet L2 Smoke Test)**: Requires `NEXT_PUBLIC_PRIVY_APP_ID`, `PRIVY_APP_SECRET`, `TREASURY_WALLET_ADDRESS`, `HANDOVER_ENCRYPTION_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `SAFE_BROWSING_API_KEY`/`VIRUSTOTAL_API_KEY` in `.env.local`, plus a funded Arbitrum/Base/Polygon wallet ($1–$5 stablecoins + gas) for real on-chain signing.
-  - **T-23 (Vercel Production Deploy)**: `vercel` CLI is not installed/authenticated yet, and production Vercel env vars + GitHub Actions `DATABASE_URL` secret need to be set.
+  - **T-22 (Mainnet L2 Smoke Test)**: Requires `NEXT_PUBLIC_PRIVY_APP_ID`, `PRIVY_APP_SECRET`, `TREASURY_WALLET_ADDRESS`, `HANDOVER_ENCRYPTION_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `SAFE_BROWSING_API_KEY`/`VIRUSTOTAL_API_KEY` in `.env.local` + Vercel, and a funded Arbitrum/Base/Polygon wallet ($1–$5 stablecoins + gas) for real on-chain signing.
+  - **T-23 (Vercel Production Deploy — Remaining Env Vars)**: Vercel project `hira` (`https://hira-zeta-ochre.vercel.app`) is live with `DATABASE_URL` connected to Neon `fancy-leaf-78201686` and GitHub Cron active; remaining Privy/LI.FI/Crypto/Telegram/Safety env vars still need to be added to `.env.local` & Vercel before marking `T-23` `[x]`.
 
 ## 2. Locked Decisions (Do Not Re-Debate)
 - **Positioning & Copy**: Global Remote Talent & Freelance Workspace. **Zero "Web3" or "crypto" labels** in user-facing UI, nav, hero, or checkout. Exact tickers (`USDC`, `USDT`, `DAI`, `IDRX`) appear only inside asset selectors & transaction breakdowns.
@@ -38,6 +38,15 @@ Living state file for seamless handoff across AI models, providers, and sessions
   2. Prepend a concise entry to `## 5. Session Log` below (newest first).
 
 ## 5. Session Log (Newest First)
+### 2026-12-23 — Neon & Vercel Database Setup Verified
+- **Completed**:
+  - **Neon Database (`hira` / `fancy-leaf-78201686`, `aws-ap-southeast-1`)**: Verified all 8 tables and ran 2x `syncOpportunities` live sync (`112` fetched/inserted on run 1, `0` duplicates on run 2; `88` `ACTIVE` + `24` `ARCHIVED` rows).
+  - **GitHub Cron (`paksambo/Hira`)**: Set `DATABASE_URL` GitHub Actions secret and verified manual run `51314663189` of `.github/workflows/sync-opportunities.yml` passed (`1m17s`).
+  - **Vercel Production (`hira`, `prj_1zlMVx3HaGkhMZHtsE9nWLqd5x1E`)**: Added `.npmrc` (`legacy-peer-deps=true`) to resolve `@privy-io/node` vs `@solana/kit` `ERESOLVE` build error, pointed Vercel `DATABASE_URL` (`production`, `preview`, `development`) to Neon `fancy-leaf-78201686`, and redeployed (`dpl_7HKGQt2N56G9Y3ysSuHsVsYwp2Ye` `READY`).
+- **Verification**: Live `GET https://hira-zeta-ochre.vercel.app/api/opportunities?limit=2` returned `200 OK` with Neon rows; `GET /api/invoices/nonexistent-slug-check` returned `404` (`Invoice not found.`).
+- **Next Step**: Populate remaining env vars (`HANDOVER_ENCRYPTION_KEY`, Privy, Treasury address, Telegram, Safe Browsing/VirusTotal) in `.env.local` & Vercel, then run **`T-22`** (Mainnet L2 Smoke Test) and complete **`T-23`**.
+- **Blockers**: Remaining `.env` keys (Privy, `HANDOVER_ENCRYPTION_KEY`, `TREASURY_WALLET_ADDRESS`, Telegram, URL safety) and funded L2 wallet for `T-22`.
+
 ### 2026-12-23 — T-21 Complete & GitHub Repo Initialized
 - **Completed**:
   - **T-21**: Added `tests/invariants.test.ts` verifying constitutional guardrails (zero `maxUint256` unlimited ERC-20 approvals, zero server secrets referenced inside `"use client"` components, zero prohibited UI jargon/em dashes in UI files) alongside existing unit & API integration tests.
