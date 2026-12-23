@@ -1139,7 +1139,7 @@ export default function NewInvoicePage() {
           <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:sticky lg:top-8">
             <div className="flex items-center justify-between border-b border-[var(--hira-border)] pb-4">
               <div className="flex items-center gap-2.5">
-                <HiraLogo width={72} height={22} className="h-5 w-auto" />
+                <HiraLogo size={24} />
                 <span className="text-xs text-[var(--hira-ink-muted)]">
                   Checkout Preview
                 </span>

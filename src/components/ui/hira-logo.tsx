@@ -2,33 +2,31 @@ import Image from "next/image";
 import { cn } from "@/lib/utils";
 
 export interface HiraLogoProps {
-  width?: number;
-  height?: number;
+  size?: number;
   priority?: boolean;
   className?: string;
 }
 
 export function HiraLogo({
-  width = 88,
-  height = 28,
+  size = 32,
   priority = false,
-  className = "h-7 w-auto",
+  className,
 }: HiraLogoProps) {
   return (
-    <span className="inline-flex items-center">
+    <span className="inline-flex shrink-0 items-center justify-center">
       <Image
-        src="/brand/hira-logo-light.svg"
+        src="/brand/hira-icon-light.svg"
         alt="Hira"
-        width={width}
-        height={height}
+        width={size}
+        height={size}
         priority={priority}
         className={cn("dark:hidden", className)}
       />
       <Image
-        src="/brand/hira-logo-dark.svg"
+        src="/brand/hira-icon-dark.svg"
         alt="Hira"
-        width={width}
-        height={height}
+        width={size}
+        height={size}
         priority={priority}
         className={cn("hidden dark:block", className)}
       />

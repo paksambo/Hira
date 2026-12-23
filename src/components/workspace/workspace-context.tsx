@@ -14,6 +14,7 @@ import { usePrivy } from "@privy-io/react-auth";
 import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
 import { usePrivyConfigured } from "@/app/providers";
 import { Button } from "@/components/ui/button";
+import { PublicFooter } from "@/components/ui/public-footer";
 import { SkipLink } from "@/components/ui/skip-link";
 import type { UserMode } from "@/db/schema";
 
@@ -175,30 +176,31 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
 
   if (loading) {
     return (
-      <div className="min-h-dvh bg-[var(--hira-canvas)]">
+      <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)]">
         <SkipLink />
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex min-h-dvh items-center justify-center"
+          className="flex flex-1 items-center justify-center"
         >
           <div className="flex items-center gap-2 text-sm text-[var(--hira-ink-secondary)]">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             <span>Loading workspace...</span>
           </div>
         </main>
+        <PublicFooter maxWidth="5xl" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-dvh bg-[var(--hira-canvas)]">
+      <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)]">
         <SkipLink />
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex min-h-dvh items-center justify-center px-4"
+          className="flex flex-1 items-center justify-center px-4"
         >
           <div className="w-full max-w-md rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
             <div className="flex items-start gap-2.5 text-sm text-[var(--hira-status-error-fg)]">
@@ -230,6 +232,7 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
             </Button>
           </div>
         </main>
+        <PublicFooter maxWidth="5xl" />
       </div>
     );
   }
@@ -250,18 +253,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   if (!privyConfigured) {
     return (
-      <div className="min-h-dvh bg-[var(--hira-canvas)]">
+      <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)]">
         <SkipLink />
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex min-h-dvh items-center justify-center px-4"
+          className="flex flex-1 items-center justify-center px-4"
         >
           <div className="max-w-md rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-sm text-[var(--hira-ink-secondary)]">
             Sign in requires Privy credentials in{" "}
             <code className="font-mono text-xs">.env.local</code>.
           </div>
         </main>
+        <PublicFooter maxWidth="5xl" />
       </div>
     );
   }

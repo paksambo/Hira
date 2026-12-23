@@ -18,8 +18,12 @@ function AuthShell({ children }: { children: React.ReactNode }) {
       <SkipLink />
       <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-          <Link href="/" className="inline-flex min-h-11 items-center">
-            <HiraLogo width={88} height={28} priority />
+          <Link
+            href="/"
+            aria-label="Hira home"
+            className="inline-flex min-h-11 min-w-11 items-center"
+          >
+            <HiraLogo size={32} priority />
           </Link>
           <nav aria-label="Primary" className="flex items-center gap-2 sm:gap-3">
             <Link

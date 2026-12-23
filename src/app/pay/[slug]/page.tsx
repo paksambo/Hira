@@ -34,6 +34,7 @@ import { usePrivyConfigured } from "@/app/providers";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
+import { PublicFooter } from "@/components/ui/public-footer";
 import { Select } from "@/components/ui/select";
 import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
@@ -189,13 +190,17 @@ function CheckoutShell({
   onConnectWallet?: () => void;
 }) {
   return (
-    <div className="min-h-dvh bg-[var(--hira-canvas)] px-4 py-8 sm:py-12">
+    <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
-      <div className="mx-auto w-full max-w-[520px]">
+      <div className="mx-auto w-full max-w-[520px] flex-1 px-4 py-8 sm:py-12">
         <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <Link href="/" className="inline-flex min-h-11 items-center">
-              <HiraLogo width={88} height={28} priority />
+            <Link
+              href="/"
+              aria-label="Hira home"
+              className="inline-flex min-h-11 min-w-11 items-center"
+            >
+              <HiraLogo size={32} priority />
             </Link>
             <span className="hidden rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-ink-secondary)] sm:inline-flex">
               Global Freelance Workspace
@@ -225,11 +230,13 @@ function CheckoutShell({
           {children}
         </main>
 
-        <footer className="mt-4 px-1 text-center text-xs leading-relaxed text-[var(--hira-ink-muted)]">
+        <p className="mt-4 px-1 text-center text-xs leading-relaxed text-[var(--hira-ink-muted)]">
           Non-custodial on-chain settlement. Funds move directly to recipient
           and are final.
-        </footer>
+        </p>
       </div>
+
+      <PublicFooter maxWidth="5xl" />
     </div>
   );
 }

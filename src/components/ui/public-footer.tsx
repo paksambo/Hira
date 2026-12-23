@@ -22,8 +22,12 @@ export function PublicFooter({ maxWidth = "5xl" }: PublicFooterProps) {
         )}
       >
         <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
-          <Link href="/" className="inline-flex min-h-11 items-center">
-            <HiraLogo width={76} height={24} className="h-6 w-auto" />
+          <Link
+            href="/"
+            aria-label="Hira home"
+            className="inline-flex min-h-11 min-w-11 items-center"
+          >
+            <HiraLogo size={28} />
           </Link>
           <p className="text-xs text-[var(--hira-ink-muted)]">
             Non-custodial cross-border settlement at a flat 0.3% fee.

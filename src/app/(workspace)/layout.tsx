@@ -156,10 +156,11 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
       <div className="px-4 pt-5 pb-4">
         <Link
           href="/dashboard"
+          aria-label="Hira dashboard"
           onClick={onNavigate}
-          className="inline-flex min-h-11 items-center"
+          className="inline-flex min-h-11 min-w-11 items-center"
         >
-          <HiraLogo width={88} height={28} priority />
+          <HiraLogo size={32} priority />
         </Link>
 
         <div
@@ -374,8 +375,12 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
           >
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
-          <Link href="/dashboard" className="inline-flex min-h-11 items-center">
-            <HiraLogo width={80} height={26} className="h-6 w-auto" />
+          <Link
+            href="/dashboard"
+            aria-label="Hira dashboard"
+            className="inline-flex min-h-11 min-w-11 items-center"
+          >
+            <HiraLogo size={28} />
           </Link>
         </div>
 
@@ -425,14 +430,55 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
       ) : null}
 
       {/* Main workspace content */}
-      <div className="lg:pl-[240px]">
+      <div className="flex min-h-dvh flex-col lg:pl-[240px]">
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
+          className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
         >
           {children}
         </main>
+
+        <footer className="border-t border-[var(--hira-border)] bg-[var(--hira-surface)]">
+          <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+            <div className="flex items-center gap-3">
+              <Link
+                href="/dashboard"
+                aria-label="Hira dashboard"
+                className="inline-flex min-h-11 min-w-11 items-center"
+              >
+                <HiraLogo size={24} />
+              </Link>
+              <p className="text-xs text-[var(--hira-ink-muted)]">
+                Hira Workspace · Non-custodial settlement at a flat 0.3% fee.
+              </p>
+            </div>
+
+            <nav
+              aria-label="Footer"
+              className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-medium text-[var(--hira-ink-secondary)]"
+            >
+              <Link
+                href="/opportunities"
+                className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
+              >
+                Opportunities
+              </Link>
+              <Link
+                href="/settings"
+                className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
+              >
+                Settings
+              </Link>
+              <a
+                href="/skill.md"
+                className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
+              >
+                Agent Spec (SKILL.md)
+              </a>
+            </nav>
+          </div>
+        </footer>
       </div>
     </div>
   );

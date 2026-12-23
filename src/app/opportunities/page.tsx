@@ -407,8 +407,12 @@ export default function OpportunitiesPage() {
               <span>Menu</span>
             </button>
 
-            <Link href="/" className="inline-flex min-h-11 items-center">
-              <HiraLogo width={84} height={28} priority />
+            <Link
+              href="/"
+              aria-label="Hira home"
+              className="inline-flex min-h-11 min-w-11 items-center"
+            >
+              <HiraLogo size={32} priority />
             </Link>
 
             <nav aria-label="Primary" className="hidden items-center gap-5 md:flex">
