@@ -305,7 +305,7 @@ function InvoicesInner() {
             {query.trim()
               ? "Try another title, asset ticker, or clear the search."
               : tab === "created"
-                ? "Build a single or sequential milestone payment link in under a minute."
+                ? "Create a full or sequential milestone payment link with optional encrypted deliverable handover."
                 : "Invoices you pay or receive as a company appear here."}
           </p>
           {!query.trim() && tab === "created" ? (
@@ -314,7 +314,7 @@ function InvoicesInner() {
               className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              Create Invoice
+              New Invoice
             </Link>
           ) : null}
         </div>

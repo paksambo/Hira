@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePrivy } from "@privy-io/react-auth";
 import {
   AlertCircle,
-  ArrowRight,
   CheckCircle2,
   Clock,
   Download,
@@ -588,10 +587,9 @@ export default function DirectSendPage() {
               ) : null}
               <Link
                 href="/transactions"
-                className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
               >
                 View Audit Trail
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
               <Button variant="ghost" size="sm" onClick={resetTransfer}>
                 Send Another

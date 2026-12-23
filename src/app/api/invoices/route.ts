@@ -582,8 +582,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const sanitizedMilestones = [...insertedMilestones]
-      .sort((a, b) => a.sequenceOrder - b.sequenceOrder)
+    const sanitizedMilestones = insertedMilestones
+      .toSorted((a, b) => a.sequenceOrder - b.sequenceOrder)
       .map(sanitizeMilestone);
 
     const paymentUrl = `/pay/${createdInvoice.slug}`;

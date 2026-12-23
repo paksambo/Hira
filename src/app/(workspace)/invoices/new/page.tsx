@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowLeft,
-  ArrowRight,
   Check,
   CheckCircle2,
   Clock,
@@ -518,10 +517,9 @@ export default function NewInvoicePage() {
               </Button>
               <Link
                 href={`/pay/${createdResult.slug}`}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+                className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
               >
                 Open Checkout
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             </div>
           </div>
@@ -1130,10 +1128,7 @@ export default function NewInvoicePage() {
                   Creating Link...
                 </>
               ) : (
-                <>
-                  Create Payment Link
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </>
+                "Create Payment Link"
               )}
             </Button>
           </div>

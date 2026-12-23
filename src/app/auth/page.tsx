@@ -8,28 +8,40 @@ import { AlertCircle, Loader2, Mail, ShieldCheck, Wallet } from "lucide-react";
 import { usePrivyConfigured } from "@/app/providers";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
+import { PublicFooter } from "@/components/ui/public-footer";
 import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 
 function AuthShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-dvh bg-[var(--hira-canvas)]">
+    <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
+      <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+          <Link href="/" className="inline-flex min-h-11 items-center">
+            <HiraLogo width={88} height={28} priority />
+          </Link>
+          <nav aria-label="Primary" className="flex items-center gap-2 sm:gap-3">
+            <Link
+              href="/opportunities"
+              className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] px-3 text-sm font-medium text-[var(--hira-ink-secondary)] transition-colors hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+            >
+              Opportunities
+            </Link>
+            <ThemeToggle variant="compact" />
+          </nav>
+        </div>
+      </header>
       <main
         id="main-content"
         tabIndex={-1}
-        className="flex min-h-dvh flex-col items-center justify-center px-4 py-12"
+        className="flex flex-1 flex-col items-center justify-center px-4 py-12"
       >
         <div className="w-full max-w-[420px] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 sm:p-8">
-          <div className="mb-6 flex items-center justify-between gap-2">
-            <Link href="/" className="inline-flex min-h-11 items-center">
-              <HiraLogo width={88} height={28} priority />
-            </Link>
-            <ThemeToggle variant="compact" />
-          </div>
           {children}
         </div>
       </main>
+      <PublicFooter maxWidth="5xl" />
     </div>
   );
 }
@@ -97,7 +109,7 @@ function AuthInner() {
   return (
     <AuthShell>
       <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
-        Continue to Hira
+        Sign in to Hira
       </h1>
       <p className="mt-2 text-sm text-[var(--hira-ink-secondary)]">
         One workspace for global remote work and instant cross-border payouts.
@@ -153,8 +165,9 @@ function AuthInner() {
           aria-hidden="true"
         />
         <span>
-          New accounts go through a 30-second profile setup. Returning accounts
-          open directly in your dashboard.
+          New accounts choose a workspace mode and default payout preference
+          before opening the dashboard. Returning accounts sign straight into
+          their workspace.
         </span>
       </p>
     </AuthShell>
@@ -165,7 +178,7 @@ function UnconfiguredNotice() {
   return (
     <AuthShell>
       <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
-        Continue to Hira
+        Sign in to Hira
       </h1>
       <div
         role="alert"

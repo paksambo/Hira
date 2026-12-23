@@ -17,6 +17,7 @@ import { usePrivyConfigured } from "@/app/providers";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { Input } from "@/components/ui/input";
+import { PublicFooter } from "@/components/ui/public-footer";
 import { Select } from "@/components/ui/select";
 import { SkipLink } from "@/components/ui/skip-link";
 import { Textarea } from "@/components/ui/textarea";
@@ -34,7 +35,7 @@ type NativeJobType = "BOUNTY" | "CONTRACT";
 
 function NewOpportunityShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-dvh bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
+    <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
       <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
@@ -53,9 +54,10 @@ function NewOpportunityShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
-      <main id="main-content" tabIndex={-1} className="mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-10">
+      <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-2xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
         {children}
       </main>
+      <PublicFooter maxWidth="4xl" />
     </div>
   );
 }
@@ -279,7 +281,7 @@ function NewOpportunityInner() {
               href="/auth?returnTo=/opportunities/new"
               className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-5 py-2.5 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
             >
-              Continue to Sign In
+              Sign in
             </Link>
           </div>
         </div>
@@ -429,7 +431,7 @@ function NewOpportunityInner() {
                     }));
                   }
                 }}
-                placeholder="e.g. Northstar Labs"
+                placeholder="Your company or team name"
                 required
                 className="mt-1.5"
               />

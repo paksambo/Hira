@@ -295,8 +295,9 @@ function SettingsInner() {
 
   // Connect Your Agent state
   const [keys, setKeys] = useState<AgentKeyRecord[]>([]);
-  const [keysLoading, setKeysLoading] = useState(true);
+  const [keysLoading, setKeysLoading] = useState(false);
   const [keysError, setKeysError] = useState<string | null>(null);
+  const keysLoadedRef = useRef(false);
   const [keyFieldErrors, setKeyFieldErrors] = useState<{
     keyName?: string;
     scopes?: string;
@@ -338,11 +339,14 @@ function SettingsInner() {
         error?: string;
       };
       if (!res.ok) {
+        keysLoadedRef.current = false;
         setKeysError(data.error ?? "Unable to load agent API keys.");
         return;
       }
+      keysLoadedRef.current = true;
       setKeys(data.keys ?? []);
     } catch {
+      keysLoadedRef.current = false;
       setKeysError("Network error while loading agent API keys.");
     } finally {
       setKeysLoading(false);
@@ -350,8 +354,10 @@ function SettingsInner() {
   }, [getAccessToken]);
 
   useEffect(() => {
+    if (activeTab !== "agent" || keysLoadedRef.current) return;
+    keysLoadedRef.current = true;
     void loadAgentKeys();
-  }, [loadAgentKeys]);
+  }, [activeTab, loadAgentKeys]);
 
   useEffect(() => {
     const dialog = secretDialogRef.current;

@@ -7,7 +7,6 @@ import { usePrivy } from "@privy-io/react-auth";
 import {
   AlertCircle,
   ArrowLeft,
-  ArrowRight,
   ArrowUpRight,
   Award,
   CheckCircle2,
@@ -31,6 +30,7 @@ import { StatusBadge as BaseStatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { Input } from "@/components/ui/input";
+import { PublicFooter } from "@/components/ui/public-footer";
 import { Select } from "@/components/ui/select";
 import { SkipLink } from "@/components/ui/skip-link";
 import { Textarea } from "@/components/ui/textarea";
@@ -808,7 +808,7 @@ function OpportunityDetailInner({
   const hireAvailableTokens = getTokensForChain(hireChainId);
 
   return (
-    <div className="min-h-dvh bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
+    <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
       <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
@@ -844,7 +844,7 @@ function OpportunityDetailInner({
         </div>
       </header>
 
-      <main id="main-content" tabIndex={-1} className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+      <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
         {loading ? (
           <div className="flex items-center gap-2 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-8 text-sm text-[var(--hira-ink-secondary)]">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -874,10 +874,9 @@ function OpportunityDetailInner({
                 {actionBanner.paymentUrl ? (
                   <Link
                     href={actionBanner.paymentUrl}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-4 py-2 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
+                    className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-4 py-2 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
                   >
-                    <span>Open Checkout</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    Open Checkout
                   </Link>
                 ) : null}
               </div>
@@ -1031,14 +1030,11 @@ function OpportunityDetailInner({
                 ) : !authenticated ? (
                   <Link
                     href={`/auth?returnTo=/opportunities/${opp.id}`}
-                    className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-5 py-2.5 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+                    className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-5 py-2.5 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
                   >
-                    <span>
-                      {opp.jobType === "BOUNTY"
-                        ? "Sign in to Submit Work"
-                        : "Sign in to Send Proposal"}
-                    </span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    {opp.jobType === "BOUNTY"
+                      ? "Sign in to Submit Work"
+                      : "Sign in to Send Proposal"}
                   </Link>
                 ) : opp.jobType === "BOUNTY" ? (
                   <Button
@@ -1166,12 +1162,14 @@ function OpportunityDetailInner({
                             </div>
 
                             {isDataImage ? (
-                              <div className="mt-3 overflow-hidden rounded-[8px] border border-[var(--hira-border)] bg-[var(--hira-surface)]">
+                              <div className="mt-3 aspect-[4/3] w-full overflow-hidden rounded-[8px] border border-[var(--hira-border)] bg-[var(--hira-surface)]">
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
                                   src={sub.previewUrl}
                                   alt="Watermarked bounty preview"
-                                  className="max-h-56 w-full object-contain"
+                                  width={800}
+                                  height={600}
+                                  className="h-full w-full object-contain"
                                 />
                               </div>
                             ) : (
@@ -1214,14 +1212,11 @@ function OpportunityDetailInner({
                             {(viewer?.isCreator || sub.isMine) && sub.invoiceSlug ? (
                               <Link
                                 href={`/pay/${sub.invoiceSlug}`}
-                                className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
+                                className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
                               >
-                                <span>
-                                  {sub.status === "PAID"
-                                    ? "View Unlocked Handover"
-                                    : "Pay Winner Invoice"}
-                                </span>
-                                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                                {sub.status === "PAID"
+                                  ? "View Unlocked Handover"
+                                  : "Pay Winner Invoice"}
                               </Link>
                             ) : viewer?.isCreator &&
                               opp.status === "ACTIVE" &&
@@ -1339,10 +1334,9 @@ function OpportunityDetailInner({
                           {prop.invoiceSlug ? (
                             <Link
                               href={`/pay/${prop.invoiceSlug}`}
-                              className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-4 py-2 text-xs font-medium text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
+                              className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-4 py-2 text-xs font-medium text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
                             >
-                              <span>Open Milestone Checkout</span>
-                              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                              Open Milestone Checkout
                             </Link>
                           ) : viewer?.isCreator &&
                             opp.status === "ACTIVE" &&
@@ -1506,7 +1500,9 @@ function OpportunityDetailInner({
                     <img
                       src={watermarkResult.dataUrl}
                       alt="Auto-watermarked preview"
-                      className="max-h-48 w-full rounded-[6px] object-contain"
+                      width={watermarkResult.width}
+                      height={watermarkResult.height}
+                      className="max-h-48 h-auto w-full rounded-[6px] object-contain"
                     />
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--hira-ink-secondary)]">
                       <span className="tabular-money">
@@ -2135,6 +2131,7 @@ function OpportunityDetailInner({
           </div>
         </form>
       </dialog>
+      <PublicFooter maxWidth="5xl" />
     </div>
   );
 }

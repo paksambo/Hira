@@ -4,12 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePrivy } from "@privy-io/react-auth";
 import {
-  ArrowRight,
   ArrowUpRight,
   Bot,
   Briefcase,
   CheckCircle2,
   FilePlus2,
+  Loader2,
   Menu,
   Plus,
   Search,
@@ -21,6 +21,7 @@ import {
 import { usePrivyConfigured } from "@/app/providers";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
+import { PublicFooter } from "@/components/ui/public-footer";
 import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import type {
@@ -84,7 +85,7 @@ const DARK_ACTION_CARDS: readonly DarkActionCardSpec[] = [
     description:
       "Get notified immediately when client settlements clear or new bounties match your stack.",
     ctaLabel: "Connect Telegram",
-    href: "/settings",
+    href: "/settings?tab=telegram",
     icon: "telegram",
   },
   {
@@ -201,6 +202,8 @@ type FeedEntry =
   | { kind: "opportunity"; item: OpportunityFeedItem }
   | { kind: "action"; card: DarkActionCardSpec; key: string };
 
+const PAGE_SIZE = 24;
+
 export default function OpportunitiesPage() {
   const privyConfigured = usePrivyConfigured();
 
@@ -211,8 +214,11 @@ export default function OpportunitiesPage() {
   const [origin, setOrigin] = useState<"ALL" | OpportunityOrigin>("ALL");
 
   const [opportunities, setOpportunities] = useState<OpportunityFeedItem[]>([]);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const mobileMenuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -236,28 +242,45 @@ export default function OpportunitiesPage() {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  const fetchOpportunities = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
+  const buildFeedParams = useCallback(
+    (offset: number) => {
       const params = new URLSearchParams();
       if (category !== "ALL") params.set("category", category);
       if (jobType !== "ALL") params.set("jobType", jobType);
       if (origin !== "ALL") params.set("origin", origin);
       if (debouncedQuery) params.set("q", debouncedQuery);
-      params.set("limit", "60");
+      params.set("limit", String(PAGE_SIZE));
+      if (offset > 0) params.set("offset", String(offset));
+      return params;
+    },
+    [category, jobType, origin, debouncedQuery]
+  );
+
+  const fetchOpportunities = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    setLoadMoreError(null);
+    try {
+      const params = buildFeedParams(0);
 
       const res = await fetch(`/api/opportunities?${params.toString()}`, {
         cache: "no-store",
       });
       const data = (await res.json()) as {
         opportunities?: OpportunityFeedItem[];
+        hasMore?: boolean;
         error?: string;
       };
       if (!res.ok) {
         throw new Error(data.error ?? "Failed to load opportunities.");
       }
-      setOpportunities(data.opportunities ?? []);
+      const nextItems = data.opportunities ?? [];
+      setOpportunities(nextItems);
+      setHasMore(
+        typeof data.hasMore === "boolean"
+          ? data.hasMore
+          : nextItems.length >= PAGE_SIZE
+      );
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unable to load opportunities."
@@ -265,7 +288,44 @@ export default function OpportunitiesPage() {
     } finally {
       setLoading(false);
     }
-  }, [category, jobType, origin, debouncedQuery]);
+  }, [buildFeedParams]);
+
+  const handleLoadMore = useCallback(async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    setLoadMoreError(null);
+    try {
+      const params = buildFeedParams(opportunities.length);
+      const res = await fetch(`/api/opportunities?${params.toString()}`, {
+        cache: "no-store",
+      });
+      const data = (await res.json()) as {
+        opportunities?: OpportunityFeedItem[];
+        hasMore?: boolean;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error ?? "Failed to load more opportunities.");
+      }
+      const incoming = data.opportunities ?? [];
+      setOpportunities((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const unique = incoming.filter((item) => !seen.has(item.id));
+        return [...prev, ...unique];
+      });
+      setHasMore(
+        typeof data.hasMore === "boolean"
+          ? data.hasMore
+          : incoming.length >= PAGE_SIZE
+      );
+    } catch (err) {
+      setLoadMoreError(
+        err instanceof Error ? err.message : "Unable to load more opportunities."
+      );
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [buildFeedParams, hasMore, loadingMore, opportunities.length]);
 
   useEffect(() => {
     void fetchOpportunities();
@@ -322,7 +382,7 @@ export default function OpportunitiesPage() {
   const hasActiveFilters = activeFilterCount > 0 || debouncedQuery.length > 0;
 
   return (
-    <div className="min-h-dvh bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
+    <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
 
       <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
@@ -455,7 +515,7 @@ export default function OpportunitiesPage() {
         ) : null}
       </header>
 
-      <main id="main-content" tabIndex={-1}>
+      <main id="main-content" tabIndex={-1} className="flex-1">
         <section className="mx-auto max-w-6xl px-4 pt-6 pb-4 sm:px-6 sm:pt-8 sm:pb-5">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
@@ -467,7 +527,11 @@ export default function OpportunitiesPage() {
               </p>
             </div>
             <p className="tabular-money text-xs font-medium text-[var(--hira-ink-muted)]">
-              {loading ? "Loading feed..." : `${opportunities.length} active listings`}
+              {loading
+                ? "Loading feed..."
+                : hasMore
+                  ? `Showing ${opportunities.length}+ active listings`
+                  : `${opportunities.length} active listings`}
             </p>
           </div>
         </section>
@@ -695,8 +759,9 @@ export default function OpportunitiesPage() {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-12 gap-4">
-              {feedEntries.map((entry, idx) => {
+            <>
+              <div className="grid grid-cols-12 gap-4">
+                {feedEntries.map((entry, idx) => {
                 const span = feedSpans[idx] ?? { mdSpan: 6, lgSpan: 4 };
                 const spanClasses = cn(
                   "col-span-12",
@@ -734,10 +799,9 @@ export default function OpportunitiesPage() {
                       <div className="mt-5">
                         <Link
                           href={entry.card.href}
-                          className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-promo-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-promo-cta-fg)] transition-colors hover:bg-[var(--hira-promo-cta-hover)]"
+                          className="inline-flex min-h-11 w-full items-center justify-center rounded-[var(--hira-radius-control)] bg-[var(--hira-promo-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-promo-cta-fg)] transition-colors hover:bg-[var(--hira-promo-cta-hover)]"
                         >
-                          <span>{entry.card.ctaLabel}</span>
-                          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                          {entry.card.ctaLabel}
                         </Link>
                       </div>
                     </aside>
@@ -850,10 +914,9 @@ export default function OpportunitiesPage() {
                       {isNative ? (
                         <Link
                           href={`/opportunities/${item.id}`}
-                          className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] transition-colors hover:bg-[var(--hira-cta-hover)]"
+                          className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] transition-colors hover:bg-[var(--hira-cta-hover)]"
                         >
-                          <span>{isBounty ? "Submit Work" : "Send Proposal"}</span>
-                          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          {isBounty ? "Submit Work" : "Send Proposal"}
                         </Link>
                       ) : item.sourceUrl ? (
                         <a
@@ -868,20 +931,58 @@ export default function OpportunitiesPage() {
                       ) : (
                         <Link
                           href={`/opportunities/${item.id}`}
-                          className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
+                          className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
                         >
-                          <span>Open</span>
-                          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          Open
                         </Link>
                       )}
                     </div>
                   </article>
                 );
               })}
-            </div>
+              </div>
+
+              {loadMoreError ? (
+                <div
+                  role="alert"
+                  className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-4 py-3 text-sm text-[var(--hira-status-error-fg)]"
+                >
+                  <span>{loadMoreError}</span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleLoadMore()}
+                  >
+                    Try again
+                  </Button>
+                </div>
+              ) : null}
+
+              {hasMore ? (
+                <div className="mt-8 flex justify-center">
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    disabled={loadingMore}
+                    onClick={() => void handleLoadMore()}
+                  >
+                    {loadingMore ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        Loading more...
+                      </>
+                    ) : (
+                      "Load more opportunities"
+                    )}
+                  </Button>
+                </div>
+              ) : null}
+            </>
           )}
         </div>
       </main>
+
+      <PublicFooter maxWidth="6xl" />
     </div>
   );
 }

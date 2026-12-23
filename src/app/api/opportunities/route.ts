@@ -75,6 +75,8 @@ export async function GET(request: Request) {
     const limit = Number.isFinite(rawLimit)
       ? Math.min(Math.max(rawLimit, 1), 100)
       : 60;
+    const rawOffset = Number.parseInt(searchParams.get("offset") ?? "0", 10);
+    const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? rawOffset : 0;
 
     const conditions: SQL[] = [];
 
@@ -114,19 +116,26 @@ export async function GET(request: Request) {
       if (searchCond) conditions.push(searchCond);
     }
 
-    const rows = await db
+    const baseQuery = db
       .select()
       .from(opportunities)
       .where(and(...conditions))
-      .orderBy(desc(sql`COALESCE(${opportunities.publishedAt}, ${opportunities.scrapedAt})`))
-      .limit(limit);
+      .orderBy(desc(sql`COALESCE(${opportunities.publishedAt}, ${opportunities.scrapedAt})`));
+
+    const rows =
+      offset > 0
+        ? await baseQuery.limit(limit + 1).offset(offset)
+        : await baseQuery.limit(limit + 1);
+
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
 
     const repMap = await getReputationMap(
       db,
-      rows.filter((r) => r.origin === "NATIVE").map((r) => r.creatorId)
+      pageRows.filter((r) => r.origin === "NATIVE").map((r) => r.creatorId)
     );
 
-    const enriched = rows.map((row) => ({
+    const enriched = pageRows.map((row) => ({
       ...row,
       reputation:
         row.creatorId && row.origin === "NATIVE"
@@ -135,7 +144,11 @@ export async function GET(request: Request) {
     }));
 
     return NextResponse.json(
-      { opportunities: enriched },
+      {
+        opportunities: enriched,
+        hasMore,
+        nextOffset: hasMore ? offset + pageRows.length : null,
+      },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {

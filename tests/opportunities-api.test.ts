@@ -223,6 +223,13 @@ function createMockDb() {
       from: (table: unknown) => {
         const tableName = getTableName(table);
         let cond: unknown;
+        let limitVal: number | undefined;
+        let offsetVal = 0;
+        const resolveRows = () => {
+          const rows = runSelect(tableName, fields, cond);
+          const sliced = offsetVal > 0 ? rows.slice(offsetVal) : rows;
+          return typeof limitVal === "number" ? sliced.slice(0, limitVal) : sliced;
+        };
         const chain = {
           innerJoin: () => chain,
           leftJoin: () => chain,
@@ -232,9 +239,15 @@ function createMockDb() {
           },
           groupBy: () => Promise.resolve(runSelect(tableName, fields, cond)),
           orderBy: () => chain,
-          limit: () => Promise.resolve(runSelect(tableName, fields, cond)),
-          then: (resolve: (val: unknown[]) => void) =>
-            resolve(runSelect(tableName, fields, cond)),
+          limit: (n: number) => {
+            limitVal = n;
+            return chain;
+          },
+          offset: (n: number) => {
+            offsetVal = n;
+            return chain;
+          },
+          then: (resolve: (val: unknown[]) => void) => resolve(resolveRows()),
         };
         return chain;
       },
@@ -1597,5 +1610,57 @@ describe("Opportunities API end-to-end flows (T-18)", () => {
       lastStatus = res.status;
     }
     expect(lastStatus).toBe(429);
+  });
+
+  it("paginates GET /api/opportunities with limit, offset, hasMore, and nextOffset", async () => {
+    for (let i = 1; i <= 5; i += 1) {
+      state.opportunities.push({
+        id: `opp_page_${i}`,
+        origin: "EXTERNAL",
+        creatorId: null,
+        sourceName: "RemoteOK",
+        sourceUrl: `https://remoteok.com/jobs/${i}`,
+        title: `Remote Role ${i}`,
+        companyName: `Company ${i}`,
+        description: "Paginated listing test.",
+        category: "TECH",
+        jobType: "REMOTE",
+        tags: ["TypeScript"],
+        compensationText: "$100k",
+        budgetUnits: null,
+        fundsVerified: false,
+        deadlineAt: null,
+        publishedAt: new Date(`2026-12-0${i}T00:00:00Z`),
+        status: "ACTIVE",
+        scrapedAt: new Date(`2026-12-0${i}T00:00:00Z`),
+      });
+    }
+
+    const page1Res = await getOpportunities(
+      new Request("http://localhost/api/opportunities?limit=2&offset=0")
+    );
+    expect(page1Res.status).toBe(200);
+    const page1 = await page1Res.json();
+    expect(page1.opportunities).toHaveLength(2);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextOffset).toBe(2);
+
+    const page2Res = await getOpportunities(
+      new Request("http://localhost/api/opportunities?limit=2&offset=2")
+    );
+    expect(page2Res.status).toBe(200);
+    const page2 = await page2Res.json();
+    expect(page2.opportunities).toHaveLength(2);
+    expect(page2.hasMore).toBe(true);
+    expect(page2.nextOffset).toBe(4);
+
+    const page3Res = await getOpportunities(
+      new Request("http://localhost/api/opportunities?limit=2&offset=4")
+    );
+    expect(page3Res.status).toBe(200);
+    const page3 = await page3Res.json();
+    expect(page3.opportunities).toHaveLength(1);
+    expect(page3.hasMore).toBe(false);
+    expect(page3.nextOffset).toBeNull();
   });
 });

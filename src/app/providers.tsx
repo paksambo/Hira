@@ -1,34 +1,31 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
+import { useState } from "react";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
-import { PrivyProvider } from "@privy-io/react-auth";
-import { createConfig, WagmiProvider } from "@privy-io/wagmi";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider, useTheme } from "next-themes";
-import { http } from "viem";
-import { arbitrum, base, bsc, mainnet, polygon } from "viem/chains";
+import { ThemeProvider } from "next-themes";
+import {
+  PrivyConfiguredContext,
+  usePrivyConfigured,
+} from "@/components/providers/privy-context";
 
-const wagmiConfig = createConfig({
-  chains: [mainnet, arbitrum, bsc, base, polygon],
-  transports: {
-    [mainnet.id]: http(),
-    [arbitrum.id]: http(),
-    [bsc.id]: http(),
-    [base.id]: http(),
-    [polygon.id]: http(),
-  },
-});
+export { usePrivyConfigured };
 
-const PrivyConfiguredContext = createContext(false);
-
-export function usePrivyConfigured(): boolean {
-  return useContext(PrivyConfiguredContext);
-}
+const WalletAuthProvider = dynamic(
+  () => import("@/components/providers/wallet-auth-provider"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--hira-canvas)] text-sm text-[var(--hira-ink-secondary)]">
+        Loading workspace...
+      </div>
+    ),
+  }
+);
 
 function AppProviders({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { resolvedTheme } = useTheme();
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -42,8 +39,8 @@ function AppProviders({ children }: { children: React.ReactNode }) {
   );
 
   const privyAppId = process.env.NEXT_PUBLIC_PRIVY_APP_ID?.trim();
-  // Defer Privy/WalletConnect initialization off the public landing page (/)
-  // to avoid pre-consent third-party telemetry on initial marketing visits.
+  // Defer wallet-auth chunk loading off the public landing page (/)
+  // to keep `/` lightweight and avoid pre-consent third-party telemetry.
   const shouldMountWalletAuth = Boolean(privyAppId) && pathname !== "/";
 
   if (!shouldMountWalletAuth || !privyAppId) {
@@ -56,46 +53,27 @@ function AppProviders({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const isDark = resolvedTheme === "dark";
-
   return (
-    <PrivyConfiguredContext.Provider value={true}>
-      <PrivyProvider
-        appId={privyAppId}
-        config={{
-          loginMethods: ["wallet", "google", "email"],
-          defaultChain: base,
-          supportedChains: [mainnet, arbitrum, bsc, base, polygon],
-          embeddedWallets: {
-            ethereum: {
-              createOnLogin: "users-without-wallets",
-            },
-          },
-          appearance: {
-            theme: isDark ? "dark" : "light",
-            accentColor: isDark ? "#10B981" : "#047857",
-            logo: isDark
-              ? "/brand/hira-logo-dark.svg"
-              : "/brand/hira-logo-light.svg",
-            walletChainType: "ethereum-only",
-          },
-        }}
-      >
-        <QueryClientProvider client={queryClient}>
-          <WagmiProvider config={wagmiConfig}>{children}</WagmiProvider>
-        </QueryClientProvider>
-      </PrivyProvider>
-    </PrivyConfiguredContext.Provider>
+    <WalletAuthProvider privyAppId={privyAppId} queryClient={queryClient}>
+      {children}
+    </WalletAuthProvider>
   );
 }
 
-export function Providers({ children }: { children: React.ReactNode }) {
+export function Providers({
+  children,
+  nonce,
+}: {
+  children: React.ReactNode;
+  nonce?: string;
+}) {
   return (
     <ThemeProvider
       attribute="class"
       defaultTheme="system"
       enableSystem
       disableTransitionOnChange
+      nonce={nonce}
     >
       <AppProviders>{children}</AppProviders>
     </ThemeProvider>

@@ -384,7 +384,7 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
           className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          {activeMode === "COMPANY" ? "Post Role" : "New Invoice"}
+          {activeMode === "COMPANY" ? "Post Opportunity" : "New Invoice"}
         </Link>
       </header>
 

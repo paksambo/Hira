@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
-  ArrowRight,
   ArrowUpRight,
   Bot,
   Check,
@@ -111,10 +110,14 @@ export default function DashboardPage() {
   const [opportunities, setOpportunities] = useState<DashboardOpportunity[]>([]);
   const [myOpportunities, setMyOpportunities] = useState<DashboardOpportunity[]>([]);
   const [loading, setLoading] = useState(true);
+  const [oppLoading, setOppLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
 
-  const loadDashboardData = useCallback(async () => {
+  const talentOppLoadedRef = useRef(false);
+  const companyOppLoadedRef = useRef(false);
+
+  const loadInvoices = useCallback(async () => {
     setError(null);
     setLoading(true);
     try {
@@ -124,21 +127,10 @@ export default function DashboardPage() {
         return;
       }
 
-      const authHeaders = { Authorization: `Bearer ${token}` };
-
-      const [invRes, oppRes, myOppRes] = await Promise.all([
-        fetch("/api/invoices", {
-          headers: authHeaders,
-          cache: "no-store",
-        }),
-        fetch("/api/opportunities?limit=4", {
-          cache: "no-store",
-        }),
-        fetch("/api/opportunities?mine=true&limit=4", {
-          headers: authHeaders,
-          cache: "no-store",
-        }),
-      ]);
+      const invRes = await fetch("/api/invoices", {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
 
       if (invRes.ok) {
         const invData = (await invRes.json()) as {
@@ -153,20 +145,6 @@ export default function DashboardPage() {
         const errBody = (await invRes.json().catch(() => ({}))) as { error?: string };
         setError(errBody.error ?? "Could not load invoices right now.");
       }
-
-      if (oppRes.ok) {
-        const oppData = (await oppRes.json()) as {
-          opportunities?: DashboardOpportunity[];
-        };
-        setOpportunities((oppData.opportunities ?? []).slice(0, 4));
-      }
-
-      if (myOppRes.ok) {
-        const myOppData = (await myOppRes.json()) as {
-          opportunities?: DashboardOpportunity[];
-        };
-        setMyOpportunities((myOppData.opportunities ?? []).slice(0, 4));
-      }
     } catch {
       setError("Network error while loading workspace activity.");
     } finally {
@@ -174,9 +152,62 @@ export default function DashboardPage() {
     }
   }, [getAccessToken]);
 
+  const loadModeOpportunities = useCallback(
+    async (mode: "TALENT" | "COMPANY", force = false) => {
+      if (mode === "TALENT" && talentOppLoadedRef.current && !force) return;
+      if (mode === "COMPANY" && companyOppLoadedRef.current && !force) return;
+
+      setOppLoading(true);
+      try {
+        if (mode === "TALENT") {
+          const oppRes = await fetch("/api/opportunities?limit=4", {
+            cache: "no-store",
+          });
+          if (oppRes.ok) {
+            const oppData = (await oppRes.json()) as {
+              opportunities?: DashboardOpportunity[];
+            };
+            setOpportunities((oppData.opportunities ?? []).slice(0, 4));
+            talentOppLoadedRef.current = true;
+          }
+        } else {
+          const token = await getAccessToken();
+          if (!token) return;
+          const myOppRes = await fetch("/api/opportunities?mine=true&limit=4", {
+            headers: { Authorization: `Bearer ${token}` },
+            cache: "no-store",
+          });
+          if (myOppRes.ok) {
+            const myOppData = (await myOppRes.json()) as {
+              opportunities?: DashboardOpportunity[];
+            };
+            setMyOpportunities((myOppData.opportunities ?? []).slice(0, 4));
+            companyOppLoadedRef.current = true;
+          }
+        }
+      } catch {
+        // Non-fatal: invoices remain usable even if opportunities fail to load.
+      } finally {
+        setOppLoading(false);
+      }
+    },
+    [getAccessToken]
+  );
+
+  const loadDashboardData = useCallback(async () => {
+    await Promise.all([
+      loadInvoices(),
+      loadModeOpportunities(activeMode, true),
+    ]);
+  }, [activeMode, loadInvoices, loadModeOpportunities]);
+
   useEffect(() => {
-    void loadDashboardData();
-  }, [loadDashboardData]);
+    void loadInvoices();
+  }, [loadInvoices]);
+
+  useEffect(() => {
+    void loadModeOpportunities(activeMode);
+  }, [activeMode, loadModeOpportunities]);
 
   async function handleCopyPayLink(slug: string) {
     try {
@@ -278,7 +309,7 @@ export default function DashboardPage() {
                 className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
               >
                 <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-                Post Role
+                Post Opportunity
               </Link>
             </>
           ) : (
@@ -287,7 +318,7 @@ export default function DashboardPage() {
               className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              Create Invoice
+              New Invoice
             </Link>
           )}
         </div>
@@ -360,7 +391,7 @@ export default function DashboardPage() {
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Create Invoice
+                New Invoice
               </Link>
               <Link
                 href="/transactions"
@@ -379,10 +410,9 @@ export default function DashboardPage() {
               </h2>
               <Link
                 href="/invoices"
-                className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
               >
                 Manage
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             </div>
 
@@ -401,7 +431,7 @@ export default function DashboardPage() {
                   className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  Create Payment Link
+                  New Invoice
                 </Link>
               </div>
             ) : (
@@ -474,14 +504,13 @@ export default function DashboardPage() {
               </h2>
               <Link
                 href="/opportunities"
-                className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
               >
-                Explore all
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                Browse Opportunities
               </Link>
             </div>
 
-            {loading ? (
+            {loading || oppLoading ? (
               <div className="mt-5 space-y-3">
                 <div className="h-16 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
                 <div className="h-16 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
@@ -489,13 +518,13 @@ export default function DashboardPage() {
             ) : opportunities.length === 0 ? (
               <div className="mt-5 rounded-[var(--hira-radius-control)] border border-dashed border-[var(--hira-border)] bg-[var(--hira-canvas)] p-5 text-center">
                 <p className="text-sm text-[var(--hira-ink-secondary)]">
-                  Opportunities feed is syncing. Browse the hub for updates.
+                  No active opportunities match the feed right now. Browse all listings or check back later.
                 </p>
                 <Link
                   href="/opportunities"
                   className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                 >
-                  Open Opportunities
+                  Browse Opportunities
                 </Link>
               </div>
             ) : (
@@ -664,24 +693,18 @@ export default function DashboardPage() {
             <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Link
                 href="/send"
-                className="flex min-h-12 items-center justify-between rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-3 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+                className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-3 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
               >
-                <span className="flex items-center gap-2">
-                  <Send className="h-4 w-4" aria-hidden="true" />
-                  Direct Send
-                </span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                <Send className="h-4 w-4" aria-hidden="true" />
+                Direct Send
               </Link>
 
               <Link
                 href="/opportunities/new"
-                className="flex min-h-12 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-3 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-3 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
               >
-                <span className="flex items-center gap-2">
-                  <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-                  Post Bounty / Contract
-                </span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                <FilePlus2 className="h-4 w-4" aria-hidden="true" />
+                Post Opportunity
               </Link>
             </div>
 
@@ -730,14 +753,13 @@ export default function DashboardPage() {
               </h2>
               <Link
                 href="/invoices?tab=payables"
-                className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
               >
                 All payables
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             </div>
 
-            {loading ? (
+            {loading || oppLoading ? (
               <div className="mt-5 space-y-3">
                 <div className="h-14 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
                 <div className="h-14 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
@@ -752,7 +774,7 @@ export default function DashboardPage() {
                   href="/opportunities/new"
                   className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                 >
-                  Post a Bounty or Contract
+                  Post Opportunity
                 </Link>
               </div>
             ) : (
@@ -814,10 +836,9 @@ export default function DashboardPage() {
                       ) : null}
                       <Link
                         href={`/opportunities/${opp.id}`}
-                        className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                        className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                       >
                         Review
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </Link>
                     </div>
                   </li>

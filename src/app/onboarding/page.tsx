@@ -15,6 +15,7 @@ import { usePrivyConfigured } from "@/app/providers";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { Input } from "@/components/ui/input";
+import { PublicFooter } from "@/components/ui/public-footer";
 import { Select } from "@/components/ui/select";
 import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
@@ -37,23 +38,26 @@ interface FieldErrors {
 
 function OnboardingShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-dvh bg-[var(--hira-canvas)]">
+    <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
+      <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+          <Link href="/" className="inline-flex min-h-11 items-center">
+            <HiraLogo width={88} height={28} priority />
+          </Link>
+          <ThemeToggle variant="compact" />
+        </div>
+      </header>
       <main
         id="main-content"
         tabIndex={-1}
-        className="flex min-h-dvh flex-col items-center justify-center px-4 py-12"
+        className="flex flex-1 flex-col items-center justify-center px-4 py-12"
       >
         <div className="w-full max-w-[480px] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 sm:p-8">
-          <div className="mb-6 flex items-center justify-between gap-2">
-            <Link href="/" className="inline-flex min-h-11 items-center">
-              <HiraLogo width={88} height={28} priority />
-            </Link>
-            <ThemeToggle variant="compact" />
-          </div>
           {children}
         </div>
       </main>
+      <PublicFooter maxWidth="5xl" />
     </div>
   );
 }
@@ -357,7 +361,9 @@ function OnboardingInner() {
             autoComplete={defaultMode === "COMPANY" ? "organization" : "name"}
             enterKeyHint="next"
             placeholder={
-              defaultMode === "COMPANY" ? "e.g. Northstar Studio" : "e.g. Nadia Kusuma"
+              defaultMode === "COMPANY"
+                ? "Your company or team name"
+                : "Your display name"
             }
             value={displayName}
             aria-invalid={fieldErrors.displayName ? "true" : "false"}

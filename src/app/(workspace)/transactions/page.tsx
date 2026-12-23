@@ -276,7 +276,7 @@ export default function TransactionsPage() {
               href={activeMode === "COMPANY" ? "/send" : "/invoices/new"}
               className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
             >
-              {activeMode === "COMPANY" ? "Send Direct Payout" : "Create Invoice"}
+              {activeMode === "COMPANY" ? "Direct Send" : "New Invoice"}
             </Link>
           </div>
         </div>

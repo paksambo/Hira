@@ -324,9 +324,11 @@ function CheckoutInner({ slug }: { slug: string }) {
         normalized.milestones.find(
           (m) => m.status === "PROCESSING" && m.latestAttempt
         ) ??
-        [...normalized.milestones]
-          .reverse()
-          .find((m) => m.status === "COMPLETED" && m.latestAttempt?.status === "COMPLETED");
+        normalized.milestones.findLast(
+          (m) =>
+            m.status === "COMPLETED" &&
+            m.latestAttempt?.status === "COMPLETED"
+        );
 
       if (targetAttemptMilestone?.latestAttempt) {
         setActiveAttemptId(targetAttemptMilestone.latestAttempt.id);
