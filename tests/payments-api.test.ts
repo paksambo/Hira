@@ -8,7 +8,7 @@ import {
   submissions,
   users,
 } from "@/db/schema";
-import { encryptHandover } from "@/lib/crypto";
+import { buildMilestoneHandoverAad, encryptHandover } from "@/lib/crypto";
 import { buildPaymentTrackingMessage } from "@/lib/payment-verification";
 import { resetRateLimiterForTests } from "@/lib/rate-limit";
 
@@ -65,7 +65,7 @@ function createStatefulFakeDb(options: { twoMilestones?: boolean } = {}) {
       url: "https://github.com/hira/deliverable",
       note: "unlock-123",
     }),
-    TEST_KEY
+    { keyHex: TEST_KEY, aad: buildMilestoneHandoverAad("ms_1") }
   );
 
   const store = {

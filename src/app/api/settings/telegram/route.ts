@@ -4,13 +4,13 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { users } from "@/db/schema";
 import { AuthError, getOrCreateAuthenticatedUser } from "@/lib/auth";
-import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { TELEGRAM_LINK_TOKEN_TTL_MS } from "@/lib/telegram";
 
 export async function POST(request: Request) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `settings-telegram:${user.id}`,
       limit: 10,
       windowMs: 60_000,

@@ -8,7 +8,9 @@ import { resolvePostAuthRoute } from "@/lib/onboarding-schema";
 
 export async function GET(request: Request) {
   try {
-    const user = await getOrCreateAuthenticatedUser(request);
+    const user = await getOrCreateAuthenticatedUser(request, {
+      forceWalletSync: true,
+    });
     const { searchParams } = new URL(request.url);
     const returnTo = searchParams.get("returnTo");
 

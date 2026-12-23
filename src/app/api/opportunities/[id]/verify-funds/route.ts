@@ -8,7 +8,7 @@ import { opportunities } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
 import { toBigIntUnits } from "@/lib/money";
 import { verifyProofOfFunds } from "@/lib/proof-of-funds";
-import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import {
   convertSamePegUnits,
   handleOpportunityApiError,
@@ -34,7 +34,7 @@ interface RouteContext {
 export async function POST(request: Request, context: RouteContext) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `verify-funds:${user.id}`,
       limit: 10,
       windowMs: 60_000,

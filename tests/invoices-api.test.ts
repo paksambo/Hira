@@ -437,4 +437,59 @@ describe("Invoices API (T-11)", () => {
     }
     expect(lastStatus).toBe(429);
   });
+
+  it("Sec 3 #1 regression: rejects cross-milestone handover ciphertext transplantation", async () => {
+    resetRateLimiterForTests();
+    const createRes = await createInvoice(
+      new Request("http://localhost/api/invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "INVOICE",
+          paymentType: "MILESTONE",
+          title: "AAD Binding Check",
+          recipientAddress: USER_1.walletAddress,
+          targetChainId: 8453,
+          targetTokenAddress: BASE_USDC,
+          milestones: [
+            {
+              title: "M1",
+              amountUnits: "100000000",
+              handoverUrl: "https://github.com/hira/secret-m1",
+              handoverNote: "m1-secret",
+            },
+            {
+              title: "M2",
+              amountUnits: "100000000",
+            },
+          ],
+        }),
+      })
+    );
+    expect(createRes.status).toBe(201);
+    const created = await createRes.json();
+    const slug = created.invoice.slug as string;
+
+    // Simulate DB-level ciphertext transplant from M1 into M2
+    const m1 = fakeDb.store.milestones[0]!;
+    const m2 = fakeDb.store.milestones[1]!;
+    m1.status = "COMPLETED";
+    m2.status = "COMPLETED";
+    m2.handoverCiphertext = m1.handoverCiphertext;
+    m2.handoverIv = m1.handoverIv;
+    m2.handoverAuthTag = m1.handoverAuthTag;
+
+    const getRes = await getInvoiceBySlug(
+      new Request(`http://localhost/api/invoices/${slug}`),
+      { params: Promise.resolve({ slug }) }
+    );
+    expect(getRes.status).toBe(200);
+    const body = await getRes.json();
+    // M1 decrypts with its own AAD, while transplanted M2 fails AAD auth and stays null
+    expect(body.milestones[0].handover).toEqual({
+      url: "https://github.com/hira/secret-m1",
+      note: "m1-secret",
+    });
+    expect(body.milestones[1].handover).toBeNull();
+  });
 });

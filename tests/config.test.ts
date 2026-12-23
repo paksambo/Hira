@@ -1,6 +1,12 @@
+import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
 import nextConfig from "../next.config";
-import { buildSecurityHeaders } from "@/lib/security-headers";
+import { middleware } from "@/middleware";
+import {
+  HSTS_HEADER_VALUE,
+  buildSecurityHeaders,
+  generateCspNonce,
+} from "@/lib/security-headers";
 import { hasDedicatedRpc } from "@/lib/rpc";
 import {
   CHAINS,
@@ -116,14 +122,18 @@ describe("cloud domain allowlist (T-02)", () => {
   });
 });
 
-describe("HTTP security headers (INF-01)", () => {
-  it("disables X-Powered-By and sets strict security headers", async () => {
+describe("HTTP security headers (INF-01 + Sec 3 #3)", () => {
+  it("disables X-Powered-By and sets strict security headers with HSTS and no unsafe-inline in prod", async () => {
     expect(nextConfig.poweredByHeader).toBe(false);
     expect(typeof nextConfig.headers).toBe("function");
 
     const routes = await nextConfig.headers?.();
     expect(routes).toBeDefined();
     expect(routes?.[0]?.source).toBe("/:path*");
+    // Static next.config headers omit CSP so middleware's per-request nonce CSP is authoritative.
+    expect(
+      routes?.[0]?.headers.some((h) => h.key === "Content-Security-Policy")
+    ).toBe(false);
 
     const prodHeaders = buildSecurityHeaders(true);
     const byKey = new Map(prodHeaders.map((h) => [h.key, h.value]));
@@ -132,6 +142,7 @@ describe("HTTP security headers (INF-01)", () => {
     expect(byKey.get("X-Content-Type-Options")).toBe("nosniff");
     expect(byKey.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
     expect(byKey.get("Permissions-Policy")).toContain("camera=()");
+    expect(byKey.get("Strict-Transport-Security")).toBe(HSTS_HEADER_VALUE);
 
     const csp = byKey.get("Content-Security-Policy") ?? "";
     expect(csp).toContain("frame-ancestors 'none'");
@@ -140,12 +151,78 @@ describe("HTTP security headers (INF-01)", () => {
     expect(csp).toContain("https://li.quest");
     expect(csp).toContain("upgrade-insecure-requests");
     expect(csp).not.toContain("unsafe-eval");
+    const scriptSrc = csp
+      .split(";")
+      .map((d) => d.trim())
+      .find((d) => d.startsWith("script-src "));
+    expect(scriptSrc).toBeDefined();
+    expect(scriptSrc).not.toContain("'unsafe-inline'");
+
+    // With a cryptographic nonce, script-src uses nonce + strict-dynamic (no unsafe-inline)
+    const nonce = generateCspNonce();
+    const noncedHeaders = buildSecurityHeaders(true, { nonce });
+    const noncedCsp =
+      noncedHeaders.find((h) => h.key === "Content-Security-Policy")?.value ??
+      "";
+    const noncedScriptSrc = noncedCsp
+      .split(";")
+      .map((d) => d.trim())
+      .find((d) => d.startsWith("script-src "));
+    expect(noncedScriptSrc).toContain(`'nonce-${nonce}'`);
+    expect(noncedScriptSrc).toContain("'strict-dynamic'");
+    expect(noncedScriptSrc).not.toContain("'unsafe-inline'");
 
     const devHeaders = buildSecurityHeaders(false);
     const devCsp =
       devHeaders.find((h) => h.key === "Content-Security-Policy")?.value ?? "";
     expect(devCsp).toContain("'unsafe-eval'");
     expect(devCsp).not.toContain("upgrade-insecure-requests");
+    expect(
+      devHeaders.find((h) => h.key === "Strict-Transport-Security")
+    ).toBeUndefined();
+  });
+
+  it("middleware attaches per-request nonced CSP and HSTS in production", () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+    try {
+      const res1 = middleware(new NextRequest("https://app.hira.work/dashboard"));
+      const res2 = middleware(new NextRequest("https://app.hira.work/dashboard"));
+
+      const csp1 = res1.headers.get("Content-Security-Policy") ?? "";
+      const csp2 = res2.headers.get("Content-Security-Policy") ?? "";
+      expect(csp1).toContain("'nonce-");
+      expect(csp1).toContain("'strict-dynamic'");
+      expect(csp1).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+      expect(csp1).not.toBe(csp2); // fresh cryptographic nonce per request
+      expect(res1.headers.get("Strict-Transport-Security")).toBe(
+        HSTS_HEADER_VALUE
+      );
+
+      // API routes get strict CSP without nonce and without unsafe-inline
+      const apiRes = middleware(new NextRequest("https://app.hira.work/api/quote"));
+      const apiCsp = apiRes.headers.get("Content-Security-Policy") ?? "";
+      expect(apiCsp).not.toContain("'nonce-");
+      expect(apiCsp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+      expect(apiRes.headers.get("Strict-Transport-Security")).toBe(
+        HSTS_HEADER_VALUE
+      );
+
+      // Prefetch header cannot bypass CSP/HSTS middleware
+      const prefetchRes = middleware(
+        new NextRequest("https://app.hira.work/dashboard", {
+          headers: { purpose: "prefetch", "next-router-prefetch": "1" },
+        })
+      );
+      expect(prefetchRes.headers.get("Content-Security-Policy")).toContain(
+        "'nonce-"
+      );
+      expect(prefetchRes.headers.get("Strict-Transport-Security")).toBe(
+        HSTS_HEADER_VALUE
+      );
+    } finally {
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+    }
   });
 });
 

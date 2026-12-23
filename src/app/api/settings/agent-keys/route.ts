@@ -6,7 +6,7 @@ import { getDb } from "@/db";
 import { agentApiKeys } from "@/db/schema";
 import { AGENT_SCOPES, generateAgentApiKey } from "@/lib/agent-auth";
 import { AuthError, getOrCreateAuthenticatedUser } from "@/lib/auth";
-import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 const MAX_ACTIVE_AGENT_KEYS = 10;
 
@@ -62,7 +62,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `agent-keys-create:${user.id}`,
       limit: 10,
       windowMs: 60_000,

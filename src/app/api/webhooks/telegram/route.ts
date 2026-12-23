@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
+import {
+  checkDistributedRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 import {
   extractStartToken,
   linkTelegramChatByToken,
@@ -26,7 +30,7 @@ const telegramUpdateSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const rate = checkRateLimit({
+  const rate = await checkDistributedRateLimit({
     key: `telegram-webhook:${getClientIp(request)}`,
     limit: 60,
     windowMs: 60_000,

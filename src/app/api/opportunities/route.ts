@@ -16,7 +16,11 @@ import {
 } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
 import { verifyProofOfFunds } from "@/lib/proof-of-funds";
-import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
+import {
+  checkDistributedRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 import {
   EMPTY_REPUTATION,
   getReputationMap,
@@ -55,7 +59,7 @@ const createOpportunitySchema = z.object({
 
 export async function GET(request: Request) {
   try {
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `opportunities-get:${getClientIp(request)}`,
       limit: 60,
       windowMs: 60_000,
@@ -159,7 +163,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `opportunities-create:${user.id}`,
       limit: 10,
       windowMs: 60_000,
@@ -168,7 +172,7 @@ export async function POST(request: Request) {
       return rateLimitResponse(rate);
     }
 
-    const hourlyRate = checkRateLimit({
+    const hourlyRate = await checkDistributedRateLimit({
       key: `opportunities-create-hourly:${user.id}`,
       limit: 50,
       windowMs: 3_600_000,

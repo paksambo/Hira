@@ -14,7 +14,11 @@ import {
   getReputationMap,
   handleOpportunityApiError,
 } from "../_lib";
-import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
+import {
+  checkDistributedRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -22,7 +26,7 @@ interface RouteContext {
 
 export async function GET(request: Request, context: RouteContext) {
   try {
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `opportunities-detail-get:${getClientIp(request)}`,
       limit: 120,
       windowMs: 60_000,

@@ -10,7 +10,11 @@ import { getDb } from "@/db";
 import { invoices, milestones, paymentAttempts } from "@/db/schema";
 import { HIRA_PLATFORM_FEE_BPS } from "@/lib/lifi";
 import { scaleTokenUnits, toBigIntUnits } from "@/lib/money";
-import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
+import {
+  checkDistributedRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 import {
   buildPaymentTrackingMessage,
   TX_HASH_REGEX,
@@ -82,7 +86,7 @@ async function verifySenderOwnership(params: {
 
 export async function POST(request: Request) {
   try {
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `payments-track:${getClientIp(request)}`,
       limit: 20,
       windowMs: 60_000,
@@ -114,8 +118,8 @@ export async function POST(request: Request) {
 
     const body = parsed.data;
 
-    // Secondary rate limit keyed on milestoneId to resist X-Forwarded-For IP rotation.
-    const milestoneRate = checkRateLimit({
+    // Secondary rate limit keyed on milestoneId to resist IP rotation.
+    const milestoneRate = await checkDistributedRateLimit({
       key: `payments-track-ms:${body.milestoneId}`,
       limit: 12,
       windowMs: 60_000,

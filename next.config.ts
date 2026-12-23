@@ -8,7 +8,9 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/:path*",
-        headers: buildSecurityHeaders(),
+        // Static security headers (including HSTS in prod). Per-request nonce CSP
+        // is attached authoritatively by src/middleware.ts to avoid duplicate CSP headers.
+        headers: buildSecurityHeaders(undefined, { includeCsp: false }),
       },
     ];
   },

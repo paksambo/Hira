@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { agentApiKeys } from "@/db/schema";
 import { AuthError, getOrCreateAuthenticatedUser } from "@/lib/auth";
-import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 export async function DELETE(
   request: Request,
@@ -11,7 +11,7 @@ export async function DELETE(
 ) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `agent-keys-delete:${user.id}`,
       limit: 20,
       windowMs: 60_000,

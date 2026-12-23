@@ -7,14 +7,14 @@ import { getTokenBySymbol, SUPPORTED_TOKEN_SYMBOLS } from "@/config/tokens";
 import { getDb } from "@/db";
 import { invoices, milestones, opportunities, PAYMENT_TYPES } from "@/db/schema";
 import { AgentAuthError, authenticateAgentRequest } from "@/lib/agent-auth";
-import { encryptHandover } from "@/lib/crypto";
+import { buildMilestoneHandoverAad, encryptHandover } from "@/lib/crypto";
 import {
   parseTokenAmount,
   sumMilestoneUnits,
   toBigIntUnits,
 } from "@/lib/money";
 import { verifySafeUrl } from "@/lib/url-safety";
-import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 const EVM_ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;
 
@@ -68,8 +68,9 @@ function resolveAmountUnits(
 }
 
 async function prepareEncryptedHandover(
-  rawUrl?: string,
-  rawNote?: string
+  rawUrl: string | undefined,
+  rawNote: string | undefined,
+  milestoneId: string
 ): Promise<{
   ok: true;
   encrypted: { ciphertext: string; iv: string; authTag: string } | null;
@@ -105,7 +106,9 @@ async function prepareEncryptedHandover(
   });
   return {
     ok: true,
-    encrypted: encryptHandover(payload),
+    encrypted: encryptHandover(payload, {
+      aad: buildMilestoneHandoverAad(milestoneId),
+    }),
   };
 }
 
@@ -115,7 +118,7 @@ export async function GET(request: Request) {
       request,
       "invoices:read"
     );
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `agent-invoices-read:${apiKey.id}`,
       limit: 60,
       windowMs: 60_000,
@@ -217,7 +220,7 @@ export async function POST(request: Request) {
       request,
       "invoices:write"
     );
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `agent-invoices-write:${apiKey.id}`,
       limit: 30,
       windowMs: 60_000,
@@ -227,7 +230,7 @@ export async function POST(request: Request) {
     }
 
     // Secondary per-user limit prevents bypassing rate limits via multiple API keys.
-    const userRate = checkRateLimit({
+    const userRate = await checkDistributedRateLimit({
       key: `invoices-create:${user.id}`,
       limit: 20,
       windowMs: 60_000,
@@ -320,6 +323,7 @@ export async function POST(request: Request) {
     }
 
     const preparedMilestones: Array<{
+      id: string;
       sequenceOrder: number;
       title: string;
       amountUnits: string;
@@ -349,9 +353,11 @@ export async function POST(request: Request) {
           );
         }
 
+        const milestoneId = nanoid();
         const handover = await prepareEncryptedHandover(
           ms.handoverUrl,
-          ms.handoverNote
+          ms.handoverNote,
+          milestoneId
         );
         if (!handover.ok) {
           const isServiceRetryable =
@@ -364,6 +370,7 @@ export async function POST(request: Request) {
         }
 
         preparedMilestones.push({
+          id: milestoneId,
           sequenceOrder: i + 1,
           title: ms.title,
           amountUnits: units.toString(),
@@ -384,9 +391,11 @@ export async function POST(request: Request) {
         );
       }
 
+      const milestoneId = nanoid();
       const handover = await prepareEncryptedHandover(
         data.handoverUrl,
-        data.handoverNote
+        data.handoverNote,
+        milestoneId
       );
       if (!handover.ok) {
         const isServiceRetryable =
@@ -399,6 +408,7 @@ export async function POST(request: Request) {
       }
 
       preparedMilestones.push({
+        id: milestoneId,
         sequenceOrder: 1,
         title: data.title,
         amountUnits: units.toString(),
@@ -454,7 +464,7 @@ export async function POST(request: Request) {
         }),
       db.insert(milestones).values(
         preparedMilestones.map((m) => ({
-          id: nanoid(),
+          id: m.id,
           invoiceId,
           sequenceOrder: m.sequenceOrder,
           title: m.title,

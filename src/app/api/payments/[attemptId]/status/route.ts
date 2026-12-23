@@ -11,7 +11,7 @@ import {
   users,
   type Milestone,
 } from "@/db/schema";
-import { decryptHandover } from "@/lib/crypto";
+import { buildMilestoneHandoverAad, decryptHandover } from "@/lib/crypto";
 import { getTransferStatus, type TransferStatusResult } from "@/lib/lifi";
 import { formatTokenAmount } from "@/lib/money";
 import {
@@ -19,7 +19,11 @@ import {
   STALE_PROCESSING_TTL_MS,
   verifySettlementOutcome,
 } from "@/lib/payment-verification";
-import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
+import {
+  checkDistributedRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 import { sendTelegramMessage } from "@/lib/telegram";
 
 function sanitizeMilestoneResponse(
@@ -36,11 +40,17 @@ function sanitizeMilestoneResponse(
 
   if (m.status === "COMPLETED" && hasHandover && allowHandoverDecryption) {
     try {
-      const plaintext = decryptHandover({
-        ciphertext: m.handoverCiphertext!,
-        iv: m.handoverIv!,
-        authTag: m.handoverAuthTag!,
-      });
+      const plaintext = decryptHandover(
+        {
+          ciphertext: m.handoverCiphertext!,
+          iv: m.handoverIv!,
+          authTag: m.handoverAuthTag!,
+        },
+        {
+          aad: buildMilestoneHandoverAad(m.id),
+          allowLegacyUnbound: true,
+        }
+      );
       handover = JSON.parse(plaintext) as {
         url: string | null;
         note?: string | null;
@@ -115,7 +125,7 @@ export async function GET(
       );
     }
 
-    const ipRate = checkRateLimit({
+    const ipRate = await checkDistributedRateLimit({
       key: `payments-status-ip:${getClientIp(request)}`,
       limit: 60,
       windowMs: 60_000,
@@ -124,7 +134,7 @@ export async function GET(
       return rateLimitResponse(ipRate);
     }
 
-    const attemptRate = checkRateLimit({
+    const attemptRate = await checkDistributedRateLimit({
       key: `payments-status-attempt:${cleanId}`,
       limit: 30,
       windowMs: 60_000,

@@ -7,7 +7,7 @@ import { SUPPORTED_TOKEN_SYMBOLS } from "@/config/tokens";
 import { getDb } from "@/db";
 import { opportunities, proposals, users } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
-import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { verifySafeUrl } from "@/lib/url-safety";
 import {
   handleOpportunityApiError,
@@ -55,7 +55,7 @@ export async function POST(request: Request, context: RouteContext) {
   let inFlightKey: string | null = null;
   try {
     const user = await getOrCreateAuthenticatedUser(request);
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `proposals-create:${user.id}`,
       limit: 15,
       windowMs: 60_000,
@@ -65,7 +65,7 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     const { id } = await context.params;
-    const oppRate = checkRateLimit({
+    const oppRate = await checkDistributedRateLimit({
       key: `proposals-opp:${id}`,
       limit: 30,
       windowMs: 60_000,

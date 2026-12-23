@@ -11,12 +11,12 @@ import {
   onboardingSchema,
   resolvePostAuthRoute,
 } from "@/lib/onboarding-schema";
-import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `onboarding:${user.id}`,
       limit: 10,
       windowMs: 60_000,

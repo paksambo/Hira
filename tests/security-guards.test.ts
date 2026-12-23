@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { assertSameOriginForCookieMutation } from "@/lib/auth";
 import { verifyProofOfFunds } from "@/lib/proof-of-funds";
 import {
+  checkDistributedRateLimit,
   checkRateLimit,
+  getClientIp,
+  isDistributedRateLimitConfigured,
   rateLimitResponse,
   resetRateLimiterForTests,
 } from "@/lib/rate-limit";
@@ -456,5 +459,152 @@ describe("CSRF cookie mutation protection & rate limiting (OFF-04 / OUT-02)", ()
 
     const r4 = checkRateLimit({ key: "test:ip", limit: 2, windowMs: 10_000, now: now + 10_001 });
     expect(r4.allowed).toBe(true);
+  });
+
+  it("Sec 3 #2: resists X-Forwarded-For spoofing and prefers trusted edge headers", () => {
+    const prevHops = process.env.TRUSTED_PROXY_HOPS;
+    delete process.env.TRUSTED_PROXY_HOPS;
+    try {
+      // Prefers x-vercel-forwarded-for over spoofed x-forwarded-for
+      const vercelReq = new Request("https://app.hira.work/api/quote", {
+        headers: {
+          "x-forwarded-for": "10.0.0.1, 198.51.100.7",
+          "x-vercel-forwarded-for": "203.0.113.42",
+        },
+      });
+      expect(getClientIp(vercelReq)).toBe("203.0.113.42");
+
+      // Prefers cf-connecting-ip over x-forwarded-for
+      const cfReq = new Request("https://app.hira.work/api/quote", {
+        headers: {
+          "x-forwarded-for": "10.0.0.1",
+          "cf-connecting-ip": "198.51.100.99",
+        },
+      });
+      expect(getClientIp(cfReq)).toBe("198.51.100.99");
+
+      // Prefers x-real-ip over x-forwarded-for
+      const realIpReq = new Request("https://app.hira.work/api/quote", {
+        headers: {
+          "x-forwarded-for": "1.1.1.1, 2.2.2.2",
+          "x-real-ip": "203.0.113.88",
+        },
+      });
+      expect(getClientIp(realIpReq)).toBe("203.0.113.88");
+
+      // Uses rightmost trusted proxy hop in x-forwarded-for (ignores attacker-spoofed leftmost IP)
+      const spoofedXffReq = new Request("https://app.hira.work/api/quote", {
+        headers: {
+          "x-forwarded-for": "1.2.3.4, 203.0.113.55",
+        },
+      });
+      expect(getClientIp(spoofedXffReq)).toBe("203.0.113.55");
+
+      // Normalizes IPv4-mapped IPv6 and rejects invalid header injection
+      const mappedReq = new Request("https://app.hira.work/api/quote", {
+        headers: { "x-real-ip": "::ffff:203.0.113.77" },
+      });
+      expect(getClientIp(mappedReq)).toBe("203.0.113.77");
+
+      const garbageReq = new Request("https://app.hira.work/api/quote", {
+        headers: { "x-forwarded-for": "not-an-ip; flushall" },
+      });
+      expect(getClientIp(garbageReq)).toBe("unknown");
+
+      // Rejects malformed IPv6 colon sequences
+      const badIpv6Req = new Request("https://app.hira.work/api/quote", {
+        headers: { "x-forwarded-for": ":::::" },
+      });
+      expect(getClientIp(badIpv6Req)).toBe("unknown");
+
+      // Respects TRUSTED_PROXY_HOPS when behind multiple trusted proxies
+      process.env.TRUSTED_PROXY_HOPS = "2";
+      const multiHopReq = new Request("https://app.hira.work/api/quote", {
+        headers: { "x-forwarded-for": "10.0.0.1, 203.0.113.20, 198.51.100.2" },
+      });
+      expect(getClientIp(multiHopReq)).toBe("203.0.113.20");
+    } finally {
+      if (prevHops === undefined) delete process.env.TRUSTED_PROXY_HOPS;
+      else process.env.TRUSTED_PROXY_HOPS = prevHops;
+    }
+  });
+
+  it("Sec 3 #2: uses distributed Redis REST EVAL when configured and handles failover", async () => {
+    resetRateLimiterForTests();
+    const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
+    const prevToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+    const prevFailClosed = process.env.RATE_LIMIT_FAIL_CLOSED;
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    try {
+      delete process.env.UPSTASH_REDIS_REST_URL;
+      delete process.env.UPSTASH_REDIS_REST_TOKEN;
+      delete process.env.RATE_LIMIT_FAIL_CLOSED;
+      expect(isDistributedRateLimitConfigured()).toBe(false);
+
+      // Configure Upstash Redis REST
+      process.env.UPSTASH_REDIS_REST_URL = "https://redis.example.upstash.io";
+      process.env.UPSTASH_REDIS_REST_TOKEN = "secret-upstash-token";
+      expect(isDistributedRateLimitConfigured()).toBe(true);
+
+      fetchSpy.mockResolvedValueOnce(
+        new Response(JSON.stringify({ result: [1, 60_000] }), { status: 200 })
+      );
+      const allowed = await checkDistributedRateLimit({
+        key: "quote:203.0.113.10",
+        limit: 2,
+        windowMs: 60_000,
+      });
+      expect(allowed.allowed).toBe(true);
+      expect(allowed.remaining).toBe(1);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const [calledUrl, calledInit] = fetchSpy.mock.calls[0]!;
+      expect(calledUrl).toBe("https://redis.example.upstash.io");
+      expect((calledInit?.headers as Record<string, string>)?.Authorization).toBe(
+        "Bearer secret-upstash-token"
+      );
+
+      // Count exceeds limit -> blocked across serverless instances
+      fetchSpy.mockResolvedValueOnce(
+        new Response(JSON.stringify({ result: [3, 45_000] }), { status: 200 })
+      );
+      const denied = await checkDistributedRateLimit({
+        key: "quote:203.0.113.10",
+        limit: 2,
+        windowMs: 60_000,
+      });
+      expect(denied.allowed).toBe(false);
+      expect(denied.remaining).toBe(0);
+      expect(denied.retryAfterSeconds).toBe(45);
+
+      // Transient Redis failure falls back to local bucket by default
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      fetchSpy.mockRejectedValueOnce(new Error("redis timeout"));
+      const fallback = await checkDistributedRateLimit({
+        key: "quote:fallback-ip",
+        limit: 2,
+        windowMs: 60_000,
+      });
+      expect(fallback.allowed).toBe(true);
+
+      // With RATE_LIMIT_FAIL_CLOSED=true, transient failure denies
+      process.env.RATE_LIMIT_FAIL_CLOSED = "true";
+      fetchSpy.mockRejectedValueOnce(new Error("redis timeout"));
+      const failClosed = await checkDistributedRateLimit({
+        key: "quote:fail-closed-ip",
+        limit: 2,
+        windowMs: 60_000,
+      });
+      expect(failClosed.allowed).toBe(false);
+      warnSpy.mockRestore();
+    } finally {
+      fetchSpy.mockRestore();
+      if (prevUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+      else process.env.UPSTASH_REDIS_REST_URL = prevUrl;
+      if (prevToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+      else process.env.UPSTASH_REDIS_REST_TOKEN = prevToken;
+      if (prevFailClosed === undefined) delete process.env.RATE_LIMIT_FAIL_CLOSED;
+      else process.env.RATE_LIMIT_FAIL_CLOSED = prevFailClosed;
+    }
   });
 });

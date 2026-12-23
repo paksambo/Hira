@@ -7,7 +7,11 @@ import { getDb } from "@/db";
 import { invoices, milestones, paymentAttempts } from "@/db/schema";
 import { getHiraQuote } from "@/lib/lifi";
 import { STALE_PROCESSING_TTL_MS } from "@/lib/payment-verification";
-import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
+import {
+  checkDistributedRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 import { checkSanctions } from "@/lib/sanctions";
 
 const baseQuoteFields = {
@@ -40,7 +44,7 @@ const quoteRequestSchema = z.union([invoiceQuoteSchema, directQuoteSchema]);
 
 export async function POST(request: Request) {
   try {
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `quote:${getClientIp(request)}`,
       limit: 30,
       windowMs: 60_000,

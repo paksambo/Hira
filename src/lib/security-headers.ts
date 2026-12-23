@@ -3,12 +3,60 @@ export interface SecurityHeader {
   readonly value: string;
 }
 
-export function buildSecurityHeaders(
-  isProd = process.env.NODE_ENV === "production"
-): SecurityHeader[] {
+export interface SecurityHeaderOptions {
+  /**
+   * Per-request cryptographic nonce (base64) injected by Next.js middleware.
+   * When provided in production, authorizes trusted runtime/theme scripts
+   * via `'nonce-<value>' 'strict-dynamic'` without `'unsafe-inline'`.
+   */
+  readonly nonce?: string;
+  /**
+   * Whether to include the `Content-Security-Policy` header.
+   * `next.config.ts` sets `includeCsp: false` because `src/middleware.ts`
+   * emits the authoritative per-request CSP header with a fresh nonce
+   * (preventing duplicate/conflicting CSP headers).
+   */
+  readonly includeCsp?: boolean;
+}
+
+const SAFE_NONCE_REGEX = /^[A-Za-z0-9+/=_-]{16,128}$/;
+
+export const HSTS_HEADER_VALUE =
+  "max-age=63072000; includeSubDomains; preload";
+
+export function generateCspNonce(): string {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(binary);
+}
+
+function buildScriptSrcDirective(isProd: boolean, nonce?: string): string {
+  const trustedScriptOrigins =
+    "https://auth.privy.io https://challenges.cloudflare.com";
+
+  if (!isProd) {
+    return `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${trustedScriptOrigins}`;
+  }
+
+  const trimmedNonce = nonce?.trim();
+  if (trimmedNonce && SAFE_NONCE_REGEX.test(trimmedNonce)) {
+    return `script-src 'self' 'nonce-${trimmedNonce}' 'strict-dynamic' ${trustedScriptOrigins}`;
+  }
+
+  return `script-src 'self' ${trustedScriptOrigins}`;
+}
+
+export function buildContentSecurityPolicy(
+  isProd = process.env.NODE_ENV === "production",
+  nonce?: string
+): string {
   const cspDirectives = [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline'${isProd ? "" : " 'unsafe-eval'"} https://auth.privy.io https://challenges.cloudflare.com`,
+    buildScriptSrcDirective(isProd, nonce),
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://*.privy.io https://explorer-api.walletconnect.com https://*.walletconnect.com https://*.walletconnect.org",
     "font-src 'self' data:",
@@ -23,7 +71,16 @@ export function buildSecurityHeaders(
     ...(isProd ? ["upgrade-insecure-requests"] : []),
   ];
 
-  return [
+  return cspDirectives.join("; ");
+}
+
+export function buildSecurityHeaders(
+  isProd = process.env.NODE_ENV === "production",
+  options: SecurityHeaderOptions = {}
+): SecurityHeader[] {
+  const includeCsp = options.includeCsp ?? true;
+
+  const headers: SecurityHeader[] = [
     { key: "X-Frame-Options", value: "DENY" },
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
@@ -31,6 +88,21 @@ export function buildSecurityHeaders(
       key: "Permissions-Policy",
       value: "camera=(), microphone=(), geolocation=(), browsing-topics=()",
     },
-    { key: "Content-Security-Policy", value: cspDirectives.join("; ") },
   ];
+
+  if (isProd) {
+    headers.push({
+      key: "Strict-Transport-Security",
+      value: HSTS_HEADER_VALUE,
+    });
+  }
+
+  if (includeCsp) {
+    headers.push({
+      key: "Content-Security-Policy",
+      value: buildContentSecurityPolicy(isProd, options.nonce),
+    });
+  }
+
+  return headers;
 }

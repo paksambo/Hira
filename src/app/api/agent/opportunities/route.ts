@@ -11,7 +11,7 @@ import {
   type OpportunityOrigin,
 } from "@/db/schema";
 import { AgentAuthError, authenticateAgentRequest } from "@/lib/agent-auth";
-import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 export async function GET(request: Request) {
   try {
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
       request,
       "opportunities:read"
     );
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `agent-read:${apiKey.id}`,
       limit: 60,
       windowMs: 60_000,

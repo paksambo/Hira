@@ -14,7 +14,12 @@ import {
   users,
 } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
-import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import {
+  buildMilestoneHandoverAad,
+  buildSubmissionMasterAad,
+  reencryptHandover,
+} from "@/lib/crypto";
+import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import {
   handleOpportunityApiError,
   resolveOpportunityPayoutUnits,
@@ -38,7 +43,7 @@ interface RouteContext {
 export async function POST(request: Request, context: RouteContext) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `select-winner:${user.id}`,
       limit: 10,
       windowMs: 60_000,
@@ -170,6 +175,23 @@ export async function POST(request: Request, context: RouteContext) {
     const totalAmountUnits = unitsRes.units.toString();
     const expiresAt = new Date(Date.now() + 7 * 86_400_000);
 
+    // Re-bind the master deliverable ciphertext from submission AAD to the new milestone AAD
+    // (and upgrade key version / legacy rows) before claiming the bounty.
+    const milestoneHandover = reencryptHandover(
+      {
+        ciphertext: sub.masterCiphertext,
+        iv: sub.masterIv,
+        authTag: sub.masterAuthTag,
+      },
+      {
+        aad: buildSubmissionMasterAad(sub.id),
+        allowLegacyUnbound: true,
+      },
+      {
+        aad: buildMilestoneHandoverAad(milestoneId),
+      }
+    );
+
     // Atomically claim the ACTIVE bounty before creating payout records (prevents TOCTOU double-winner).
     const claimedOpps = await db
       .update(opportunities)
@@ -227,9 +249,9 @@ export async function POST(request: Request, context: RouteContext) {
           title: "Bounty Master Handover",
           amountUnits: totalAmountUnits,
           status: "AWAITING_PAYMENT",
-          handoverCiphertext: sub.masterCiphertext,
-          handoverIv: sub.masterIv,
-          handoverAuthTag: sub.masterAuthTag,
+          handoverCiphertext: milestoneHandover.ciphertext,
+          handoverIv: milestoneHandover.iv,
+          handoverAuthTag: milestoneHandover.authTag,
           unlockedAt: null,
         }),
         db

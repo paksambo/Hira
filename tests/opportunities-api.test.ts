@@ -7,7 +7,7 @@ import {
   submissions,
   users,
 } from "@/db/schema";
-import { decryptHandover } from "@/lib/crypto";
+import { buildMilestoneHandoverAad, decryptHandover } from "@/lib/crypto";
 import { resetRateLimiterForTests } from "@/lib/rate-limit";
 
 const TEST_ENCRYPTION_KEY =
@@ -542,15 +542,30 @@ describe("Opportunities API end-to-end flows (T-18)", () => {
 
     expect(state.milestones).toHaveLength(1);
     const milestone = state.milestones[0]!;
-    const decrypted = decryptHandover({
-      ciphertext: milestone.handoverCiphertext as string,
-      iv: milestone.handoverIv as string,
-      authTag: milestone.handoverAuthTag as string,
-    });
+    const decrypted = decryptHandover(
+      {
+        ciphertext: milestone.handoverCiphertext as string,
+        iv: milestone.handoverIv as string,
+        authTag: milestone.handoverAuthTag as string,
+      },
+      { aad: buildMilestoneHandoverAad(milestone.id as string) }
+    );
     expect(JSON.parse(decrypted)).toEqual({
       url: "https://github.com/raka/hira-icons",
       note: "Release tag v1.0",
     });
+
+    // Cross-milestone ciphertext transplant fails AAD verification
+    expect(() =>
+      decryptHandover(
+        {
+          ciphertext: milestone.handoverCiphertext as string,
+          iv: milestone.handoverIv as string,
+          authTag: milestone.handoverAuthTag as string,
+        },
+        { aad: buildMilestoneHandoverAad("ms_other_record") }
+      )
+    ).toThrow();
   });
 
   it("completes Native Contract flow: proposal -> contact hidden until HIRED -> hire creates sequential MILESTONE invoice & reveals contact", async () => {

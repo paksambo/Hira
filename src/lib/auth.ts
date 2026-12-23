@@ -125,8 +125,41 @@ export function assertSameOriginForCookieMutation(request: Request): void {
   );
 }
 
-function extractPrimaryEvmWallet(privyUser: PrivyUser): string {
-  for (const account of privyUser.linked_accounts) {
+const WALLET_SYNC_TTL_MS = 30_000;
+const MAX_WALLET_SYNC_CACHE_ENTRIES = 5_000;
+const walletSyncTimestamps = new Map<string, number>();
+
+export interface AuthUserOptions {
+  readonly forceWalletSync?: boolean;
+}
+
+function pruneWalletSyncCache(now: number): void {
+  if (walletSyncTimestamps.size < MAX_WALLET_SYNC_CACHE_ENTRIES) return;
+  for (const [key, syncedAt] of walletSyncTimestamps) {
+    if (now - syncedAt >= WALLET_SYNC_TTL_MS) {
+      walletSyncTimestamps.delete(key);
+    }
+  }
+  while (walletSyncTimestamps.size >= MAX_WALLET_SYNC_CACHE_ENTRIES) {
+    const oldestKey = walletSyncTimestamps.keys().next().value;
+    if (!oldestKey) break;
+    walletSyncTimestamps.delete(oldestKey);
+  }
+}
+
+export function resetWalletSyncCacheForTests(): void {
+  walletSyncTimestamps.clear();
+}
+
+export function extractPrimaryEvmWallet(privyUser: PrivyUser): string {
+  const candidates: Array<{
+    address: string;
+    verifiedAt: number;
+    index: number;
+  }> = [];
+
+  for (let i = 0; i < privyUser.linked_accounts.length; i += 1) {
+    const account = privyUser.linked_accounts[i]!;
     if (
       account.type === "wallet" &&
       "chain_type" in account &&
@@ -134,10 +167,42 @@ function extractPrimaryEvmWallet(privyUser: PrivyUser): string {
       "address" in account &&
       typeof account.address === "string"
     ) {
-      return account.address.toLowerCase();
+      const normalized = account.address.trim().toLowerCase();
+      if (!normalized) continue;
+
+      const latest =
+        "latest_verified_at" in account &&
+        typeof account.latest_verified_at === "number"
+          ? account.latest_verified_at
+          : null;
+      const verified =
+        "verified_at" in account && typeof account.verified_at === "number"
+          ? account.verified_at
+          : null;
+      const first =
+        "first_verified_at" in account &&
+        typeof account.first_verified_at === "number"
+          ? account.first_verified_at
+          : null;
+
+      candidates.push({
+        address: normalized,
+        verifiedAt: latest ?? verified ?? first ?? 0,
+        index: i,
+      });
     }
   }
-  return "";
+
+  if (candidates.length === 0) return "";
+
+  candidates.sort((a, b) => {
+    if (b.verifiedAt !== a.verifiedAt) {
+      return b.verifiedAt - a.verifiedAt;
+    }
+    return a.index - b.index;
+  });
+
+  return candidates[0]!.address;
 }
 
 function extractPrimaryEmail(privyUser: PrivyUser): string | null {
@@ -171,7 +236,8 @@ export async function verifyPrivyRequest(
 }
 
 export async function getOrCreateAuthenticatedUser(
-  request: Request
+  request: Request,
+  options: AuthUserOptions = {}
 ): Promise<User> {
   const { privyUserId } = await verifyPrivyRequest(request);
   const db = getDb();
@@ -183,19 +249,64 @@ export async function getOrCreateAuthenticatedUser(
     .limit(1);
 
   if (existing[0]) {
-    // Backfill wallet address if an embedded wallet finished provisioning after first call.
-    if (!existing[0].walletAddress) {
-      const privyUser = await getPrivyClient().users()._get(privyUserId);
-      const walletAddress = extractPrimaryEvmWallet(privyUser);
-      if (walletAddress) {
+    const now = Date.now();
+    const isMutation = !SAFE_HTTP_METHODS.has(request.method.toUpperCase());
+    const lastSyncedAt = walletSyncTimestamps.get(privyUserId);
+    const cacheExpired =
+      lastSyncedAt === undefined || now - lastSyncedAt >= WALLET_SYNC_TTL_MS;
+    const shouldSyncWallet =
+      Boolean(options.forceWalletSync) ||
+      isMutation ||
+      !existing[0].walletAddress ||
+      cacheExpired;
+
+    if (shouldSyncWallet) {
+      let privyUser: PrivyUser;
+      try {
+        privyUser = await getPrivyClient().users()._get(privyUserId);
+      } catch (err) {
+        const status =
+          typeof err === "object" &&
+          err !== null &&
+          "status" in err &&
+          typeof (err as { status?: unknown }).status === "number"
+            ? (err as { status: number }).status
+            : undefined;
+
+        if (status === 401 || status === 403 || status === 404) {
+          throw new AuthError("Authenticated user profile is no longer valid.", 401);
+        }
+        if (isMutation || options.forceWalletSync) {
+          throw new AuthError(
+            "Unable to synchronize linked wallet state with authentication provider.",
+            503
+          );
+        }
+        // For background read-only GET syncs, fall back to stored profile and retry on next request.
+        console.warn(
+          "[auth] Privy wallet sync failed on read request; using cached profile:",
+          err instanceof Error ? err.message : "unknown error"
+        );
+        return existing[0];
+      }
+
+      const latestWallet = extractPrimaryEvmWallet(privyUser);
+      const currentWallet = existing[0].walletAddress.trim().toLowerCase();
+
+      pruneWalletSyncCache(now);
+      walletSyncTimestamps.set(privyUserId, now);
+
+      if (latestWallet !== currentWallet) {
         const [updated] = await db
           .update(users)
-          .set({ walletAddress })
+          .set({ walletAddress: latestWallet })
           .where(eq(users.id, existing[0].id))
           .returning();
         if (updated) return updated;
+        return { ...existing[0], walletAddress: latestWallet };
       }
     }
+
     return existing[0];
   }
 
@@ -224,6 +335,10 @@ export async function getOrCreateAuthenticatedUser(
   if (!created) {
     throw new AuthError("Failed to initialize user account.", 500);
   }
+
+  const now = Date.now();
+  pruneWalletSyncCache(now);
+  walletSyncTimestamps.set(privyUserId, now);
 
   return created;
 }

@@ -18,9 +18,13 @@ import {
   type Milestone,
 } from "@/db/schema";
 import { AuthError, getOrCreateAuthenticatedUser } from "@/lib/auth";
-import { decryptHandover, encryptHandover } from "@/lib/crypto";
+import {
+  buildMilestoneHandoverAad,
+  decryptHandover,
+  encryptHandover,
+} from "@/lib/crypto";
 import { parseTokenAmount, sumMilestoneUnits, toBigIntUnits } from "@/lib/money";
-import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { verifySafeUrl } from "@/lib/url-safety";
 
 const milestoneInputSchema = z.object({
@@ -89,11 +93,17 @@ function sanitizeMilestone(m: Milestone) {
 
   if (m.status === "COMPLETED" && hasHandover) {
     try {
-      const plaintext = decryptHandover({
-        ciphertext: m.handoverCiphertext!,
-        iv: m.handoverIv!,
-        authTag: m.handoverAuthTag!,
-      });
+      const plaintext = decryptHandover(
+        {
+          ciphertext: m.handoverCiphertext!,
+          iv: m.handoverIv!,
+          authTag: m.handoverAuthTag!,
+        },
+        {
+          aad: buildMilestoneHandoverAad(m.id),
+          allowLegacyUnbound: true,
+        }
+      );
       handover = JSON.parse(plaintext) as {
         url: string | null;
         note?: string | null;
@@ -349,7 +359,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `invoices-create:${user.id}`,
       limit: 20,
       windowMs: 60_000,
@@ -484,6 +494,8 @@ export async function POST(request: Request) {
 
       parsedAmounts.push(amountUnits);
 
+      const milestoneId = nanoid();
+      const milestoneAad = buildMilestoneHandoverAad(milestoneId);
       const rawUrl = m.handoverUrl?.trim() || "";
       const rawNote = m.handoverNote?.trim() || "";
       let handoverCiphertext: string | null = null;
@@ -512,14 +524,16 @@ export async function POST(request: Request) {
           JSON.stringify({
             url: safety.normalizedUrl,
             ...(rawNote ? { note: rawNote } : {}),
-          })
+          }),
+          { aad: milestoneAad }
         );
         handoverCiphertext = encrypted.ciphertext;
         handoverIv = encrypted.iv;
         handoverAuthTag = encrypted.authTag;
       } else if (rawNote) {
         const encrypted = encryptHandover(
-          JSON.stringify({ url: null, note: rawNote })
+          JSON.stringify({ url: null, note: rawNote }),
+          { aad: milestoneAad }
         );
         handoverCiphertext = encrypted.ciphertext;
         handoverIv = encrypted.iv;
@@ -527,7 +541,7 @@ export async function POST(request: Request) {
       }
 
       preparedMilestones.push({
-        id: nanoid(),
+        id: milestoneId,
         sequenceOrder: i + 1,
         title: m.title,
         amountUnits: amountUnits.toString(),

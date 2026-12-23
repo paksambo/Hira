@@ -10,7 +10,7 @@ import {
   getOrCreateAuthenticatedUser,
   serializePublicUser,
 } from "@/lib/auth";
-import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 const optionalEmailSchema = z
   .string()
@@ -53,7 +53,7 @@ const profilePatchSchema = z.object({
 export async function PATCH(request: Request) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `settings-profile:${user.id}`,
       limit: 20,
       windowMs: 60_000,

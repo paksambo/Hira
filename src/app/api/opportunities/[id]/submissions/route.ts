@@ -5,8 +5,12 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { opportunities, submissions, users } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
-import { encryptHandover, sha256Hex } from "@/lib/crypto";
-import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import {
+  buildSubmissionMasterAad,
+  encryptHandover,
+  sha256Hex,
+} from "@/lib/crypto";
+import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { verifySafeUrl } from "@/lib/url-safety";
 import { handleOpportunityApiError } from "../../_lib";
 
@@ -36,7 +40,7 @@ export async function POST(request: Request, context: RouteContext) {
   let inFlightKey: string | null = null;
   try {
     const user = await getOrCreateAuthenticatedUser(request);
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `submissions-create:${user.id}`,
       limit: 10,
       windowMs: 60_000,
@@ -45,7 +49,7 @@ export async function POST(request: Request, context: RouteContext) {
       return rateLimitResponse(rate);
     }
 
-    const hourlyRate = checkRateLimit({
+    const hourlyRate = await checkDistributedRateLimit({
       key: `submissions-create-hourly:${user.id}`,
       limit: 30,
       windowMs: 3_600_000,
@@ -55,7 +59,7 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     const { id } = await context.params;
-    const bountyRate = checkRateLimit({
+    const bountyRate = await checkDistributedRateLimit({
       key: `submissions-bounty:${id}`,
       limit: 25,
       windowMs: 60_000,
@@ -225,11 +229,13 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
+    const submissionId = nanoid();
     const encrypted = encryptHandover(
       JSON.stringify({
         url: masterCheck.normalizedUrl,
         note: masterNote ?? "",
-      })
+      }),
+      { aad: buildSubmissionMasterAad(submissionId) }
     );
 
     const createdAt = new Date();
@@ -268,7 +274,7 @@ export async function POST(request: Request, context: RouteContext) {
     const [created] = await db
       .insert(submissions)
       .values({
-        id: nanoid(),
+        id: submissionId,
         opportunityId: opp.id,
         talentId: user.id,
         previewUrl: normalizedPreviewUrl,

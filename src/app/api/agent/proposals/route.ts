@@ -12,7 +12,7 @@ import {
 } from "@/app/api/opportunities/_lib";
 import { AgentAuthError, authenticateAgentRequest } from "@/lib/agent-auth";
 import { parseTokenAmount, toBigIntUnits } from "@/lib/money";
-import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { verifySafeUrl } from "@/lib/url-safety";
 
 const inFlightAgentProposals = new Set<string>();
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
       request,
       "proposals:write"
     );
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `agent-proposals-write:${apiKey.id}`,
       limit: 30,
       windowMs: 60_000,
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
     }
 
     // Secondary per-user limit prevents bypassing rate limits by rotating multiple API keys.
-    const userRate = checkRateLimit({
+    const userRate = await checkDistributedRateLimit({
       key: `proposals-create:${user.id}`,
       limit: 15,
       windowMs: 60_000,
@@ -96,7 +96,7 @@ export async function POST(request: Request) {
 
     const data = parsed.data;
 
-    const oppRate = checkRateLimit({
+    const oppRate = await checkDistributedRateLimit({
       key: `proposals-opp:${data.opportunityId}`,
       limit: 30,
       windowMs: 60_000,

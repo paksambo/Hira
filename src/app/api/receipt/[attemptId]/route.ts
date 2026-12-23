@@ -3,7 +3,11 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { invoices, milestones, paymentAttempts } from "@/db/schema";
 import { renderReceiptPdfBuffer } from "@/lib/pdf-receipt";
-import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
+import {
+  checkDistributedRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 
 const PRIVATE_RECEIPT_HEADERS = {
   "Cache-Control": "no-store",
@@ -35,7 +39,7 @@ export async function GET(
     );
   }
 
-  const ipRate = checkRateLimit({
+  const ipRate = await checkDistributedRateLimit({
     key: `receipt-ip:${getClientIp(request)}`,
     limit: 15,
     windowMs: 60_000,
@@ -44,7 +48,7 @@ export async function GET(
     return rateLimitResponse(ipRate);
   }
 
-  const attemptRate = checkRateLimit({
+  const attemptRate = await checkDistributedRateLimit({
     key: `receipt-attempt:${cleanAttemptId}`,
     limit: 10,
     windowMs: 60_000,

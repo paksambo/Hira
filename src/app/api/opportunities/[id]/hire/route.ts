@@ -15,7 +15,7 @@ import {
 } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
 import { sumMilestoneUnits, toBigIntUnits } from "@/lib/money";
-import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import {
   handleOpportunityApiError,
   parsePositiveUnits,
@@ -50,7 +50,7 @@ interface RouteContext {
 export async function POST(request: Request, context: RouteContext) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `hire:${user.id}`,
       limit: 10,
       windowMs: 60_000,

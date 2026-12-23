@@ -1,0 +1,37 @@
+import { NextResponse, type NextRequest } from "next/server";
+import {
+  buildContentSecurityPolicy,
+  buildSecurityHeaders,
+  generateCspNonce,
+} from "@/lib/security-headers";
+
+export function middleware(request: NextRequest) {
+  const isProd = process.env.NODE_ENV === "production";
+  const isApiRoute = request.nextUrl.pathname.startsWith("/api/");
+  const nonce = isApiRoute ? undefined : generateCspNonce();
+  const csp = buildContentSecurityPolicy(isProd, nonce);
+
+  const requestHeaders = new Headers(request.headers);
+  if (nonce) {
+    requestHeaders.set("x-nonce", nonce);
+  }
+  requestHeaders.set("Content-Security-Policy", csp);
+
+  const response = NextResponse.next({
+    request: {
+      headers: requestHeaders,
+    },
+  });
+
+  for (const header of buildSecurityHeaders(isProd, { nonce })) {
+    response.headers.set(header.key, header.value);
+  }
+
+  return response;
+}
+
+export const config = {
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|brand/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?)$).*)",
+  ],
+};

@@ -10,8 +10,12 @@ import {
   type PaymentAttempt,
 } from "@/db/schema";
 import { getOptionalUser } from "@/app/api/opportunities/_lib";
-import { decryptHandover } from "@/lib/crypto";
-import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
+import { buildMilestoneHandoverAad, decryptHandover } from "@/lib/crypto";
+import {
+  checkDistributedRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 
 function sanitizeAttempt(attempt: PaymentAttempt) {
   return {
@@ -50,11 +54,17 @@ function sanitizePublicMilestone(
   // and (for opportunity-linked payouts) viewer is an authorized party.
   if (m.status === "COMPLETED" && hasHandover && allowHandoverDecryption) {
     try {
-      const plaintext = decryptHandover({
-        ciphertext: m.handoverCiphertext!,
-        iv: m.handoverIv!,
-        authTag: m.handoverAuthTag!,
-      });
+      const plaintext = decryptHandover(
+        {
+          ciphertext: m.handoverCiphertext!,
+          iv: m.handoverIv!,
+          authTag: m.handoverAuthTag!,
+        },
+        {
+          aad: buildMilestoneHandoverAad(m.id),
+          allowLegacyUnbound: true,
+        }
+      );
       handover = JSON.parse(plaintext) as {
         url: string | null;
         note?: string | null;
@@ -84,7 +94,7 @@ export async function GET(
   context: { params: Promise<{ slug: string }> }
 ) {
   try {
-    const rate = checkRateLimit({
+    const rate = await checkDistributedRateLimit({
       key: `invoices-slug-get:${getClientIp(request)}`,
       limit: 120,
       windowMs: 60_000,
