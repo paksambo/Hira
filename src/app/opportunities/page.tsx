@@ -473,16 +473,20 @@ export default function OpportunitiesPage() {
                   href="/opportunities"
                   aria-current="page"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="flex min-h-11 items-center rounded-[var(--hira-radius-control)] border-l-2 border-[var(--hira-ink)] bg-[var(--hira-subtle)] px-3 text-sm font-semibold text-[var(--hira-ink)]"
+                  className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-subtle)] px-3 text-sm font-semibold text-[var(--hira-ink)]"
                 >
-                  Opportunities
+                  <span>Opportunities</span>
+                  <span
+                    className="h-1.5 w-1.5 rounded-full bg-[var(--hira-accent)]"
+                    aria-hidden="true"
+                  />
                 </Link>
               </li>
               <li>
                 <Link
                   href="/invoices/new"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="flex min-h-11 items-center rounded-[var(--hira-radius-control)] border-l-2 border-transparent px-3 text-sm font-medium text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)]/70 hover:text-[var(--hira-ink)]"
+                  className="flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-transparent px-3 text-sm font-medium text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)]/70 hover:text-[var(--hira-ink)]"
                 >
                   Invoices
                 </Link>
@@ -491,7 +495,7 @@ export default function OpportunitiesPage() {
                 <Link
                   href="/settings?tab=agent"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="flex min-h-11 items-center rounded-[var(--hira-radius-control)] border-l-2 border-transparent px-3 text-sm font-medium text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)]/70 hover:text-[var(--hira-ink)]"
+                  className="flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-transparent px-3 text-sm font-medium text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)]/70 hover:text-[var(--hira-ink)]"
                 >
                   Connect Agent
                 </Link>
@@ -821,7 +825,7 @@ export default function OpportunitiesPage() {
                   <article
                     key={item.id}
                     className={cn(
-                      "flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 transition-colors hover:border-[var(--hira-border-hover)]",
+                      "hira-card hira-card-interactive flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5",
                       spanClasses
                     )}
                   >

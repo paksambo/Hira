@@ -192,7 +192,7 @@ function CheckoutShell({
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
-      <div className="mx-auto w-full max-w-[520px] flex-1 px-4 py-8 sm:py-12">
+      <div className="mx-auto w-full max-w-[580px] flex-1 px-4 py-8 sm:py-12">
         <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Link
@@ -222,7 +222,7 @@ function CheckoutShell({
         <main
           id="main-content"
           tabIndex={-1}
-          className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6"
+          className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 sm:p-7"
         >
           {children}
         </main>
@@ -233,7 +233,7 @@ function CheckoutShell({
         </p>
       </div>
 
-      <PublicFooter maxWidth="5xl" />
+      <PublicFooter maxWidth="6xl" />
     </div>
   );
 }

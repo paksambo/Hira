@@ -10,6 +10,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  CreditCard,
   FilePlus2,
   FileText,
   KeyRound,
@@ -115,6 +116,8 @@ export default function DashboardPage() {
     activeMode,
     getAccessToken,
     openDeposit,
+    openTopUp,
+    toppingUp,
     isEmbeddedWallet,
     exportPrivateKey,
     exportingKey,
@@ -338,28 +341,29 @@ export default function DashboardPage() {
 
       <section
         aria-label="Hira wallet actions"
-        className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5"
+        className="hira-vault hira-bento-item rounded-[var(--hira-radius-card)] border p-5 sm:p-6"
+        style={{ "--stagger-index": 0 } as React.CSSProperties}
       >
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] text-[var(--hira-accent-text)]">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex flex-wrap items-center gap-3.5">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] text-[var(--hira-promo-accent)]">
               <Wallet className="h-5 w-5" aria-hidden="true" />
             </span>
 
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-display text-sm font-semibold text-[var(--hira-ink)]">
+                <span className="font-display text-sm font-semibold text-[var(--hira-vault-fg)]">
                   Hira Wallet
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-status-paid-fg)]">
+                <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-vault-fg)]">
                   <span
-                    className="h-1.5 w-1.5 rounded-full bg-[var(--hira-accent)]"
+                    className="h-1.5 w-1.5 rounded-full bg-[var(--hira-promo-accent)]"
                     aria-hidden="true"
                   />
                   {isEmbeddedWallet ? "Privy Embedded" : "Connected Wallet"}
                 </span>
                 {payoutChain && user.defaultPayoutToken ? (
-                  <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-ink-secondary)]">
+                  <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-vault-muted)]">
                     {user.defaultPayoutToken} · {payoutChain.shortName}
                   </span>
                 ) : null}
@@ -370,14 +374,14 @@ export default function DashboardPage() {
                   type="button"
                   onClick={() => void handleCopyAddress()}
                   disabled={!user.walletAddress}
-                  className="inline-flex items-center gap-1.5 text-xs text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                  className="inline-flex items-center gap-1.5 text-xs text-[var(--hira-vault-muted)] transition-colors hover:text-[var(--hira-vault-fg)]"
                 >
                   <span className="tabular-money font-medium">
                     {formatShortWallet(user.walletAddress)}
                   </span>
                   {copiedWallet ? (
                     <Check
-                      className="h-3.5 w-3.5 text-[var(--hira-accent)]"
+                      className="h-3.5 w-3.5 text-[var(--hira-promo-accent)]"
                       aria-hidden="true"
                     />
                   ) : (
@@ -389,25 +393,43 @@ export default function DashboardPage() {
           </div>
 
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-            <Button variant="outline" size="sm" onClick={openDeposit}>
+            <button
+              type="button"
+              onClick={() => openDeposit()}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-promo-cta-bg)] px-4 py-2 text-xs font-semibold text-[var(--hira-promo-cta-fg)] transition-[background-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:bg-[var(--hira-promo-cta-hover)] active:scale-[0.985]"
+            >
               <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
               Deposit
-            </Button>
+            </button>
+
+            <button
+              type="button"
+              disabled={toppingUp}
+              onClick={() => void openTopUp()}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-vault-fg)] transition-[border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985] disabled:opacity-50"
+            >
+              {toppingUp ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <CreditCard className="h-4 w-4 text-[var(--hira-promo-accent)]" aria-hidden="true" />
+              )}
+              Top Up
+            </button>
 
             <Link
               href="/send"
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-vault-fg)] transition-[border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985]"
             >
-              <Send className="h-4 w-4" aria-hidden="true" />
-              Send Assets
+              <Wallet className="h-4 w-4" aria-hidden="true" />
+              Manage Assets
             </Link>
 
             {isEmbeddedWallet ? (
-              <Button
-                variant="outline"
-                size="sm"
+              <button
+                type="button"
                 disabled={exportingKey}
                 onClick={() => void exportPrivateKey()}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-vault-fg)] transition-[border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985] disabled:opacity-50"
               >
                 {exportingKey ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -415,11 +437,11 @@ export default function DashboardPage() {
                   <KeyRound className="h-4 w-4" aria-hidden="true" />
                 )}
                 Backup Key
-              </Button>
+              </button>
             ) : (
               <Link
                 href="/settings?tab=wallet"
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-vault-fg)] transition-[border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985]"
               >
                 <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                 Wallet Security
@@ -428,7 +450,7 @@ export default function DashboardPage() {
 
             <Link
               href={activeMode === "COMPANY" ? "/opportunities/new" : "/invoices/new"}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-xs font-medium text-[var(--hira-cta-text)] transition-colors hover:bg-[var(--hira-cta-hover)]"
+              className="col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-white px-4 py-2 text-xs font-semibold text-[#0B0D0E] transition-colors hover:bg-zinc-200 sm:col-span-1"
             >
               {activeMode === "COMPANY" ? (
                 <>
@@ -487,8 +509,11 @@ export default function DashboardPage() {
       ) : null}
 
       {activeMode === "TALENT" ? (
-        <div className="grid grid-cols-12 gap-4">
-          <section className="col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
+        <div className="grid grid-cols-12 gap-5">
+          <section
+            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6"
+            style={{ "--stagger-index": 1 } as React.CSSProperties}
+          >
             <div>
               <div className="flex items-start justify-between gap-4">
                 <div>
@@ -545,7 +570,10 @@ export default function DashboardPage() {
             </div>
           </section>
 
-          <section className="col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
+          <section
+            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6"
+            style={{ "--stagger-index": 2 } as React.CSSProperties}
+          >
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
                 Active Invoices &amp; Milestones
@@ -643,7 +671,10 @@ export default function DashboardPage() {
             </div>
           </section>
 
-          <section className="col-span-12 flex flex-col rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-7">
+          <section
+            className="hira-card hira-bento-item col-span-12 flex flex-col rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-7"
+            style={{ "--stagger-index": 3 } as React.CSSProperties}
+          >
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
                 Curated Global Opportunities
@@ -738,7 +769,10 @@ export default function DashboardPage() {
             )}
           </section>
 
-          <section className="col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-5">
+          <section
+            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-5"
+            style={{ "--stagger-index": 4 } as React.CSSProperties}
+          >
             <div>
               <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
                 Workspace &amp; Security Pulse
@@ -842,8 +876,11 @@ export default function DashboardPage() {
           </section>
         </div>
       ) : (
-        <div className="grid grid-cols-12 gap-4">
-          <section className="col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
+        <div className="grid grid-cols-12 gap-5">
+          <section
+            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6"
+            style={{ "--stagger-index": 1 } as React.CSSProperties}
+          >
             <div>
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -891,7 +928,10 @@ export default function DashboardPage() {
             </div>
           </section>
 
-          <section className="col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
+          <section
+            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6"
+            style={{ "--stagger-index": 2 } as React.CSSProperties}
+          >
             <div>
               <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
                 Payout &amp; Hiring Shortcuts
@@ -906,7 +946,7 @@ export default function DashboardPage() {
                   className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-3 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
                 >
                   <Send className="h-4 w-4" aria-hidden="true" />
-                  Send Assets
+                  Manage Assets
                 </Link>
 
                 <Link
@@ -927,7 +967,7 @@ export default function DashboardPage() {
 
                 <button
                   type="button"
-                  onClick={openDeposit}
+                  onClick={() => openDeposit()}
                   className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-4 py-3 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                 >
                   <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
@@ -941,7 +981,10 @@ export default function DashboardPage() {
             </p>
           </section>
 
-          <section className="col-span-12 flex flex-col rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-7">
+          <section
+            className="hira-card hira-bento-item col-span-12 flex flex-col rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-7"
+            style={{ "--stagger-index": 3 } as React.CSSProperties}
+          >
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
                 Pending Payables &amp; Active Roles
@@ -1042,7 +1085,10 @@ export default function DashboardPage() {
             )}
           </section>
 
-          <section className="col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-5">
+          <section
+            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-5"
+            style={{ "--stagger-index": 4 } as React.CSSProperties}
+          >
             <div>
               <div className="flex items-center justify-between gap-3">
                 <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">

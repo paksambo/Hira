@@ -6,10 +6,15 @@ import { usePrivy } from "@privy-io/react-auth";
 import {
   AlertCircle,
   ArrowDownToLine,
+  ArrowUpRight,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
+  CreditCard,
   Download,
   ExternalLink,
+  Fuel,
   KeyRound,
   Loader2,
   RefreshCw,
@@ -17,12 +22,15 @@ import {
   ShieldAlert,
   ShieldCheck,
   Wallet,
+  X,
 } from "lucide-react";
 import { erc20Abi, isAddress } from "viem";
 import {
   useAccount,
+  useBalance,
   usePublicClient,
   useReadContract,
+  useReadContracts,
   useSendTransaction,
   useSignMessage,
   useSwitchChain,
@@ -35,14 +43,21 @@ import { useWorkspace } from "@/components/workspace/workspace-context";
 import {
   CHAIN_LIST,
   getChainConfig,
+  getExplorerAddressUrl,
   getExplorerTxUrl,
   isSupportedChainId,
   type SupportedChainId,
 } from "@/config/chains";
-import { getTokensForChain, type TokenConfig } from "@/config/tokens";
+import {
+  getTokensForChain,
+  WHITELISTED_TOKENS,
+  type TokenConfig,
+} from "@/config/tokens";
 import type { PaymentAttemptStatus } from "@/db/schema";
 import { formatTokenAmount, parseTokenAmount } from "@/lib/money";
 import { buildPaymentTrackingMessage } from "@/lib/payment-verification";
+import { summarizePortfolio } from "@/lib/portfolio";
+import { formatShortWallet, getNativeGasSymbol } from "@/lib/privy-wallet";
 import { cn } from "@/lib/utils";
 
 interface QuotePayload {
@@ -67,13 +82,20 @@ interface QuotePayload {
   expiresAt: string;
 }
 
-function shortenAddress(address: string): string {
-  if (address.length < 12) return address;
-  return `${address.slice(0, 6)}...${address.slice(-4)}`;
-}
-
-export default function DirectSendPage() {
-  const { user, getAccessToken, openDeposit, isEmbeddedWallet } = useWorkspace();
+export default function ManageAssetsPage() {
+  const {
+    user,
+    getAccessToken,
+    embeddedWalletAddress,
+    isEmbeddedWallet,
+    openDeposit,
+    openTopUp,
+    toppingUp,
+    exportPrivateKey,
+    exportingKey,
+    walletActionError,
+    clearWalletActionError,
+  } = useWorkspace();
   const { ready, authenticated, login, connectWallet } = usePrivy();
   const { address, isConnected, chainId: walletChainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
@@ -81,25 +103,103 @@ export default function DirectSendPage() {
   const { sendTransactionAsync } = useSendTransaction();
   const { signMessageAsync } = useSignMessage();
 
-  const [recipientAddress, setRecipientAddress] = useState("");
-  const [title, setTitle] = useState("Direct payout");
-  const [amountInput, setAmountInput] = useState("");
-
-  const [fromChainId, setFromChainId] = useState<SupportedChainId>(8453);
-  const [fromTokenAddress, setFromTokenAddress] = useState<string>(
-    getTokensForChain(8453)[0]?.address ?? ""
-  );
-
-  const initialTargetChain: SupportedChainId =
+  const initialChain: SupportedChainId =
     user.defaultPayoutChainId && isSupportedChainId(user.defaultPayoutChainId)
       ? user.defaultPayoutChainId
       : 8453;
 
-  const [toChainId, setToChainId] =
-    useState<SupportedChainId>(initialTargetChain);
-  const [toTokenAddress, setToTokenAddress] = useState<string>(
-    getTokensForChain(initialTargetChain)[0]?.address ?? ""
+  const [chainFilter, setChainFilter] = useState<"ALL" | SupportedChainId>("ALL");
+  const [hideZeroBalances, setHideZeroBalances] = useState(false);
+  const [copiedWallet, setCopiedWallet] = useState(false);
+
+  const [recipientAddress, setRecipientAddress] = useState("");
+  const [title, setTitle] = useState("Wallet withdrawal");
+  const [amountInput, setAmountInput] = useState("");
+
+  const [fromChainId, setFromChainId] = useState<SupportedChainId>(initialChain);
+  const [fromTokenAddress, setFromTokenAddress] = useState<string>(
+    getTokensForChain(initialChain)[0]?.address ?? ""
   );
+  const [toChainId, setToChainId] = useState<SupportedChainId>(initialChain);
+  const [toTokenAddress, setToTokenAddress] = useState<string>(
+    getTokensForChain(initialChain)[0]?.address ?? ""
+  );
+
+  const sendPanelRef = useRef<HTMLElement>(null);
+  const formErrorRef = useRef<HTMLDivElement>(null);
+  const recipientRef = useRef<HTMLInputElement>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
+
+  const displayAddress = useMemo<`0x${string}` | undefined>(() => {
+    const candidate = address ?? embeddedWalletAddress ?? user.walletAddress;
+    return candidate && isAddress(candidate)
+      ? (candidate as `0x${string}`)
+      : undefined;
+  }, [address, embeddedWalletAddress, user.walletAddress]);
+
+  const balanceContracts = useMemo(
+    () =>
+      WHITELISTED_TOKENS.map((token) => ({
+        address: token.address,
+        abi: erc20Abi,
+        functionName: "balanceOf" as const,
+        args: displayAddress ? ([displayAddress] as const) : undefined,
+        chainId: token.chainId,
+      })),
+    [displayAddress]
+  );
+
+  const {
+    data: multiBalanceResults,
+    isLoading: portfolioLoading,
+    isRefetching: portfolioRefetching,
+    refetch: refetchPortfolio,
+  } = useReadContracts({
+    contracts: balanceContracts,
+    query: {
+      enabled: Boolean(displayAddress),
+      staleTime: 20_000,
+    },
+  });
+
+  const activeGasChainId: SupportedChainId =
+    chainFilter === "ALL" ? fromChainId : chainFilter;
+
+  const {
+    data: nativeBalance,
+    isLoading: nativeBalanceLoading,
+    refetch: refetchNativeBalance,
+  } = useBalance({
+    address: displayAddress,
+    chainId: activeGasChainId,
+    query: {
+      enabled: Boolean(displayAddress),
+      staleTime: 20_000,
+    },
+  });
+
+  const portfolio = useMemo(() => {
+    const rawBalances = WHITELISTED_TOKENS.map((_, index) => {
+      const entry = multiBalanceResults?.[index];
+      if (entry && entry.status === "success" && typeof entry.result === "bigint") {
+        return entry.result;
+      }
+      return undefined;
+    });
+    return summarizePortfolio(WHITELISTED_TOKENS, rawBalances);
+  }, [multiBalanceResults]);
+
+  const visibleHoldings = useMemo(() => {
+    return portfolio.holdings.filter((item) => {
+      if (chainFilter !== "ALL" && item.token.chainId !== chainFilter) {
+        return false;
+      }
+      if (hideZeroBalances && item.balanceUnits === 0n) {
+        return false;
+      }
+      return true;
+    });
+  }, [portfolio.holdings, chainFilter, hideZeroBalances]);
 
   const fromTokens = useMemo(
     () => getTokensForChain(fromChainId),
@@ -115,16 +215,15 @@ export default function DirectSendPage() {
     [toTokens, toTokenAddress]
   );
 
-  const { data: sourceBalance, isLoading: balanceLoading } = useReadContract({
-    address: fromTokenAddress as `0x${string}`,
-    abi: erc20Abi,
-    functionName: "balanceOf",
-    args: address ? [address as `0x${string}`] : undefined,
-    chainId: fromChainId,
-    query: {
-      enabled: Boolean(address && isAddress(fromTokenAddress)),
-    },
-  });
+  const selectedSourceHolding = useMemo(
+    () =>
+      portfolio.holdings.find(
+        (h) =>
+          h.token.chainId === fromChainId &&
+          h.token.address.toLowerCase() === fromTokenAddress.toLowerCase()
+      ),
+    [portfolio.holdings, fromChainId, fromTokenAddress]
+  );
 
   const publicClient = usePublicClient({ chainId: fromChainId });
 
@@ -141,9 +240,6 @@ export default function DirectSendPage() {
     recipientAddress?: string;
     amountInput?: string;
   }>({});
-  const formErrorRef = useRef<HTMLDivElement>(null);
-  const recipientRef = useRef<HTMLInputElement>(null);
-  const amountRef = useRef<HTMLInputElement>(null);
   const [txStage, setTxStage] = useState<
     "IDLE" | "APPROVING" | "CREATING" | "PAYING" | "TRACKING"
   >("IDLE");
@@ -172,7 +268,6 @@ export default function DirectSendPage() {
     return () => window.clearInterval(id);
   }, [quote]);
 
-  // Poll live transfer status after submission
   useEffect(() => {
     if (!attemptId || !invoiceSlug) return;
     if (
@@ -205,6 +300,10 @@ export default function DirectSendPage() {
           sourceTxHash: data.attempt.sourceTxHash,
           destTxHash: data.attempt.destTxHash,
         });
+        if (data.attempt.status === "COMPLETED") {
+          void refetchPortfolio();
+          void refetchNativeBalance();
+        }
         if (data.attempt.status === "FAILED" && data.attempt.failureReason) {
           setTxError(data.attempt.failureReason);
         }
@@ -219,7 +318,7 @@ export default function DirectSendPage() {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [attemptId, invoiceSlug, attemptStatus]);
+  }, [attemptId, invoiceSlug, attemptStatus, refetchPortfolio, refetchNativeBalance]);
 
   const parsedTargetUnits = useMemo(() => {
     if (!selectedToToken || !amountInput.trim()) return null;
@@ -238,7 +337,7 @@ export default function DirectSendPage() {
     setTxError(null);
 
     if (!isConnected || !address) {
-      setFormError("Connect a wallet first to request a live quote.");
+      setFormError("Connect a wallet first to request a live transfer quote.");
       requestAnimationFrame(() => formErrorRef.current?.focus());
       return;
     }
@@ -250,7 +349,7 @@ export default function DirectSendPage() {
       return;
     }
     if (!parsedTargetUnits || !selectedToToken) {
-      const msg = "Enter a valid positive payout amount.";
+      const msg = "Enter a valid positive amount to send.";
       setFieldErrors({ amountInput: msg });
       setFormError(msg);
       amountRef.current?.focus();
@@ -422,7 +521,7 @@ export default function DirectSendPage() {
         body: JSON.stringify({
           mode: "DIRECT_SEND",
           paymentType: "FULL",
-          title: title.trim() || "Direct payout",
+          title: title.trim() || "Wallet withdrawal",
           recipientAddress: recipientAddress.trim(),
           targetChainId: toChainId,
           targetTokenAddress: selectedToToken.address,
@@ -533,7 +632,7 @@ export default function DirectSendPage() {
       setAttemptStatus(trackData.attempt.status);
       setTxHashes({ sourceTxHash, destTxHash: null });
     } catch (err) {
-      setTxError(err instanceof Error ? err.message : "Direct send failed.");
+      setTxError(err instanceof Error ? err.message : "Transfer failed.");
     } finally {
       setTxStage("IDLE");
     }
@@ -550,6 +649,46 @@ export default function DirectSendPage() {
     setAmountInput("");
   }
 
+  function selectAssetForSend(token: TokenConfig) {
+    setFromChainId(token.chainId);
+    setFromTokenAddress(token.address);
+    setToChainId(token.chainId);
+    setToTokenAddress(token.address);
+    setQuote(null);
+    setQuoteError(null);
+    setFormError(null);
+    sendPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    requestAnimationFrame(() => recipientRef.current?.focus());
+  }
+
+  function handleFillMax() {
+    if (!selectedSourceHolding || !selectedFromToken) return;
+    if (selectedSourceHolding.balanceUnits <= 0n) return;
+    const formatted = formatTokenAmount(
+      selectedSourceHolding.balanceUnits,
+      selectedFromToken.decimals,
+      Math.min(6, selectedFromToken.decimals)
+    );
+    setAmountInput(formatted);
+    setQuote(null);
+  }
+
+  async function handleCopyWallet() {
+    if (!displayAddress) return;
+    try {
+      await navigator.clipboard.writeText(displayAddress);
+      setCopiedWallet(true);
+      window.setTimeout(() => setCopiedWallet(false), 1800);
+    } catch {
+      // Clipboard unavailable.
+    }
+  }
+
+  function handleRefreshBalances() {
+    void refetchPortfolio();
+    void refetchNativeBalance();
+  }
+
   const quoteExpired = Boolean(quote && secondsLeft <= 0);
   const isTrackingLive =
     attemptStatus === "SUBMITTED" || attemptStatus === "BRIDGING";
@@ -557,7 +696,8 @@ export default function DirectSendPage() {
     (sum, item) => sum + (Number(item.amountUSD ?? 0) || 0),
     0
   );
-
+  const activeGasChain = getChainConfig(activeGasChainId);
+  const activeGasSymbol = getNativeGasSymbol(activeGasChainId);
   const fromChainConfig = getChainConfig(fromChainId);
   const toChainConfig = getChainConfig(toChainId);
 
@@ -566,486 +706,955 @@ export default function DirectSendPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)] sm:text-3xl">
-            Send Assets
+            Manage Assets
           </h1>
           <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
-            Transfer stablecoins directly to any EVM wallet across supported
-            networks with a flat 0.3% Hira fee.
+            Track balances across 5 EVM networks, top up or deposit funds, and
+            send or withdraw assets at a flat 0.3% Hira fee.
           </p>
         </div>
 
-        <Button variant="outline" size="sm" onClick={openDeposit}>
-          <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
-          Deposit to Wallet
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handleRefreshBalances}
+          disabled={portfolioLoading || portfolioRefetching}
+        >
+          <RefreshCw
+            className={cn(
+              "h-3.5 w-3.5",
+              (portfolioLoading || portfolioRefetching) && "animate-spin"
+            )}
+            aria-hidden="true"
+          />
+          Refresh Balances
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-        <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-7">
-        {attemptStatus === "COMPLETED" && attemptId ? (
-          <div className="space-y-4">
-            <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4">
-              <div className="flex items-center gap-2 text-sm font-semibold text-[var(--hira-status-paid-fg)]">
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                <span>Direct transfer completed</span>
-              </div>
-              <p className="mt-1 text-xs text-[var(--hira-ink-secondary)]">
-                Funds settled to {shortenAddress(recipientAddress)}.
-              </p>
-              {txHashes?.sourceTxHash && isSupportedChainId(fromChainId) ? (
+      <section
+        aria-label="Hira wallet portfolio balance"
+        className="hira-vault hira-bento-item rounded-[var(--hira-radius-card)] border p-6 sm:p-7"
+        style={{ "--stagger-index": 0 } as React.CSSProperties}
+      >
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
+          <div className="space-y-3 lg:col-span-7">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-3 py-1 text-xs font-medium text-[var(--hira-vault-fg)]">
+                <span
+                  className="h-2 w-2 rounded-full bg-[var(--hira-promo-accent)]"
+                  aria-hidden="true"
+                />
+                {isEmbeddedWallet ? "Privy Embedded Wallet" : "Connected Wallet"}
+              </span>
+
+              {displayAddress ? (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyWallet()}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-3 py-1 text-xs text-[var(--hira-vault-muted)] transition-colors hover:text-[var(--hira-vault-fg)]"
+                >
+                  <span className="tabular-money font-medium">
+                    {formatShortWallet(displayAddress)}
+                  </span>
+                  {copiedWallet ? (
+                    <Check
+                      className="h-3.5 w-3.5 text-[var(--hira-promo-accent)]"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </button>
+              ) : null}
+
+              {displayAddress ? (
                 <a
-                  href={getExplorerTxUrl(fromChainId, txHashes.sourceTxHash)}
+                  href={getExplorerAddressUrl(activeGasChainId, displayAddress)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="tabular-money mt-2 inline-flex items-center gap-1 text-xs font-medium text-[var(--hira-status-paid-fg)] underline"
+                  className="inline-flex min-h-9 items-center gap-1 rounded-[var(--hira-radius-pill)] px-2 text-xs text-[var(--hira-vault-muted)] hover:text-[var(--hira-vault-fg)] hover:underline"
                 >
-                  Source tx: {shortenAddress(txHashes.sourceTxHash)}
+                  Explorer
                   <ExternalLink className="h-3 w-3" aria-hidden="true" />
                 </a>
               ) : null}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              {invoiceSlug ? (
-                <a
-                  href={`/api/receipt/${encodeURIComponent(attemptId)}?slug=${encodeURIComponent(invoiceSlug)}`}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-4 py-2.5 text-sm font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
-                >
-                  <Download className="h-4 w-4" aria-hidden="true" />
-                  Download PDF Receipt
-                </a>
-              ) : null}
-              <Link
-                href="/transactions"
-                className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
-              >
-                View Audit Trail
-              </Link>
-              <Button variant="ghost" size="sm" onClick={resetTransfer}>
-                Send Another
-              </Button>
+            <div>
+              <p className="text-xs font-medium text-[var(--hira-vault-muted)]">
+                Total Stablecoin Balance (USD Equivalent)
+              </p>
+              <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                <p className="tabular-money font-display text-3xl font-bold tracking-tight text-[var(--hira-vault-fg)] sm:text-4xl">
+                  {portfolioLoading
+                    ? "Loading..."
+                    : `$${formatTokenAmount(portfolio.totalUsd6, 6, 2)}`}
+                </p>
+                {portfolio.totalIdrx2 > 0n ? (
+                  <span className="tabular-money text-sm font-medium text-[var(--hira-promo-accent)]">
+                    + {formatTokenAmount(portfolio.totalIdrx2, 2, 0)} IDRX
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-1.5 text-xs text-[var(--hira-vault-muted)]">
+                <span className="tabular-money font-medium text-[var(--hira-vault-fg)]">
+                  {portfolio.nonZeroCount}
+                </span>{" "}
+                funded {portfolio.nonZeroCount === 1 ? "asset" : "assets"} across{" "}
+                <span className="tabular-money font-medium text-[var(--hira-vault-fg)]">
+                  {portfolio.activeChainCount}
+                </span>{" "}
+                of 5 networks · Gas on {activeGasChain?.shortName ?? "Base"}:{" "}
+                <span className="tabular-money font-medium text-[var(--hira-vault-fg)]">
+                  {nativeBalanceLoading
+                    ? "..."
+                    : nativeBalance
+                      ? `${formatTokenAmount(nativeBalance.value, nativeBalance.decimals, 4)} ${nativeBalance.symbol}`
+                      : `0.0000 ${activeGasSymbol}`}
+                </span>
+              </p>
             </div>
           </div>
-        ) : (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs">
-              <div className="flex items-center gap-2">
-                <Wallet
-                  className="h-3.5 w-3.5 text-[var(--hira-accent)]"
-                  aria-hidden="true"
-                />
-                <span className="text-[var(--hira-ink-secondary)]">
-                  Sender wallet
-                </span>
-              </div>
-              {isConnected && address ? (
-                <span className="tabular-money font-medium text-[var(--hira-ink)]">
-                  {shortenAddress(address)}
-                </span>
+
+          <div className="grid grid-cols-2 gap-2.5 lg:col-span-5">
+            <button
+              type="button"
+              onClick={() =>
+                openDeposit(chainFilter === "ALL" ? fromChainId : chainFilter)
+              }
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-promo-cta-bg)] px-4 py-2.5 text-sm font-semibold text-[var(--hira-promo-cta-fg)] transition-[background-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:bg-[var(--hira-promo-cta-hover)] active:scale-[0.985]"
+            >
+              <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
+              Deposit
+            </button>
+
+            <button
+              type="button"
+              disabled={toppingUp}
+              onClick={() =>
+                void openTopUp(chainFilter === "ALL" ? fromChainId : chainFilter)
+              }
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-vault-fg)] transition-[background-color,border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985] disabled:opacity-50"
+            >
+              {toppingUp ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               ) : (
-                <button
-                  type="button"
-                  onClick={handleConnect}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] px-2 font-semibold text-[var(--hira-ink)] hover:underline cursor-pointer"
-                >
-                  <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
-                  Connect Wallet
-                </button>
+                <CreditCard className="h-4 w-4 text-[var(--hira-promo-accent)]" aria-hidden="true" />
               )}
-            </div>
+              Top Up
+            </button>
 
-            <div>
-              <label
-                htmlFor="send-recipient"
-                className="block text-xs font-medium text-[var(--hira-ink)]"
+            <button
+              type="button"
+              onClick={() => {
+                sendPanelRef.current?.scrollIntoView({
+                  behavior: "smooth",
+                  block: "nearest",
+                });
+                requestAnimationFrame(() => recipientRef.current?.focus());
+              }}
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-vault-fg)] transition-[background-color,border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985]"
+            >
+              <Send className="h-4 w-4" aria-hidden="true" />
+              Send / Withdraw
+            </button>
+
+            {isEmbeddedWallet ? (
+              <button
+                type="button"
+                disabled={exportingKey}
+                onClick={() => void exportPrivateKey()}
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-vault-fg)] transition-[background-color,border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985] disabled:opacity-50"
               >
-                Recipient wallet address
-              </label>
-              <Input
-                ref={recipientRef}
-                id="send-recipient"
-                type="text"
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                placeholder="0x..."
-                value={recipientAddress}
-                aria-invalid={fieldErrors.recipientAddress ? "true" : "false"}
-                aria-describedby={
-                  fieldErrors.recipientAddress
-                    ? "send-recipient-error"
-                    : undefined
-                }
-                onChange={(e) => {
-                  setRecipientAddress(e.target.value);
-                  setQuote(null);
-                  if (fieldErrors.recipientAddress) {
-                    setFieldErrors((prev) => ({
-                      ...prev,
-                      recipientAddress: undefined,
-                    }));
-                  }
-                }}
-                className="tabular-money mt-1.5"
-              />
-              {fieldErrors.recipientAddress ? (
-                <p
-                  id="send-recipient-error"
-                  className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
-                >
-                  {fieldErrors.recipientAddress}
-                </p>
-              ) : null}
-            </div>
-
-            <div>
-              <label
-                htmlFor="send-title"
-                className="block text-xs font-medium text-[var(--hira-ink)]"
-              >
-                Payment reference
-              </label>
-              <Input
-                id="send-title"
-                type="text"
-                maxLength={120}
-                placeholder="e.g. Monthly retainer or sprint bonus"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="mt-1.5"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="send-from-chain"
-                  className="block text-xs font-medium text-[var(--hira-ink)]"
-                >
-                  Pay from network
-                </label>
-                <Select
-                  id="send-from-chain"
-                  value={fromChainId}
-                  onChange={(e) => {
-                    const next = Number(e.target.value) as SupportedChainId;
-                    setFromChainId(next);
-                    setFromTokenAddress(getTokensForChain(next)[0]?.address ?? "");
-                    setQuote(null);
-                  }}
-                  className="mt-1.5"
-                >
-                  {CHAIN_LIST.map((chain) => (
-                    <option key={chain.id} value={chain.id}>
-                      {chain.name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="send-from-token"
-                  className="block text-xs font-medium text-[var(--hira-ink)]"
-                >
-                  Pay with asset
-                </label>
-                <Select
-                  id="send-from-token"
-                  value={fromTokenAddress}
-                  onChange={(e) => {
-                    setFromTokenAddress(e.target.value);
-                    setQuote(null);
-                  }}
-                  className="mt-1.5"
-                >
-                  {fromTokens.map((token) => (
-                    <option key={token.address} value={token.address}>
-                      {token.symbol}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="send-to-chain"
-                  className="block text-xs font-medium text-[var(--hira-ink)]"
-                >
-                  Recipient network
-                </label>
-                <Select
-                  id="send-to-chain"
-                  value={toChainId}
-                  onChange={(e) => {
-                    const next = Number(e.target.value) as SupportedChainId;
-                    setToChainId(next);
-                    setToTokenAddress(getTokensForChain(next)[0]?.address ?? "");
-                    setQuote(null);
-                  }}
-                  className="mt-1.5"
-                >
-                  {CHAIN_LIST.map((chain) => (
-                    <option key={chain.id} value={chain.id}>
-                      {chain.name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="send-to-token"
-                  className="block text-xs font-medium text-[var(--hira-ink)]"
-                >
-                  Recipient asset
-                </label>
-                <Select
-                  id="send-to-token"
-                  value={toTokenAddress}
-                  onChange={(e) => {
-                    setToTokenAddress(e.target.value);
-                    setQuote(null);
-                  }}
-                  className="mt-1.5"
-                >
-                  {toTokens.map((token) => (
-                    <option key={token.address} value={token.address}>
-                      {token.symbol}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="send-amount"
-                className="block text-xs font-medium text-[var(--hira-ink)]"
-              >
-                Amount recipient receives ({selectedToToken?.symbol ?? "USD"})
-              </label>
-              <Input
-                ref={amountRef}
-                id="send-amount"
-                type="text"
-                inputMode="decimal"
-                placeholder="250.00"
-                value={amountInput}
-                aria-invalid={fieldErrors.amountInput ? "true" : "false"}
-                aria-describedby={
-                  fieldErrors.amountInput ? "send-amount-error" : undefined
-                }
-                onChange={(e) => {
-                  setAmountInput(e.target.value);
-                  setQuote(null);
-                  if (fieldErrors.amountInput) {
-                    setFieldErrors((prev) => ({
-                      ...prev,
-                      amountInput: undefined,
-                    }));
-                  }
-                }}
-                className="tabular-money mt-1.5"
-              />
-              {fieldErrors.amountInput ? (
-                <p
-                  id="send-amount-error"
-                  className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
-                >
-                  {fieldErrors.amountInput}
-                </p>
-              ) : null}
-            </div>
-
-            {formError ? (
-              <div
-                ref={formErrorRef}
-                tabIndex={-1}
-                role="alert"
-                className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
-              >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{formError}</span>
-              </div>
-            ) : null}
-
-            {quoteError ? (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
-              >
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <div>
-                  <p className="font-semibold">
-                    {quoteError.code === "SANCTIONED_ADDRESS"
-                      ? "Compliance check blocked transfer"
-                      : quoteError.code === "HIGH_PRICE_IMPACT"
-                        ? "High price impact (> 2%)"
-                        : "Route unavailable"}
-                  </p>
-                  <p className="mt-0.5">{quoteError.message}</p>
-                </div>
-              </div>
-            ) : null}
-
-            {!quote ? (
-              <Button
-                variant="primary"
-                size="lg"
-                className="w-full"
-                disabled={quoting}
-                onClick={() => void fetchDirectQuote()}
-              >
-                {quoting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    Fetching live quote...
-                  </>
+                {exportingKey ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : (
-                  <>
-                    <Send className="h-4 w-4" aria-hidden="true" />
-                    Get Live Quote
-                  </>
+                  <KeyRound className="h-4 w-4" aria-hidden="true" />
                 )}
-              </Button>
+                Backup Key
+              </button>
             ) : (
-              <div className="space-y-3">
-                <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
-                  <div className="flex items-center justify-between gap-2 pb-2.5 text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-[var(--hira-ink-secondary)]">
-                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                      {quoteExpired
-                        ? "Quote expired"
-                        : `Quote expires in ${secondsLeft}s`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void fetchDirectQuote()}
-                      className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] px-2 font-medium text-[var(--hira-ink)] hover:underline cursor-pointer"
-                    >
-                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                      Refresh Quote
-                    </button>
-                  </div>
+              <Link
+                href="/settings?tab=wallet"
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-vault-fg)] transition-[background-color,border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985]"
+              >
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                Wallet Security
+              </Link>
+            )}
+          </div>
+        </div>
 
-                  <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-[var(--hira-border)]">
-                    <div
-                      className={cn(
-                        "h-full w-full origin-left transition-transform duration-500 ease-linear",
-                        quoteExpired
-                          ? "bg-[var(--hira-status-error-bar)]"
-                          : secondsLeft <= 10
-                            ? "bg-[var(--hira-status-pending-bar)]"
-                            : "bg-[var(--hira-accent)]"
-                      )}
-                      style={{
-                        transform: `scaleX(${Math.max(0, Math.min(1, secondsLeft / 45))})`,
-                      }}
-                    />
-                  </div>
+        {walletActionError ? (
+          <div
+            role="alert"
+            className="mt-4 flex items-center justify-between gap-3 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-3.5 py-2.5 text-xs text-[var(--hira-status-error-fg)]"
+          >
+            <span className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {walletActionError}
+            </span>
+            <button
+              type="button"
+              onClick={clearWalletActionError}
+              aria-label="Dismiss wallet alert"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] hover:bg-black/5"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
+      </section>
 
-                  <dl className="space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between">
-                      <dt className="text-[var(--hira-ink-secondary)]">You pay</dt>
-                      <dd className="tabular-money font-semibold text-[var(--hira-ink)]">
-                        {formatTokenAmount(
-                          quote.fromAmountUnits,
-                          quote.fromToken.decimals,
-                          6
-                        )}{" "}
-                        {quote.fromToken.symbol}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt className="text-[var(--hira-ink-secondary)]">
-                        Hira fee (0.30%)
-                      </dt>
-                      <dd className="text-[var(--hira-ink)]">
-                        Included in route
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt className="text-[var(--hira-ink-secondary)]">
-                        Estimated gas
-                      </dt>
-                      <dd className="tabular-money text-[var(--hira-ink)]">
-                        {gasUsd && gasUsd > 0
-                          ? `~$${gasUsd.toFixed(2)}`
-                          : "Standard network fee"}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt className="text-[var(--hira-ink-secondary)]">
-                        Minimum received
-                      </dt>
-                      <dd className="tabular-money text-[var(--hira-ink)]">
-                        {formatTokenAmount(
-                          quote.minAmountOutUnits,
-                          quote.toToken.decimals,
-                          6
-                        )}{" "}
-                        {quote.toToken.symbol}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+        <section
+          aria-label="Wallet assets list"
+          className="hira-card hira-bento-item rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-7"
+          style={{ "--stagger-index": 1 } as React.CSSProperties}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
+                Your Assets
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
+                Whitelisted stablecoins across supported networks
+              </p>
+            </div>
 
-                {isTrackingLive ? (
-                  <div
-                    role="status"
-                    className="flex items-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-pending-border)] bg-[var(--hira-status-pending-bg)] p-3.5 text-xs font-medium text-[var(--hira-status-pending-fg)]"
-                  >
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    <span>
-                      {attemptStatus === "BRIDGING"
-                        ? "Cross-network settlement in progress..."
-                        : "Confirming transfer..."}
-                    </span>
-                  </div>
-                ) : null}
+            <label
+              htmlFor="hide-zero-assets"
+              className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+            >
+              <input
+                id="hide-zero-assets"
+                type="checkbox"
+                checked={hideZeroBalances}
+                onChange={(e) => setHideZeroBalances(e.target.checked)}
+                className="h-4 w-4"
+              />
+              Hide zero balances
+            </label>
+          </div>
 
-                {txError ? (
-                  <div
-                    role="alert"
-                    className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
-                  >
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>{txError}</span>
-                  </div>
-                ) : null}
+          <div
+            role="group"
+            aria-label="Filter assets by network"
+            className="mt-4 flex flex-wrap items-center gap-2"
+          >
+            <button
+              type="button"
+              aria-pressed={chainFilter === "ALL"}
+              onClick={() => setChainFilter("ALL")}
+              className={cn(
+                "min-h-11 rounded-[var(--hira-radius-pill)] border px-3.5 py-1.5 text-xs font-medium transition-colors",
+                chainFilter === "ALL"
+                  ? "border-[var(--hira-ink)] bg-[var(--hira-cta-bg)] text-[var(--hira-cta-text)]"
+                  : "border-[var(--hira-border)] bg-[var(--hira-canvas)] text-[var(--hira-ink-secondary)] hover:border-[var(--hira-border-hover)] hover:text-[var(--hira-ink)]"
+              )}
+            >
+              All Networks
+            </button>
+            {CHAIN_LIST.map((chain) => {
+              const active = chainFilter === chain.id;
+              return (
+                <button
+                  key={chain.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setChainFilter(chain.id)}
+                  className={cn(
+                    "min-h-11 rounded-[var(--hira-radius-pill)] border px-3.5 py-1.5 text-xs font-medium transition-colors",
+                    active
+                      ? "border-[var(--hira-ink)] bg-[var(--hira-cta-bg)] text-[var(--hira-cta-text)]"
+                      : "border-[var(--hira-border)] bg-[var(--hira-canvas)] text-[var(--hira-ink-secondary)] hover:border-[var(--hira-border-hover)] hover:text-[var(--hira-ink)]"
+                  )}
+                >
+                  {chain.shortName}
+                </button>
+              );
+            })}
+          </div>
 
-                {quoteExpired ? (
-                  <Button
-                    variant="primary"
-                    size="lg"
-                    className="w-full"
-                    onClick={() => void fetchDirectQuote()}
-                  >
-                    <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                    Refresh Quote
-                  </Button>
-                ) : null}
+          <div className="mt-4 flex items-center justify-between gap-3 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-4 py-3 text-xs">
+            <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
+              <Fuel className="h-4 w-4 text-[var(--hira-accent)]" aria-hidden="true" />
+              Native Gas ({activeGasChain?.name ?? "Base"})
+            </span>
+            <span className="tabular-money font-semibold text-[var(--hira-ink)]">
+              {nativeBalanceLoading
+                ? "Loading..."
+                : nativeBalance
+                  ? `${formatTokenAmount(nativeBalance.value, nativeBalance.decimals, 5)} ${nativeBalance.symbol}`
+                  : `0.00000 ${activeGasSymbol}`}
+            </span>
+          </div>
 
-                {needsApproval ? (
+          {portfolioLoading ? (
+            <div className="mt-4 space-y-2.5">
+              <div className="h-16 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
+              <div className="h-16 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
+              <div className="h-16 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
+            </div>
+          ) : visibleHoldings.length === 0 ? (
+            <div className="mt-5 rounded-[var(--hira-radius-control)] border border-dashed border-[var(--hira-border)] bg-[var(--hira-canvas)] p-8 text-center">
+              <Wallet
+                className="mx-auto h-7 w-7 text-[var(--hira-ink-muted)]"
+                aria-hidden="true"
+              />
+              <p className="mt-2 font-display text-sm font-semibold text-[var(--hira-ink)]">
+                No funded assets in this view
+              </p>
+              <p className="mt-1 text-xs text-[var(--hira-ink-secondary)]">
+                Deposit stablecoins to your Hira wallet or turn off &ldquo;Hide zero
+                balances&rdquo; to inspect all supported assets.
+              </p>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <Button
+                  variant="emerald"
+                  size="sm"
+                  onClick={() =>
+                    openDeposit(chainFilter === "ALL" ? fromChainId : chainFilter)
+                  }
+                >
+                  <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
+                  Deposit
+                </Button>
+                {hideZeroBalances ? (
                   <Button
                     variant="outline"
+                    size="sm"
+                    onClick={() => setHideZeroBalances(false)}
+                  >
+                    Show All Assets
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <ul className="mt-4 divide-y divide-[var(--hira-border)]">
+              {visibleHoldings.map((holding) => {
+                const chain = getChainConfig(holding.token.chainId);
+                const isSelectedSource =
+                  holding.token.chainId === fromChainId &&
+                  holding.token.address.toLowerCase() ===
+                    fromTokenAddress.toLowerCase();
+                const hasFunds = holding.balanceUnits > 0n;
+
+                return (
+                  <li
+                    key={`${holding.token.chainId}:${holding.token.address}`}
+                    className={cn(
+                      "flex flex-wrap items-center justify-between gap-3 py-3.5 transition-colors first:pt-2 last:pb-0",
+                      isSelectedSource && "rounded-[var(--hira-radius-control)] bg-[var(--hira-canvas)] px-3 -mx-3"
+                    )}
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span
+                        className={cn(
+                          "flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--hira-radius-control)] border text-xs font-bold",
+                          hasFunds
+                            ? "border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] text-[var(--hira-status-paid-fg)]"
+                            : "border-[var(--hira-border)] bg-[var(--hira-canvas)] text-[var(--hira-ink-secondary)]"
+                        )}
+                      >
+                        {holding.token.symbol}
+                      </span>
+
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-semibold text-[var(--hira-ink)]">
+                            {holding.token.symbol}
+                          </span>
+                          <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--hira-ink-secondary)]">
+                            {chain?.shortName ?? `Chain ${holding.token.chainId}`}
+                          </span>
+                        </div>
+                        <p className="truncate text-xs text-[var(--hira-ink-muted)]">
+                          {holding.token.name}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+                      <div className="text-right">
+                        <span className="tabular-money block text-sm font-semibold text-[var(--hira-ink)]">
+                          {formatTokenAmount(
+                            holding.balanceUnits,
+                            holding.token.decimals,
+                            holding.token.peggedCurrency === "IDR" ? 0 : 4
+                          )}{" "}
+                          {holding.token.symbol}
+                        </span>
+                        <span className="tabular-money block text-xs text-[var(--hira-ink-muted)]">
+                          {holding.token.peggedCurrency === "USD"
+                            ? `$${formatTokenAmount(holding.usdEquivalent6, 6, 2)}`
+                            : "IDR-pegged"}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openDeposit(holding.token.chainId)}
+                          className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
+                        >
+                          <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
+                          Deposit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => selectAssetForSend(holding.token)}
+                          className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3 py-1.5 text-xs font-medium text-[var(--hira-cta-text)] transition-colors hover:bg-[var(--hira-cta-hover)]"
+                        >
+                          Send
+                          <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section
+          ref={sendPanelRef}
+          aria-label="Send or withdraw assets"
+          className="hira-card hira-bento-item rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-5 lg:sticky lg:top-6"
+          style={{ "--stagger-index": 2 } as React.CSSProperties}
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--hira-border)] pb-4">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
+                Send &amp; Withdraw
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
+                Direct non-custodial transfer with 0.3% flat fee
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-status-paid-fg)]">
+              <span
+                className="h-1.5 w-1.5 rounded-full bg-[var(--hira-accent)]"
+                aria-hidden="true"
+              />
+              {fromChainConfig?.shortName ?? fromChainId} to{" "}
+              {toChainConfig?.shortName ?? toChainId}
+            </span>
+          </div>
+
+          {attemptStatus === "COMPLETED" && attemptId ? (
+            <div className="mt-5 space-y-4">
+              <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4">
+                <div className="flex items-center gap-2 text-sm font-semibold text-[var(--hira-status-paid-fg)]">
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  <span>Transfer completed</span>
+                </div>
+                <p className="mt-1 text-xs text-[var(--hira-ink-secondary)]">
+                  Funds settled to {formatShortWallet(recipientAddress)}.
+                </p>
+                {txHashes?.sourceTxHash && isSupportedChainId(fromChainId) ? (
+                  <a
+                    href={getExplorerTxUrl(fromChainId, txHashes.sourceTxHash)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="tabular-money mt-2 inline-flex items-center gap-1 text-xs font-medium text-[var(--hira-status-paid-fg)] underline"
+                  >
+                    Source tx: {formatShortWallet(txHashes.sourceTxHash)}
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {invoiceSlug ? (
+                  <a
+                    href={`/api/receipt/${encodeURIComponent(attemptId)}?slug=${encodeURIComponent(invoiceSlug)}`}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-4 py-2.5 text-sm font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
+                  >
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                    PDF Receipt
+                  </a>
+                ) : null}
+                <Link
+                  href="/transactions"
+                  className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                >
+                  Audit Trail
+                </Link>
+                <Button variant="ghost" size="sm" onClick={resetTransfer}>
+                  Send Another
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-5 space-y-4">
+              {!isConnected || !address ? (
+                <div className="flex items-center justify-between gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-pending-border)] bg-[var(--hira-status-pending-bg)] px-3.5 py-2.5 text-xs text-[var(--hira-status-pending-fg)]">
+                  <span>Connect wallet to sign transfers</span>
+                  <button
+                    type="button"
+                    onClick={handleConnect}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-[6px] bg-[var(--hira-surface)] px-2.5 font-semibold text-[var(--hira-ink)] hover:underline"
+                  >
+                    <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+                    Connect
+                  </button>
+                </div>
+              ) : null}
+
+              <div>
+                <label
+                  htmlFor="send-recipient"
+                  className="block text-xs font-medium text-[var(--hira-ink)]"
+                >
+                  Recipient / withdrawal address
+                </label>
+                <Input
+                  ref={recipientRef}
+                  id="send-recipient"
+                  type="text"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="0x..."
+                  value={recipientAddress}
+                  aria-invalid={fieldErrors.recipientAddress ? "true" : "false"}
+                  aria-describedby={
+                    fieldErrors.recipientAddress
+                      ? "send-recipient-error"
+                      : undefined
+                  }
+                  onChange={(e) => {
+                    setRecipientAddress(e.target.value);
+                    setQuote(null);
+                    if (fieldErrors.recipientAddress) {
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        recipientAddress: undefined,
+                      }));
+                    }
+                  }}
+                  className="tabular-money mt-1.5"
+                />
+                {fieldErrors.recipientAddress ? (
+                  <p
+                    id="send-recipient-error"
+                    className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+                  >
+                    {fieldErrors.recipientAddress}
+                  </p>
+                ) : null}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="send-title"
+                  className="block text-xs font-medium text-[var(--hira-ink)]"
+                >
+                  Transfer note (for PDF receipt)
+                </label>
+                <Input
+                  id="send-title"
+                  type="text"
+                  maxLength={120}
+                  placeholder="e.g. Wallet withdrawal or contractor payout"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="mt-1.5"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="send-from-chain"
+                    className="block text-xs font-medium text-[var(--hira-ink)]"
+                  >
+                    From network
+                  </label>
+                  <Select
+                    id="send-from-chain"
+                    value={fromChainId}
+                    onChange={(e) => {
+                      const next = Number(e.target.value) as SupportedChainId;
+                      setFromChainId(next);
+                      setFromTokenAddress(getTokensForChain(next)[0]?.address ?? "");
+                      setQuote(null);
+                    }}
+                    className="mt-1.5"
+                  >
+                    {CHAIN_LIST.map((chain) => (
+                      <option key={chain.id} value={chain.id}>
+                        {chain.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="send-from-token"
+                    className="block text-xs font-medium text-[var(--hira-ink)]"
+                  >
+                    From asset
+                  </label>
+                  <Select
+                    id="send-from-token"
+                    value={fromTokenAddress}
+                    onChange={(e) => {
+                      setFromTokenAddress(e.target.value);
+                      setQuote(null);
+                    }}
+                    className="mt-1.5"
+                  >
+                    {fromTokens.map((token) => (
+                      <option key={token.address} value={token.address}>
+                        {token.symbol}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="send-to-chain"
+                    className="block text-xs font-medium text-[var(--hira-ink)]"
+                  >
+                    To network
+                  </label>
+                  <Select
+                    id="send-to-chain"
+                    value={toChainId}
+                    onChange={(e) => {
+                      const next = Number(e.target.value) as SupportedChainId;
+                      setToChainId(next);
+                      setToTokenAddress(getTokensForChain(next)[0]?.address ?? "");
+                      setQuote(null);
+                    }}
+                    className="mt-1.5"
+                  >
+                    {CHAIN_LIST.map((chain) => (
+                      <option key={chain.id} value={chain.id}>
+                        {chain.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="send-to-token"
+                    className="block text-xs font-medium text-[var(--hira-ink)]"
+                  >
+                    Recipient asset
+                  </label>
+                  <Select
+                    id="send-to-token"
+                    value={toTokenAddress}
+                    onChange={(e) => {
+                      setToTokenAddress(e.target.value);
+                      setQuote(null);
+                    }}
+                    className="mt-1.5"
+                  >
+                    {toTokens.map((token) => (
+                      <option key={token.address} value={token.address}>
+                        {token.symbol}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="send-amount"
+                    className="block text-xs font-medium text-[var(--hira-ink)]"
+                  >
+                    Amount recipient receives ({selectedToToken?.symbol ?? "USD"})
+                  </label>
+                  {selectedSourceHolding && selectedFromToken ? (
+                    <button
+                      type="button"
+                      disabled={selectedSourceHolding.balanceUnits <= 0n}
+                      onClick={handleFillMax}
+                      className="tabular-money text-xs font-medium text-[var(--hira-accent-text)] hover:underline disabled:text-[var(--hira-ink-muted)] disabled:no-underline"
+                    >
+                      Avail:{" "}
+                      {formatTokenAmount(
+                        selectedSourceHolding.balanceUnits,
+                        selectedFromToken.decimals,
+                        selectedFromToken.peggedCurrency === "IDR" ? 0 : 4
+                      )}{" "}
+                      {selectedFromToken.symbol}
+                      {selectedSourceHolding.balanceUnits > 0n ? " (Max)" : ""}
+                    </button>
+                  ) : null}
+                </div>
+                <Input
+                  ref={amountRef}
+                  id="send-amount"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="250.00"
+                  value={amountInput}
+                  aria-invalid={fieldErrors.amountInput ? "true" : "false"}
+                  aria-describedby={
+                    fieldErrors.amountInput ? "send-amount-error" : undefined
+                  }
+                  onChange={(e) => {
+                    setAmountInput(e.target.value);
+                    setQuote(null);
+                    if (fieldErrors.amountInput) {
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        amountInput: undefined,
+                      }));
+                    }
+                  }}
+                  className="tabular-money mt-1.5"
+                />
+                {fieldErrors.amountInput ? (
+                  <p
+                    id="send-amount-error"
+                    className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+                  >
+                    {fieldErrors.amountInput}
+                  </p>
+                ) : null}
+              </div>
+
+              {formError ? (
+                <div
+                  ref={formErrorRef}
+                  tabIndex={-1}
+                  role="alert"
+                  className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{formError}</span>
+                </div>
+              ) : null}
+
+              {quoteError ? (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
+                >
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <div>
+                    <p className="font-semibold">
+                      {quoteError.code === "SANCTIONED_ADDRESS"
+                        ? "Compliance check blocked transfer"
+                        : quoteError.code === "HIGH_PRICE_IMPACT"
+                          ? "High price impact (> 2%)"
+                          : "Route unavailable"}
+                    </p>
+                    <p className="mt-0.5">{quoteError.message}</p>
+                  </div>
+                </div>
+              ) : null}
+
+              {!quote ? (
+                <Button
+                  variant="primary"
+                  size="lg"
+                  className="w-full"
+                  disabled={quoting}
+                  onClick={() => void fetchDirectQuote()}
+                >
+                  {quoting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      Fetching live quote...
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4" aria-hidden="true" />
+                      Preview Transfer Quote
+                    </>
+                  )}
+                </Button>
+              ) : (
+                <div className="space-y-3">
+                  <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
+                    <div className="flex items-center justify-between gap-2 pb-2.5 text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-[var(--hira-ink-secondary)]">
+                        <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                        {quoteExpired
+                          ? "Quote expired"
+                          : `Quote expires in ${secondsLeft}s`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void fetchDirectQuote()}
+                        className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] px-2 font-medium text-[var(--hira-ink)] hover:underline cursor-pointer"
+                      >
+                        <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                        Refresh
+                      </button>
+                    </div>
+
+                    <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-[var(--hira-border)]">
+                      <div
+                        className={cn(
+                          "h-full w-full origin-left transition-transform duration-500 ease-linear",
+                          quoteExpired
+                            ? "bg-[var(--hira-status-error-bar)]"
+                            : secondsLeft <= 10
+                              ? "bg-[var(--hira-status-pending-bar)]"
+                              : "bg-[var(--hira-accent)]"
+                        )}
+                        style={{
+                          transform: `scaleX(${Math.max(0, Math.min(1, secondsLeft / 45))})`,
+                        }}
+                      />
+                    </div>
+
+                    <dl className="space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between">
+                        <dt className="text-[var(--hira-ink-secondary)]">You send</dt>
+                        <dd className="tabular-money font-semibold text-[var(--hira-ink)]">
+                          {formatTokenAmount(
+                            quote.fromAmountUnits,
+                            quote.fromToken.decimals,
+                            6
+                          )}{" "}
+                          {quote.fromToken.symbol}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <dt className="text-[var(--hira-ink-secondary)]">
+                          Hira fee (0.30%)
+                        </dt>
+                        <dd className="text-[var(--hira-accent-text)] font-medium">
+                          Included in route
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <dt className="text-[var(--hira-ink-secondary)]">
+                          Estimated gas
+                        </dt>
+                        <dd className="tabular-money text-[var(--hira-ink)]">
+                          {gasUsd && gasUsd > 0
+                            ? `~$${gasUsd.toFixed(2)}`
+                            : "Standard network fee"}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <dt className="text-[var(--hira-ink-secondary)]">
+                          Minimum received
+                        </dt>
+                        <dd className="tabular-money text-[var(--hira-ink)]">
+                          {formatTokenAmount(
+                            quote.minAmountOutUnits,
+                            quote.toToken.decimals,
+                            6
+                          )}{" "}
+                          {quote.toToken.symbol}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+
+                  {isTrackingLive ? (
+                    <div
+                      role="status"
+                      className="flex items-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-pending-border)] bg-[var(--hira-status-pending-bg)] p-3.5 text-xs font-medium text-[var(--hira-status-pending-fg)]"
+                    >
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      <span>
+                        {attemptStatus === "BRIDGING"
+                          ? "Cross-network settlement in progress..."
+                          : "Confirming transfer..."}
+                      </span>
+                    </div>
+                  ) : null}
+
+                  {txError ? (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
+                    >
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>{txError}</span>
+                    </div>
+                  ) : null}
+
+                  {quoteExpired ? (
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      className="w-full"
+                      onClick={() => void fetchDirectQuote()}
+                    >
+                      <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                      Refresh Quote
+                    </Button>
+                  ) : null}
+
+                  {needsApproval ? (
+                    <Button
+                      variant="outline"
+                      size="lg"
+                      className="w-full"
+                      disabled={txStage !== "IDLE" || quoteExpired || isTrackingLive}
+                      onClick={() => void handleApproveExact()}
+                    >
+                      {txStage === "APPROVING" ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                          Approving exact amount...
+                        </>
+                      ) : (
+                        <>
+                          Approve Exact{" "}
+                          <span className="tabular-money">
+                            {formatTokenAmount(
+                              quote.fromAmountUnits,
+                              quote.fromToken.decimals,
+                              4
+                            )}{" "}
+                            {quote.fromToken.symbol}
+                          </span>
+                        </>
+                      )}
+                    </Button>
+                  ) : null}
+
+                  <Button
+                    variant="emerald"
                     size="lg"
                     className="w-full"
-                    disabled={txStage !== "IDLE" || quoteExpired || isTrackingLive}
-                    onClick={() => void handleApproveExact()}
+                    disabled={
+                      quoteExpired ||
+                      Boolean(quoteError) ||
+                      needsApproval ||
+                      txStage !== "IDLE" ||
+                      isTrackingLive
+                    }
+                    onClick={() => void handleSendPayment()}
                   >
-                    {txStage === "APPROVING" ? (
+                    {txStage === "CREATING" ||
+                    txStage === "PAYING" ||
+                    txStage === "TRACKING" ? (
                       <>
                         <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                        Approving exact amount...
+                        {txStage === "CREATING"
+                          ? "Preparing transfer..."
+                          : txStage === "PAYING"
+                            ? "Confirm in wallet..."
+                            : "Recording settlement..."}
                       </>
                     ) : (
                       <>
-                        Approve Exact{" "}
+                        Send{" "}
                         <span className="tabular-money">
                           {formatTokenAmount(
                             quote.fromAmountUnits,
@@ -1057,149 +1666,22 @@ export default function DirectSendPage() {
                       </>
                     )}
                   </Button>
-                ) : null}
+                </div>
+              )}
 
-                <Button
-                  variant="primary"
-                  size="lg"
-                  className="w-full"
-                  disabled={
-                    quoteExpired ||
-                    Boolean(quoteError) ||
-                    needsApproval ||
-                    txStage !== "IDLE" ||
-                    isTrackingLive
-                  }
-                  onClick={() => void handleSendPayment()}
-                >
-                  {txStage === "CREATING" ||
-                  txStage === "PAYING" ||
-                  txStage === "TRACKING" ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      {txStage === "CREATING"
-                        ? "Preparing payment..."
-                        : txStage === "PAYING"
-                          ? "Confirm in wallet..."
-                          : "Recording settlement..."}
-                    </>
-                  ) : (
-                    <>
-                      Pay{" "}
-                      <span className="tabular-money">
-                        {formatTokenAmount(
-                          quote.fromAmountUnits,
-                          quote.fromToken.decimals,
-                          4
-                        )}{" "}
-                        {quote.fromToken.symbol}
-                      </span>
-                    </>
-                  )}
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-        </div>
-
-        <aside className="space-y-4 lg:col-span-5">
-          <section className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-                Available Balance
-              </h2>
-              <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-ink-secondary)]">
-                {fromChainConfig?.shortName ?? `Chain ${fromChainId}`}
-              </span>
+              <p className="flex items-start gap-2 border-t border-[var(--hira-border)] pt-3.5 text-[11px] leading-relaxed text-[var(--hira-ink-muted)]">
+                <ShieldCheck
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--hira-accent)]"
+                  aria-hidden="true"
+                />
+                <span>
+                  Exact ERC-20 approval only. Non-custodial on-chain settlement
+                  with downloadable PDF receipts.
+                </span>
+              </p>
             </div>
-
-            <div className="mt-4 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
-              <span className="block text-xs text-[var(--hira-ink-secondary)]">
-                Selected source asset ({selectedFromToken?.symbol ?? "Token"})
-              </span>
-              <span className="tabular-money mt-1 block text-2xl font-semibold text-[var(--hira-ink)]">
-                {!isConnected || !address
-                  ? "Connect wallet"
-                  : balanceLoading
-                    ? "Loading..."
-                    : sourceBalance !== undefined && selectedFromToken
-                      ? `${formatTokenAmount(sourceBalance, selectedFromToken.decimals, 4)} ${selectedFromToken.symbol}`
-                      : `0.00 ${selectedFromToken?.symbol ?? ""}`}
-              </span>
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="flex-1"
-                onClick={openDeposit}
-              >
-                <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
-                Deposit
-              </Button>
-              <Link
-                href="/settings?tab=wallet"
-                className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
-              >
-                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                {isEmbeddedWallet ? "Backup Key" : "Wallet"}
-              </Link>
-            </div>
-          </section>
-
-          <section className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
-            <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-              Transfer Summary
-            </h2>
-
-            <dl className="mt-4 divide-y divide-[var(--hira-border)] text-xs">
-              <div className="flex items-center justify-between py-2.5">
-                <dt className="text-[var(--hira-ink-secondary)]">Route</dt>
-                <dd className="font-medium text-[var(--hira-ink)]">
-                  {fromChainConfig?.shortName ?? fromChainId} to{" "}
-                  {toChainConfig?.shortName ?? toChainId}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between py-2.5">
-                <dt className="text-[var(--hira-ink-secondary)]">Asset pair</dt>
-                <dd className="tabular-money font-medium text-[var(--hira-ink)]">
-                  {selectedFromToken?.symbol ?? "Token"} to{" "}
-                  {selectedToToken?.symbol ?? "Token"}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between py-2.5">
-                <dt className="text-[var(--hira-ink-secondary)]">
-                  Hira platform fee
-                </dt>
-                <dd className="tabular-money font-semibold text-[var(--hira-accent-text)]">
-                  0.30% flat
-                </dd>
-              </div>
-              <div className="flex items-center justify-between py-2.5">
-                <dt className="text-[var(--hira-ink-secondary)]">
-                  Token approval
-                </dt>
-                <dd className="font-medium text-[var(--hira-ink)]">
-                  Exact amount only
-                </dd>
-              </div>
-            </dl>
-
-            <p className="mt-4 flex items-start gap-2 border-t border-[var(--hira-border)] pt-4 text-xs leading-relaxed text-[var(--hira-ink-muted)]">
-              <ShieldCheck
-                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]"
-                aria-hidden="true"
-              />
-              <span>
-                Non-custodial on-chain settlement. Funds move directly to the
-                recipient and generate an on-demand PDF receipt.
-              </span>
-            </p>
-          </section>
-        </aside>
+          )}
+        </section>
       </div>
     </div>
   );

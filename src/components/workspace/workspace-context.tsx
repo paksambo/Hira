@@ -12,19 +12,30 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 import {
   useExportWallet,
+  useFundWallet,
   usePrivy,
   useWallets,
 } from "@privy-io/react-auth";
 import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
+import { arbitrum, base, bsc, mainnet, polygon } from "viem/chains";
 import { usePrivyConfigured } from "@/app/providers";
 import { Button } from "@/components/ui/button";
 import { PublicFooter } from "@/components/ui/public-footer";
 import { SkipLink } from "@/components/ui/skip-link";
+import { isSupportedChainId, type SupportedChainId } from "@/config/chains";
 import type { UserMode } from "@/db/schema";
 import {
   findPrivyEmbeddedEvmAddress,
   type WalletCandidate,
 } from "@/lib/privy-wallet";
+
+const VIEM_CHAIN_BY_ID = {
+  1: mainnet,
+  42161: arbitrum,
+  56: bsc,
+  8453: base,
+  137: polygon,
+} as const;
 
 export interface PublicUser {
   id: string;
@@ -50,8 +61,11 @@ export interface WorkspaceContextValue {
   embeddedWalletAddress: string | null;
   isEmbeddedWallet: boolean;
   depositOpen: boolean;
-  openDeposit: () => void;
+  depositChainId: SupportedChainId;
+  openDeposit: (chainId?: SupportedChainId) => void;
   closeDeposit: () => void;
+  openTopUp: (chainId?: SupportedChainId) => Promise<void>;
+  toppingUp: boolean;
   exportPrivateKey: () => Promise<void>;
   exportingKey: boolean;
   walletActionError: string | null;
@@ -86,12 +100,15 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
   const { ready, authenticated, user: privyUser, getAccessToken, logout } = usePrivy();
   const { wallets } = useWallets();
   const { exportWallet } = useExportWallet();
+  const { fundWallet } = useFundWallet();
 
   const [user, setUser] = useState<PublicUser | null>(null);
   const [activeMode, setActiveModeState] = useState<UserMode>("TALENT");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [depositOpen, setDepositOpen] = useState(false);
+  const [depositChainId, setDepositChainId] = useState<SupportedChainId>(8453);
+  const [toppingUp, setToppingUp] = useState(false);
   const [exportingKey, setExportingKey] = useState(false);
   const [walletActionError, setWalletActionError] = useState<string | null>(null);
   const modeInitializedRef = useRef(false);
@@ -142,6 +159,12 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
     }
 
     setUser(data.user);
+    if (
+      data.user.defaultPayoutChainId &&
+      isSupportedChainId(data.user.defaultPayoutChainId)
+    ) {
+      setDepositChainId(data.user.defaultPayoutChainId);
+    }
     if (!modeInitializedRef.current) {
       const stored = readStoredMode();
       setActiveModeState(stored ?? data.user.defaultMode);
@@ -195,10 +218,21 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
     router.replace("/auth");
   }, [logout, router]);
 
-  const openDeposit = useCallback(() => {
-    setWalletActionError(null);
-    setDepositOpen(true);
-  }, []);
+  const openDeposit = useCallback(
+    (chainId?: SupportedChainId) => {
+      setWalletActionError(null);
+      if (chainId) {
+        setDepositChainId(chainId);
+      } else if (
+        user?.defaultPayoutChainId &&
+        isSupportedChainId(user.defaultPayoutChainId)
+      ) {
+        setDepositChainId(user.defaultPayoutChainId);
+      }
+      setDepositOpen(true);
+    },
+    [user?.defaultPayoutChainId]
+  );
 
   const closeDeposit = useCallback(() => {
     setDepositOpen(false);
@@ -207,6 +241,44 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
   const clearWalletActionError = useCallback(() => {
     setWalletActionError(null);
   }, []);
+
+  const openTopUp = useCallback(
+    async (chainId?: SupportedChainId) => {
+      const targetAddress = embeddedWalletAddress ?? user?.walletAddress;
+      if (!targetAddress) {
+        setWalletActionError("Connect or create a wallet before topping up.");
+        return;
+      }
+
+      const resolvedChain: SupportedChainId =
+        chainId ??
+        (user?.defaultPayoutChainId &&
+        isSupportedChainId(user.defaultPayoutChainId)
+          ? user.defaultPayoutChainId
+          : 8453);
+
+      setWalletActionError(null);
+      setDepositOpen(false);
+      setToppingUp(true);
+      try {
+        await fundWallet({
+          address: targetAddress,
+          options: {
+            chain: VIEM_CHAIN_BY_ID[resolvedChain],
+          },
+        });
+      } catch (err) {
+        setWalletActionError(
+          err instanceof Error && err.message
+            ? err.message
+            : "Privy Top Up is unavailable right now. Use Deposit to send directly to your wallet address."
+        );
+      } finally {
+        setToppingUp(false);
+      }
+    },
+    [embeddedWalletAddress, user?.walletAddress, user?.defaultPayoutChainId, fundWallet]
+  );
 
   const exportPrivateKey = useCallback(async () => {
     if (!embeddedWalletAddress) {
@@ -243,8 +315,11 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
       embeddedWalletAddress,
       isEmbeddedWallet,
       depositOpen,
+      depositChainId,
       openDeposit,
       closeDeposit,
+      openTopUp,
+      toppingUp,
       exportPrivateKey,
       exportingKey,
       walletActionError,
@@ -260,8 +335,11 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
     embeddedWalletAddress,
     isEmbeddedWallet,
     depositOpen,
+    depositChainId,
     openDeposit,
     closeDeposit,
+    openTopUp,
+    toppingUp,
     exportPrivateKey,
     exportingKey,
     walletActionError,
@@ -278,11 +356,11 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
           className="flex flex-1 items-center justify-center"
         >
           <div className="flex items-center gap-2 text-sm text-[var(--hira-ink-secondary)]">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <Loader2 className="h-4 w-4 animate-spin text-[var(--hira-accent)]" aria-hidden="true" />
             <span>Loading workspace...</span>
           </div>
         </main>
-        <PublicFooter maxWidth="5xl" />
+        <PublicFooter maxWidth="6xl" />
       </div>
     );
   }
@@ -296,7 +374,7 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
           tabIndex={-1}
           className="flex flex-1 items-center justify-center px-4"
         >
-          <div className="w-full max-w-md rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
+          <div className="hira-card w-full max-w-md rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
             <div className="flex items-start gap-2.5 text-sm text-[var(--hira-status-error-fg)]">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <div>
@@ -326,7 +404,7 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
             </Button>
           </div>
         </main>
-        <PublicFooter maxWidth="5xl" />
+        <PublicFooter maxWidth="6xl" />
       </div>
     );
   }
@@ -354,12 +432,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           tabIndex={-1}
           className="flex flex-1 items-center justify-center px-4"
         >
-          <div className="max-w-md rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-sm text-[var(--hira-ink-secondary)]">
+          <div className="hira-card max-w-md rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-sm text-[var(--hira-ink-secondary)]">
             Sign in requires Privy credentials in{" "}
             <code className="font-mono text-xs">.env.local</code>.
           </div>
         </main>
-        <PublicFooter maxWidth="5xl" />
+        <PublicFooter maxWidth="6xl" />
       </div>
     );
   }

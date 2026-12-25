@@ -2,12 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useFundWallet } from "@privy-io/react-auth";
 import {
   AlertCircle,
-  ArrowDownToLine,
   Check,
   Copy,
+  CreditCard,
   ExternalLink,
   KeyRound,
   Loader2,
@@ -15,7 +14,6 @@ import {
   X,
 } from "lucide-react";
 import QRCode from "qrcode";
-import { arbitrum, base, bsc, mainnet, polygon } from "viem/chains";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { Select } from "@/components/ui/select";
@@ -30,39 +28,27 @@ import {
 import { getTokensForChain } from "@/config/tokens";
 import { getNativeGasSymbol } from "@/lib/privy-wallet";
 
-const VIEM_CHAIN_BY_ID = {
-  1: mainnet,
-  42161: arbitrum,
-  56: bsc,
-  8453: base,
-  137: polygon,
-} as const;
-
 export function DepositDialog() {
   const {
     user,
     depositOpen,
+    depositChainId,
     closeDeposit,
+    openTopUp,
+    toppingUp,
     embeddedWalletAddress,
     isEmbeddedWallet,
     exportPrivateKey,
     exportingKey,
   } = useWorkspace();
-  const { fundWallet } = useFundWallet();
 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pressedOutsideRef = useRef(false);
 
-  const defaultChainId: SupportedChainId =
-    user.defaultPayoutChainId && isSupportedChainId(user.defaultPayoutChainId)
-      ? user.defaultPayoutChainId
-      : 8453;
-
-  const [chainId, setChainId] = useState<SupportedChainId>(defaultChainId);
+  const [chainId, setChainId] = useState<SupportedChainId>(depositChainId);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [funding, setFunding] = useState(false);
-  const [fundError, setFundError] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   const walletAddress = embeddedWalletAddress ?? user.walletAddress;
   const selectedChain = getChainConfig(chainId);
@@ -70,15 +56,15 @@ export function DepositDialog() {
   const gasSymbol = getNativeGasSymbol(chainId);
 
   useEffect(() => {
-    setChainId(defaultChainId);
-  }, [defaultChainId]);
+    setChainId(depositChainId);
+  }, [depositChainId, depositOpen]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
     if (depositOpen && !dialog.open) {
-      setFundError(null);
+      setCopyError(null);
       setCopied(false);
       dialog.showModal();
     } else if (!depositOpen && dialog.open) {
@@ -94,7 +80,7 @@ export function DepositDialog() {
       width: 240,
       margin: 1,
       color: {
-        dark: "#09090B",
+        dark: "#0B0D0E",
         light: "#FFFFFF",
       },
     })
@@ -141,36 +127,13 @@ export function DepositDialog() {
 
   async function handleCopyAddress() {
     if (!walletAddress) return;
+    setCopyError(null);
     try {
       await navigator.clipboard.writeText(walletAddress);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      setFundError("Clipboard access was blocked by the browser.");
-    }
-  }
-
-  async function handlePrivyFund() {
-    if (!walletAddress) return;
-    setFundError(null);
-    setFunding(true);
-    try {
-      // Close our top-layer dialog before opening Privy's funding modal so it stays interactive.
-      closeDeposit();
-      await fundWallet({
-        address: walletAddress,
-        options: {
-          chain: VIEM_CHAIN_BY_ID[chainId],
-        },
-      });
-    } catch (err) {
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : "Privy funding modal is unavailable. Send directly to your wallet address above.";
-      setFundError(msg);
-    } finally {
-      setFunding(false);
+      setCopyError("Clipboard access was blocked by the browser.");
     }
   }
 
@@ -187,11 +150,11 @@ export function DepositDialog() {
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
       onClose={closeDeposit}
-      className="m-auto w-[min(520px,calc(100dvw-2rem))] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-0 text-[var(--hira-ink)] shadow-xl backdrop:bg-[var(--hira-backdrop)]"
+      className="m-auto w-[min(540px,calc(100dvw-2rem))] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-0 text-[var(--hira-ink)] shadow-xl"
     >
-      <div className="flex items-center justify-between gap-3 border-b border-[var(--hira-border)] px-6 py-4">
+      <div className="flex items-center justify-between gap-3 border-b border-[var(--hira-border)] bg-[var(--hira-canvas)] px-6 py-4">
         <div className="flex items-center gap-2.5">
-          <HiraLogo size={22} variant="icon" />
+          <HiraLogo size={24} variant="icon" />
           <div>
             <h1
               id="deposit-dialog-title"
@@ -218,7 +181,7 @@ export function DepositDialog() {
       <div className="space-y-5 p-6">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-12 sm:items-center">
           <div className="flex justify-center sm:col-span-5">
-            <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-white p-3">
+            <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-white p-3 shadow-xs">
               {qrDataUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -269,12 +232,12 @@ export function DepositDialog() {
                 {acceptedTokens.map((token) => (
                   <span
                     key={token.address}
-                    className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--hira-ink)]"
+                    className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-ink)]"
                   >
                     {token.symbol}
                   </span>
                 ))}
-                <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--hira-status-paid-fg)]">
+                <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-status-paid-fg)]">
                   {gasSymbol} (gas)
                 </span>
               </div>
@@ -306,7 +269,7 @@ export function DepositDialog() {
             </code>
             <Button
               type="button"
-              variant="primary"
+              variant="emerald"
               size="sm"
               autoFocus
               disabled={!walletAddress}
@@ -327,30 +290,30 @@ export function DepositDialog() {
           </div>
         </div>
 
-        {fundError ? (
+        {copyError ? (
           <div
             role="alert"
             className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-3 py-2.5 text-xs text-[var(--hira-status-error-fg)]"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{fundError}</span>
+            <span>{copyError}</span>
           </div>
         ) : null}
 
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--hira-border)] pt-4">
           <Button
             type="button"
-            variant="outline"
+            variant="primary"
             size="sm"
-            disabled={!walletAddress || funding}
-            onClick={() => void handlePrivyFund()}
+            disabled={!walletAddress || toppingUp}
+            onClick={() => void openTopUp(chainId)}
           >
-            {funding ? (
+            {toppingUp ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
             ) : (
-              <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
+              <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            Fund with Privy
+            Top Up with Privy
           </Button>
 
           {isEmbeddedWallet ? (

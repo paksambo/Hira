@@ -41,7 +41,7 @@ function OnboardingShell({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
       <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <Link
             href="/"
             aria-label="Hira home"
@@ -57,11 +57,11 @@ function OnboardingShell({ children }: { children: React.ReactNode }) {
         tabIndex={-1}
         className="flex flex-1 flex-col items-center justify-center px-4 py-12"
       >
-        <div className="w-full max-w-[480px] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 sm:p-8">
+        <div className="hira-card w-full max-w-[520px] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 sm:p-8">
           {children}
         </div>
       </main>
-      <PublicFooter maxWidth="5xl" />
+      <PublicFooter maxWidth="6xl" />
     </div>
   );
 }

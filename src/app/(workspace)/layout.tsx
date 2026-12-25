@@ -18,7 +18,6 @@ import {
   Menu,
   Plus,
   Receipt,
-  Send,
   Settings,
   ShieldCheck,
   Wallet,
@@ -60,7 +59,7 @@ const TALENT_NAV_GROUPS: readonly NavGroup[] = [
     label: "Finance",
     items: [
       { label: "My Invoices", href: "/invoices", matchPath: "/invoices", icon: FileText },
-      { label: "Send Assets", href: "/send", matchPath: "/send", icon: Send },
+      { label: "Manage Assets", href: "/send", matchPath: "/send", icon: Wallet },
       { label: "Transactions", href: "/transactions", matchPath: "/transactions", icon: ArrowLeftRight },
     ],
   },
@@ -84,7 +83,7 @@ const COMPANY_NAV_GROUPS: readonly NavGroup[] = [
   {
     label: "Finance",
     items: [
-      { label: "Send Assets", href: "/send", matchPath: "/send", icon: Send },
+      { label: "Manage Assets", href: "/send", matchPath: "/send", icon: Wallet },
       { label: "Payables", href: "/invoices?tab=payables", matchPath: "/invoices", icon: FileText },
       { label: "Transactions", href: "/transactions", matchPath: "/transactions", icon: Receipt },
     ],
@@ -250,17 +249,17 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
       </nav>
 
       <div className="border-t border-[var(--hira-border)] p-3 space-y-2.5">
-        <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-2.5 space-y-2">
+        <div className="hira-vault rounded-[var(--hira-radius-control)] border p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={handleCopyWallet}
               disabled={!user.walletAddress}
               title={user.walletAddress || "Account address pending"}
-              className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-[6px] px-1.5 text-xs text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)] disabled:cursor-default disabled:opacity-60"
+              className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-[6px] px-1.5 text-xs text-[var(--hira-vault-fg)] transition-colors hover:bg-[var(--hira-vault-surface)] disabled:cursor-default disabled:opacity-60"
             >
               <Wallet
-                className="h-3.5 w-3.5 shrink-0 text-[var(--hira-accent)]"
+                className="h-3.5 w-3.5 shrink-0 text-[var(--hira-promo-accent)]"
                 aria-hidden="true"
               />
               <span className="tabular-money truncate font-medium">
@@ -269,18 +268,18 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
               {user.walletAddress ? (
                 copiedWallet ? (
                   <Check
-                    className="h-3 w-3 shrink-0 text-[var(--hira-accent)]"
+                    className="h-3 w-3 shrink-0 text-[var(--hira-promo-accent)]"
                     aria-hidden="true"
                   />
                 ) : (
                   <Copy
-                    className="h-3 w-3 shrink-0 text-[var(--hira-ink-muted)]"
+                    className="h-3 w-3 shrink-0 text-[var(--hira-vault-muted)]"
                     aria-hidden="true"
                   />
                 )
               ) : null}
             </button>
-            <span className="shrink-0 rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--hira-ink-secondary)]">
+            <span className="shrink-0 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--hira-vault-muted)]">
               {isEmbeddedWallet ? "Privy" : "Wallet"}
             </span>
           </div>
@@ -292,7 +291,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
                 onNavigate?.();
                 openDeposit();
               }}
-              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] bg-[var(--hira-promo-cta-bg)] px-2 text-xs font-semibold text-[var(--hira-promo-cta-fg)] transition-colors hover:bg-[var(--hira-promo-cta-hover)]"
             >
               <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
               Deposit
@@ -306,7 +305,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
                   onNavigate?.();
                   void exportPrivateKey();
                 }}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)] disabled:opacity-50"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2 text-xs font-medium text-[var(--hira-vault-fg)] transition-colors hover:border-[var(--hira-promo-accent)] disabled:opacity-50"
               >
                 {exportingKey ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -319,7 +318,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
               <Link
                 href="/settings?tab=wallet"
                 onClick={onNavigate}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2 text-xs font-medium text-[var(--hira-vault-fg)] transition-colors hover:border-[var(--hira-promo-accent)]"
               >
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 Wallet
@@ -446,8 +445,8 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={openDeposit}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+            onClick={() => openDeposit()}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3 py-2 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
           >
             <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
             Deposit
@@ -501,13 +500,13 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
+          className="mx-auto flex w-full max-w-[1360px] flex-1 flex-col px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
         >
           {children}
         </main>
 
         <footer className="border-t border-[var(--hira-border)] bg-[var(--hira-surface)]">
-          <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+          <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
             <div className="flex items-center gap-3">
               <Link
                 href="/dashboard"

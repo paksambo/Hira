@@ -1,69 +1,87 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Hira UI/UX Design Tokens (v0.1) - canonical source documented in DESIGN.md */
+/* Hira UI/UX Design Tokens: 60% Neutral Canvas/Surface, 30% Obsidian Ink/Vault, 10% Emerald Spark */
 :root {
   color-scheme: light dark;
 
-  /* 60% Surfaces */
-  --hira-canvas: #FAFAFA;
+  /* 60% Primary Ground & Neutral Surfaces */
+  --hira-canvas: #F3F5F3;
   --hira-surface: #FFFFFF;
-  --hira-subtle: #F4F4F5;
-  --hira-border: #E4E4E7;
-  --hira-border-hover: #A1A1AA;
-  --hira-indicator-idle: #D4D4D8;
-  --hira-backdrop: rgb(9 9 11 / 0.45);
+  --hira-subtle: #EAECE9;
+  --hira-border: #DCE0DC;
+  --hira-border-hover: #A9B1AB;
+  --hira-indicator-idle: #C5CCC7;
+  --hira-backdrop: rgb(11 13 14 / 0.48);
 
-  /* 30% Ink & Primary Action */
-  --hira-ink: #09090B;
-  --hira-ink-secondary: #52525B;
-  --hira-ink-muted: #5E5E66;
-  --hira-cta-bg: #09090B;
-  --hira-cta-hover: #27272A;
+  /* 30% Secondary Obsidian Ink, Vault Anchors & Primary Actions */
+  --hira-ink: #0B0D0E;
+  --hira-ink-secondary: #424B4F;
+  --hira-ink-muted: #586266;
+  --hira-cta-bg: #0B0D0E;
+  --hira-cta-hover: #212628;
   --hira-cta-text: #FFFFFF;
+  --hira-vault-bg: #0D1111;
+  --hira-vault-surface: #161C1B;
+  --hira-vault-border: #252E2C;
+  --hira-vault-fg: #F7FAF8;
+  --hira-vault-muted: #B6C2BE;
 
-  /* 10% Brand Settlement Accent (WCAG AA separated text/bg tokens) */
+  /* 10% Brand Emerald Spark Accent (WCAG AA separated text/bg tokens) */
   --hira-accent: #059669;
   --hira-accent-text: #047857;
   --hira-accent-bg: #047857;
   --hira-accent-hover: #065F46;
   --hira-accent-fg: #FFFFFF;
-  --hira-accent-soft: #ECFDF5;
-  --hira-accent-border: #A7F3D0;
+  --hira-accent-soft: #E6F7F0;
+  --hira-accent-border: #9CE0C5;
 
   /* Semantic Status */
-  --hira-status-paid-bg: #ECFDF5;
+  --hira-status-paid-bg: #E6F7F0;
   --hira-status-paid-fg: #065F46;
-  --hira-status-paid-border: #A7F3D0;
-  --hira-status-pending-bg: #FFFBEB;
+  --hira-status-paid-border: #9CE0C5;
+  --hira-status-pending-bg: #FEF7E6;
   --hira-status-pending-fg: #92400E;
-  --hira-status-pending-border: #FDE68A;
+  --hira-status-pending-border: #F5D487;
   --hira-status-pending-bar: #D97706;
-  --hira-status-error-bg: #FEF2F2;
+  --hira-status-error-bg: #FEF1F1;
   --hira-status-error-fg: #991B1B;
-  --hira-status-error-border: #FECACA;
+  --hira-status-error-border: #F8C4C4;
   --hira-status-error-bar: #DC2626;
-  --hira-status-locked-bg: #F4F4F5;
-  --hira-status-locked-fg: #3F3F46;
-  --hira-status-locked-border: #E4E4E7;
+  --hira-status-locked-bg: #EAECE9;
+  --hira-status-locked-fg: #3B4346;
+  --hira-status-locked-border: #D5DBD6;
   --hira-danger-text: #B91C1C;
 
   /* Inverted Promo Action Card */
-  --hira-promo-bg: #09090B;
-  --hira-promo-surface: #18181B;
-  --hira-promo-border: #27272A;
-  --hira-promo-fg: #FFFFFF;
-  --hira-promo-muted: #D4D4D8;
+  --hira-promo-bg: #0D1111;
+  --hira-promo-surface: #161C1B;
+  --hira-promo-border: #252E2C;
+  --hira-promo-fg: #F7FAF8;
+  --hira-promo-muted: #B6C2BE;
   --hira-promo-accent: #34D399;
-  --hira-promo-cta-bg: #FFFFFF;
-  --hira-promo-cta-hover: #E4E4E7;
-  --hira-promo-cta-fg: #09090B;
+  --hira-promo-cta-bg: #10B981;
+  --hira-promo-cta-hover: #34D399;
+  --hira-promo-cta-fg: #042117;
 
-  /* Radii & Scrollbar */
-  --hira-radius-card: 12px;
-  --hira-radius-control: 8px;
+  /* Elevation & Geometry */
+  --hira-radius-card: 14px;
+  --hira-radius-control: 9px;
   --hira-radius-pill: 9999px;
-  --hira-scrollbar-thumb: #D4D4D8;
+  --hira-scrollbar-thumb: #C5CCC7;
+  --hira-shadow-card: 0 1px 2px rgb(11 13 14 / 0.04), 0 4px 12px rgb(11 13 14 / 0.03);
+  --hira-shadow-card-hover: 0 2px 4px rgb(11 13 14 / 0.06), 0 10px 24px rgb(11 13 14 / 0.07);
+
+  /* Motion Tokens (transitions-polish scale) */
+  --duration-stagger: 40ms;
+  --duration-micro: 80ms;
+  --duration-quick: 150ms;
+  --duration-fast: 250ms;
+  --duration-medium: 350ms;
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: ease-in-out;
+  --scale-large: 0.96;
+  --distance-base: 8px;
 
   /* shadcn/ui semantic bridge */
   --background: var(--hira-canvas);
@@ -84,8 +102,8 @@
   --destructive-foreground: #FFFFFF;
   --border: var(--hira-border);
   --input: var(--hira-border);
-  --ring: var(--hira-ink);
-  --radius: 0.5rem;
+  --ring: var(--hira-accent-text);
+  --radius: 0.5625rem;
 }
 
 .light {
@@ -95,62 +113,71 @@
 .dark {
   color-scheme: dark;
 
-  --hira-canvas: #09090B;
-  --hira-surface: #111114;
-  --hira-subtle: #18181B;
-  --hira-border: #27272A;
-  --hira-border-hover: #52525B;
-  --hira-indicator-idle: #52525B;
-  --hira-backdrop: rgb(0 0 0 / 0.65);
+  /* 60% Primary Dark Obsidian Grounds */
+  --hira-canvas: #090B0B;
+  --hira-surface: #111414;
+  --hira-subtle: #181D1D;
+  --hira-border: #252C2B;
+  --hira-border-hover: #3D4947;
+  --hira-indicator-idle: #475250;
+  --hira-backdrop: rgb(0 0 0 / 0.72);
 
-  --hira-ink: #FAFAFA;
-  --hira-ink-secondary: #D4D4D8;
-  --hira-ink-muted: #A1A1AA;
-  --hira-cta-bg: #FAFAFA;
-  --hira-cta-hover: #E4E4E7;
-  --hira-cta-text: #09090B;
+  /* 30% Secondary Light Ink & Vault Anchors */
+  --hira-ink: #F4F7F5;
+  --hira-ink-secondary: #C6D0CC;
+  --hira-ink-muted: #93A09B;
+  --hira-cta-bg: #F4F7F5;
+  --hira-cta-hover: #DCE3DF;
+  --hira-cta-text: #090B0B;
+  --hira-vault-bg: #141B1A;
+  --hira-vault-surface: #1C2624;
+  --hira-vault-border: #2B3B37;
+  --hira-vault-fg: #F4F7F5;
+  --hira-vault-muted: #AEC0B9;
 
+  /* 10% Brand Emerald Spark Accent */
   --hira-accent: #10B981;
   --hira-accent-text: #34D399;
   --hira-accent-bg: #10B981;
   --hira-accent-hover: #34D399;
-  --hira-accent-fg: #052E16;
-  --hira-accent-soft: #052E16;
-  --hira-accent-border: #065F46;
+  --hira-accent-fg: #042117;
+  --hira-accent-soft: #06281E;
+  --hira-accent-border: #0B5C43;
 
-  --hira-status-paid-bg: #052E16;
+  --hira-status-paid-bg: #06281E;
   --hira-status-paid-fg: #6EE7B7;
-  --hira-status-paid-border: #065F46;
-  --hira-status-pending-bg: #451A03;
+  --hira-status-paid-border: #0B5C43;
+  --hira-status-pending-bg: #3D1A04;
   --hira-status-pending-fg: #FDE68A;
-  --hira-status-pending-border: #92400E;
+  --hira-status-pending-border: #85400D;
   --hira-status-pending-bar: #F59E0B;
-  --hira-status-error-bg: #450A0A;
+  --hira-status-error-bg: #3F0A0A;
   --hira-status-error-fg: #FCA5A5;
-  --hira-status-error-border: #991B1B;
+  --hira-status-error-border: #8B1C1C;
   --hira-status-error-bar: #EF4444;
-  --hira-status-locked-bg: #27272A;
-  --hira-status-locked-fg: #D4D4D8;
-  --hira-status-locked-border: #3F3F46;
+  --hira-status-locked-bg: #1E2423;
+  --hira-status-locked-fg: #C6D0CC;
+  --hira-status-locked-border: #323C3A;
   --hira-danger-text: #F87171;
 
-  --hira-promo-bg: #18181B;
-  --hira-promo-surface: #27272A;
-  --hira-promo-border: #3F3F46;
-  --hira-promo-fg: #FAFAFA;
-  --hira-promo-muted: #D4D4D8;
+  --hira-promo-bg: #141B1A;
+  --hira-promo-surface: #1C2624;
+  --hira-promo-border: #2B3B37;
+  --hira-promo-fg: #F4F7F5;
+  --hira-promo-muted: #AEC0B9;
   --hira-promo-accent: #34D399;
-  --hira-promo-cta-bg: #FAFAFA;
-  --hira-promo-cta-hover: #E4E4E7;
-  --hira-promo-cta-fg: #09090B;
+  --hira-promo-cta-bg: #10B981;
+  --hira-promo-cta-hover: #34D399;
+  --hira-promo-cta-fg: #042117;
 
-  --hira-scrollbar-thumb: #3F3F46;
+  --hira-scrollbar-thumb: #323C3A;
+  --hira-shadow-card: 0 1px 2px rgb(0 0 0 / 0.25), 0 4px 14px rgb(0 0 0 / 0.22);
+  --hira-shadow-card-hover: 0 4px 10px rgb(0 0 0 / 0.35), 0 12px 28px rgb(0 0 0 / 0.3);
   --destructive: #EF4444;
   --destructive-foreground: #FAFAFA;
 }
 
 @theme inline {
-  /* Hira semantic tokens */
   --color-canvas: var(--hira-canvas);
   --color-surface: var(--hira-surface);
   --color-subtle: var(--hira-subtle);
@@ -167,7 +194,6 @@
   --color-emerald-soft: var(--hira-accent-soft);
   --color-emerald-border: var(--hira-accent-border);
 
-  /* shadcn/ui semantic tokens */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -257,7 +283,7 @@
       textarea,
       [tabindex]:not([tabindex="-1"])
     ):focus-visible {
-    outline: 2px solid var(--hira-ink);
+    outline: 2px solid var(--hira-accent-text);
     outline-offset: 2px;
   }
 
@@ -267,19 +293,98 @@
     border-color: var(--destructive);
   }
 
+  /* Native <dialog> top-layer motion (asymmetric: 250ms open, 150ms close) and scroll containment */
   dialog:modal {
     overscroll-behavior: contain;
+    opacity: 0;
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: var(--duration-quick);
+    transition-timing-function: var(--ease-smooth-out);
+    transition-behavior: allow-discrete;
+  }
+
+  dialog:modal[open] {
+    opacity: 1;
+    transition-duration: var(--duration-fast);
+
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    dialog:modal {
+      transform: scale(var(--scale-large)) translateY(var(--distance-base));
+    }
+
+    dialog:modal[open] {
+      transform: scale(1) translateY(0);
+
+      @starting-style {
+        transform: scale(var(--scale-large)) translateY(var(--distance-base));
+      }
+    }
   }
 
   dialog::backdrop {
     overflow: hidden;
     overscroll-behavior: contain;
+    background-color: transparent;
+    transition-property: background-color, display, overlay;
+    transition-duration: var(--duration-quick);
+    transition-timing-function: var(--ease-smooth-out);
+    transition-behavior: allow-discrete;
+  }
+
+  dialog[open]::backdrop {
+    background-color: var(--hira-backdrop);
+    transition-duration: var(--duration-fast);
+
+    @starting-style {
+      background-color: transparent;
+    }
   }
 }
 
 .tabular-money {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+.hira-card {
+  box-shadow: var(--hira-shadow-card);
+  transition: border-color var(--duration-quick) var(--ease-smooth-out),
+    box-shadow var(--duration-fast) var(--ease-smooth-out),
+    transform var(--duration-fast) var(--ease-smooth-out);
+}
+
+.hira-card-interactive:hover {
+  border-color: var(--hira-border-hover);
+  box-shadow: var(--hira-shadow-card-hover);
+  transform: translateY(-2px);
+}
+
+.hira-vault {
+  background-color: var(--hira-vault-bg);
+  color: var(--hira-vault-fg);
+  border-color: var(--hira-vault-border);
+  box-shadow: var(--hira-shadow-card);
+}
+
+@keyframes hira-bento-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--distance-base));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hira-bento-item {
+  animation: hira-bento-in var(--duration-fast) var(--ease-smooth-out) backwards;
+  animation-delay: calc(var(--stagger-index, 0) * var(--duration-stagger));
 }
 
 .visually-hidden:where(:not(:focus-within, :active)) {
@@ -304,6 +409,14 @@
   *::after {
     transition-duration: 0.01ms !important;
     transition-delay: 0ms !important;
+  }
+
+  .hira-bento-item {
+    animation: none !important;
+  }
+
+  .hira-card-interactive:hover {
+    transform: none !important;
   }
 
   .animate-pulse {

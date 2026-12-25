@@ -11,6 +11,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  CreditCard,
   Download,
   ExternalLink,
   KeyRound,
@@ -111,6 +112,8 @@ function SettingsInner() {
     embeddedWalletAddress,
     isEmbeddedWallet,
     openDeposit,
+    openTopUp,
+    toppingUp,
     exportPrivateKey,
     exportingKey,
     walletActionError,
@@ -635,7 +638,8 @@ function SettingsInner() {
         aria-labelledby="tab-profile"
         hidden={activeTab !== "profile"}
       >
-        <div className="max-w-4xl rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+          <div className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-8">
           <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
             Profile & Default Payout
           </h2>
@@ -930,20 +934,47 @@ function SettingsInner() {
               </Button>
             </div>
           </form>
-
-          <div className="mt-8 border-t border-[var(--hira-border)] pt-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h3 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-                  Appearance
-                </h3>
-                <p className="mt-0.5 text-xs text-[var(--hira-ink-secondary)]">
-                  Choose Light, Dark, or follow your system preference.
-                </p>
-              </div>
-              <ThemeToggle variant="segmented" />
-            </div>
           </div>
+
+          <aside className="space-y-4 lg:col-span-4">
+            <section className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
+              <h3 className="font-display text-base font-semibold text-[var(--hira-ink)]">
+                Appearance
+              </h3>
+              <p className="mt-1 text-xs text-[var(--hira-ink-secondary)]">
+                Choose Light, Dark, or follow your operating system preference.
+              </p>
+              <div className="mt-4">
+                <ThemeToggle variant="segmented" className="w-full" />
+              </div>
+            </section>
+
+            <section className="hira-vault rounded-[var(--hira-radius-card)] border p-6">
+              <h3 className="font-display text-base font-semibold text-[var(--hira-vault-fg)]">
+                Workspace Defaults
+              </h3>
+              <dl className="mt-4 divide-y divide-[var(--hira-vault-border)] text-xs">
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-[var(--hira-vault-muted)]">Mode</dt>
+                  <dd className="font-medium text-[var(--hira-vault-fg)]">
+                    {defaultMode === "COMPANY" ? "Company" : "Talent"}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-[var(--hira-vault-muted)]">Settlement rail</dt>
+                  <dd className="tabular-money font-medium text-[var(--hira-promo-accent)]">
+                    {payoutToken} · {getChainConfig(payoutChainId)?.shortName ?? payoutChainId}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-[var(--hira-vault-muted)]">Platform fee</dt>
+                  <dd className="tabular-money font-medium text-[var(--hira-vault-fg)]">
+                    0.30% flat
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          </aside>
         </div>
       </div>
 
@@ -953,8 +984,8 @@ function SettingsInner() {
         aria-labelledby="tab-wallet"
         hidden={activeTab !== "wallet"}
       >
-        <div className="grid max-w-4xl grid-cols-1 gap-4 lg:grid-cols-12">
-          <section className="flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <section className="hira-card flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
@@ -1025,22 +1056,39 @@ function SettingsInner() {
               </div>
             </div>
 
-            <div className="mt-6 grid grid-cols-2 gap-2.5 border-t border-[var(--hira-border)] pt-4">
-              <Button type="button" variant="primary" onClick={openDeposit}>
+            <div className="mt-6 grid grid-cols-1 gap-2.5 border-t border-[var(--hira-border)] pt-4 sm:grid-cols-3">
+              <Button
+                type="button"
+                variant="emerald"
+                onClick={() => openDeposit(explorerChainId)}
+              >
                 <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
                 Deposit
               </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={toppingUp}
+                onClick={() => void openTopUp(explorerChainId)}
+              >
+                {toppingUp ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <CreditCard className="h-4 w-4" aria-hidden="true" />
+                )}
+                Top Up
+              </Button>
               <Link
                 href="/send"
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2.5 text-sm font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
               >
                 <Send className="h-4 w-4" aria-hidden="true" />
-                Send Assets
+                Manage
               </Link>
             </div>
           </section>
 
-          <section className="flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
+          <section className="hira-card flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
             <div>
               <div className="flex items-center gap-2">
                 <KeyRound
@@ -1130,7 +1178,8 @@ function SettingsInner() {
         aria-labelledby="tab-telegram"
         hidden={activeTab !== "telegram"}
       >
-        <div className="max-w-4xl rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 space-y-5">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+          <div className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 space-y-5 lg:col-span-7">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
@@ -1248,6 +1297,31 @@ function SettingsInner() {
               </div>
             </div>
           ) : null}
+          </div>
+
+          <aside className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-5">
+            <h3 className="font-display text-base font-semibold text-[var(--hira-ink)]">
+              Instant Alert Coverage
+            </h3>
+            <p className="mt-1 text-xs text-[var(--hira-ink-secondary)]">
+              Once linked, the Hira bot sends real-time workspace updates without
+              exposing private keys or transaction signing.
+            </p>
+            <ul className="mt-4 space-y-2.5 text-xs text-[var(--hira-ink-secondary)]">
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]" aria-hidden="true" />
+                <span>Incoming invoice payments and cross-network settlement completion.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]" aria-hidden="true" />
+                <span>Sequential milestone unlocks and encrypted deliverable handover events.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]" aria-hidden="true" />
+                <span>Bounty winner selections and native contract hires.</span>
+              </li>
+            </ul>
+          </aside>
         </div>
       </div>
 
@@ -1257,7 +1331,7 @@ function SettingsInner() {
         aria-labelledby="tab-agent"
         hidden={activeTab !== "agent"}
       >
-        <div className="max-w-4xl space-y-6">
+        <div className="space-y-6">
           {/* Skill Documentation Panel */}
           <section className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
