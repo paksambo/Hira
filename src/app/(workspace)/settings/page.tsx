@@ -57,7 +57,7 @@ const TAB_ITEMS: ReadonlyArray<{
   { id: "profile", label: "Profile & Payout", icon: UserIcon },
   { id: "wallet", label: "Wallet & Security", icon: Wallet },
   { id: "telegram", label: "Telegram Alerts", icon: MessageSquare },
-  { id: "agent", label: "Connect Agent", icon: Bot },
+  { id: "agent", label: "AI agent", icon: Bot },
 ];
 
 const SCOPE_LABELS: Record<AgentScope, string> = {
@@ -339,6 +339,7 @@ function SettingsInner() {
     ...AGENT_SCOPES,
   ]);
   const [creatingKey, setCreatingKey] = useState(false);
+  const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [skillCopied, setSkillCopied] = useState(false);
 
@@ -508,6 +509,7 @@ function SettingsInner() {
       setKeys((prev) =>
         prev.map((item) => (item.id === id ? data.key! : item))
       );
+      setConfirmRevokeId((prev) => (prev === id ? null : prev));
     } catch {
       setKeysError("Network error while revoking API key.");
     } finally {
@@ -975,9 +977,9 @@ function SettingsInner() {
                   </dd>
                 </div>
                 <div className="flex items-center justify-between py-2.5">
-                  <dt className="text-[var(--hira-vault-muted)]">Platform fee</dt>
+                  <dt className="text-[var(--hira-vault-muted)]">Hira fee</dt>
                   <dd className="tabular-money font-medium text-[var(--hira-vault-fg)]">
-                    0.30% flat
+                    0% direct · 0.3% swaps
                   </dd>
                 </div>
               </dl>
@@ -997,14 +999,14 @@ function SettingsInner() {
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
-                  Workspace Wallet
+                  Hira Wallet
                 </h2>
                 <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-status-paid-fg)]">
                   <span
                     className="h-1.5 w-1.5 rounded-full bg-[var(--hira-accent)]"
                     aria-hidden="true"
                   />
-                  {isEmbeddedWallet ? "Privy Embedded" : "External Wallet"}
+                  {isEmbeddedWallet ? "Built-in wallet" : "External wallet"}
                 </span>
               </div>
 
@@ -1091,7 +1093,7 @@ function SettingsInner() {
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2.5 text-sm font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
               >
                 <Send className="h-4 w-4" aria-hidden="true" />
-                Manage
+                Manage assets
               </Link>
             </div>
           </section>
@@ -1109,7 +1111,7 @@ function SettingsInner() {
               </div>
 
               <p className="mt-1.5 text-sm text-[var(--hira-ink-secondary)]">
-                Export your Privy embedded wallet private key for offline backup
+                Export your built-in Hira wallet private key for offline backup
                 or import into another EVM wallet client.
               </p>
 
@@ -1159,12 +1161,12 @@ function SettingsInner() {
                         className="h-4 w-4 animate-spin"
                         aria-hidden="true"
                       />
-                      Opening Privy export modal...
+                      Opening secure key export...
                     </>
                   ) : (
                     <>
                       <KeyRound className="h-4 w-4" aria-hidden="true" />
-                      Backup Private Key (Privy)
+                      Export private key
                     </>
                   )}
                 </Button>
@@ -1345,7 +1347,7 @@ function SettingsInner() {
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
-                    Connect Your Agent
+                    Connect AI agent
                   </h2>
                   <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-3 py-1 text-xs font-medium text-[var(--hira-status-paid-fg)]">
                     <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1574,23 +1576,56 @@ function SettingsInner() {
                       </div>
 
                       {!isRevoked ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={revokingId === item.id}
-                          onClick={() => void handleRevokeKey(item.id)}
-                        >
-                          {revokingId === item.id ? (
-                            <Loader2
-                              className="h-3.5 w-3.5 animate-spin"
-                              aria-hidden="true"
-                            />
-                          ) : (
+                        confirmRevokeId === item.id ? (
+                          <div
+                            role="alert"
+                            className="flex flex-wrap items-center justify-end gap-2.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-3 py-2 text-xs text-[var(--hira-status-error-fg)]"
+                          >
+                            <span>
+                              Revoke &ldquo;{item.name}&rdquo;? Any AI assistant
+                              using this key will lose access right away.
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={revokingId === item.id}
+                                onClick={() => setConfirmRevokeId(null)}
+                              >
+                                Cancel
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="primary"
+                                size="sm"
+                                disabled={revokingId === item.id}
+                                onClick={() => void handleRevokeKey(item.id)}
+                              >
+                                {revokingId === item.id ? (
+                                  <Loader2
+                                    className="h-3.5 w-3.5 animate-spin"
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                )}
+                                Revoke key
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={revokingId === item.id}
+                            onClick={() => setConfirmRevokeId(item.id)}
+                          >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                          Revoke
-                        </Button>
+                            Revoke
+                          </Button>
+                        )
                       ) : null}
                     </div>
                   );
@@ -1662,7 +1697,7 @@ function SettingsInner() {
                 variant="outline"
                 onClick={closeSecretModal}
               >
-                Done
+                {secretCopied ? "Done" : "Close without copying"}
               </Button>
               <Button
                 type="button"

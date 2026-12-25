@@ -69,7 +69,7 @@ function AuthInner() {
       try {
         const token = await getAccessToken();
         if (!token) {
-          throw new Error("Could not retrieve session token. Try signing in again.");
+          throw new Error("We could not start your session. Try signing in again.");
         }
         const query = returnTo
           ? `?returnTo=${encodeURIComponent(returnTo)}`

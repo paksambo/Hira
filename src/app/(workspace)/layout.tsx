@@ -58,8 +58,8 @@ const TALENT_NAV_GROUPS: readonly NavGroup[] = [
   {
     label: "Finance",
     items: [
-      { label: "My Invoices", href: "/invoices", matchPath: "/invoices", icon: FileText },
-      { label: "Manage Assets", href: "/send", matchPath: "/send", icon: Wallet },
+      { label: "My invoices", href: "/invoices", matchPath: "/invoices", icon: FileText },
+      { label: "Manage assets", href: "/send", matchPath: "/send", icon: Wallet },
       { label: "Transactions", href: "/transactions", matchPath: "/transactions", icon: ArrowLeftRight },
     ],
   },
@@ -76,14 +76,14 @@ const COMPANY_NAV_GROUPS: readonly NavGroup[] = [
     label: "Workspace",
     items: [
       { label: "Overview", href: "/dashboard", matchPath: "/dashboard", icon: LayoutGrid },
-      { label: "Post Opportunity", href: "/opportunities/new", matchPath: "/opportunities/new", icon: FilePlus2 },
+      { label: "Post opportunity", href: "/opportunities/new", matchPath: "/opportunities/new", icon: FilePlus2 },
       { label: "Opportunities", href: "/opportunities", matchPath: "/opportunities", icon: Briefcase },
     ],
   },
   {
     label: "Finance",
     items: [
-      { label: "Manage Assets", href: "/send", matchPath: "/send", icon: Wallet },
+      { label: "Manage assets", href: "/send", matchPath: "/send", icon: Wallet },
       { label: "Payables", href: "/invoices?tab=payables", matchPath: "/invoices", icon: FileText },
       { label: "Transactions", href: "/transactions", matchPath: "/transactions", icon: Receipt },
     ],
@@ -163,7 +163,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
   const primaryCtaHref =
     activeMode === "COMPANY" ? "/opportunities/new" : "/invoices/new";
   const primaryCtaLabel =
-    activeMode === "COMPANY" ? "Post Opportunity" : "New Invoice";
+    activeMode === "COMPANY" ? "Post opportunity" : "New invoice";
 
   return (
     <div className="flex h-full flex-col">
@@ -280,7 +280,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
               ) : null}
             </button>
             <span className="shrink-0 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--hira-vault-muted)]">
-              {isEmbeddedWallet ? "Privy" : "Wallet"}
+              {isEmbeddedWallet ? "Built-in" : "External"}
             </span>
           </div>
 
@@ -312,7 +312,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
                 ) : (
                   <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
-                Key
+                Export key
               </button>
             ) : (
               <Link
@@ -456,7 +456,12 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
             className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            {activeMode === "COMPANY" ? "Post" : "Invoice"}
+            <span className="sm:hidden">
+              {activeMode === "COMPANY" ? "Post" : "New invoice"}
+            </span>
+            <span className="hidden sm:inline">
+              {activeMode === "COMPANY" ? "Post opportunity" : "New invoice"}
+            </span>
           </Link>
         </div>
       </header>
@@ -540,7 +545,7 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
                 href="/skill.md"
                 className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
               >
-                Agent Spec (SKILL.md)
+                AI agent spec
               </a>
             </nav>
           </div>

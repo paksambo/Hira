@@ -132,11 +132,11 @@ export function buildMainMenuKeyboard(
   const rows: TelegramInlineKeyboardButton[][] = [
     [makeAppButton("Open Hira Mini App", appUrl)],
     [
-      makeAppButton("Create Invoice", appUrl, "/invoices/new"),
+      makeAppButton("Create invoice", appUrl, "/invoices/new"),
       makeAppButton("Opportunities", appUrl, "/opportunities"),
     ],
     [
-      makeAppButton("Manage Assets", appUrl, "/send"),
+      makeAppButton("Manage assets", appUrl, "/send"),
       makeAppButton("Transactions", appUrl, "/transactions"),
     ],
     [

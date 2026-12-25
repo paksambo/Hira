@@ -509,7 +509,7 @@ function CheckoutInner({ slug }: { slug: string }) {
           message:
             data.error ??
             data.message ??
-            "Unable to prepare a settlement quote for this asset pair.",
+            "No quote is available for this network and asset pair. Try another network or stablecoin, or refresh the quote.",
         });
         return;
       }
@@ -698,7 +698,7 @@ function CheckoutInner({ slug }: { slug: string }) {
       setTxError(
         err instanceof Error
           ? err.message
-          : "Asset approval was rejected or failed."
+          : "Token approval did not go through. Approve the exact amount in your wallet to continue."
       );
     } finally {
       setTxStage("IDLE");
@@ -720,7 +720,7 @@ function CheckoutInner({ slug }: { slug: string }) {
 
     const txReq = quote.transactionRequest;
     if (!txReq?.to || !isAddress(txReq.to)) {
-      setTxError("Missing transaction routing payload. Refresh quote.");
+      setTxError("This quote is incomplete. Refresh the quote to try again.");
       return;
     }
 
@@ -795,7 +795,8 @@ function CheckoutInner({ slug }: { slug: string }) {
 
       if (!trackRes.ok || !trackData.attempt) {
         throw new Error(
-          trackData.error ?? "Transaction submitted, but tracking registration failed."
+          trackData.error ??
+            "Your transaction was sent on-chain, but Hira could not start live tracking. Your funds are unaffected. Refresh this page or check your wallet activity to confirm settlement."
         );
       }
 
@@ -1100,7 +1101,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                           </span>
                           {!authenticated ? (
                             <Button variant="outline" size="sm" onClick={handleConnect}>
-                              Sign In
+                              Sign in
                             </Button>
                           ) : null}
                         </div>
@@ -1136,7 +1137,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                           rel="noopener noreferrer"
                           className="tabular-money inline-flex min-h-11 items-center gap-1 text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
                         >
-                          View tx
+                          View transaction
                           <ExternalLink className="h-3 w-3" aria-hidden="true" />
                         </a>
                       ) : null}
@@ -1184,7 +1185,7 @@ function CheckoutInner({ slug }: { slug: string }) {
               rel="noopener noreferrer"
               className="tabular-money mt-2 inline-flex min-h-11 items-center gap-1 text-xs underline"
             >
-              Source tx: {shortenAddress(liveTxHashes.sourceTxHash)}
+              Transaction: {shortenAddress(liveTxHashes.sourceTxHash)}
               <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </a>
           ) : null}

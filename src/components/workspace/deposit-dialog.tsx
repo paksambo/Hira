@@ -164,7 +164,7 @@ export function DepositDialog() {
               Deposit to Hira Wallet
             </h1>
             <p className="text-xs text-[var(--hira-ink-muted)]">
-              {isEmbeddedWallet ? "Privy Embedded Wallet" : "Connected Wallet"}
+              {isEmbeddedWallet ? "Built-in wallet" : "External wallet"}
             </p>
           </div>
         </div>
@@ -315,7 +315,7 @@ export function DepositDialog() {
             ) : (
               <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            Top Up with Privy
+            Buy or top up
           </Button>
 
           {isEmbeddedWallet ? (
@@ -327,7 +327,7 @@ export function DepositDialog() {
               onClick={() => void handleBackupKey()}
             >
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-              Backup Private Key
+              Export private key
             </Button>
           ) : (
             <Link

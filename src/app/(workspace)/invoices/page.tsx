@@ -191,7 +191,7 @@ function InvoicesInner() {
           className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
-          New Invoice
+          New invoice
         </Link>
       </div>
 
@@ -307,7 +307,7 @@ function InvoicesInner() {
               ? "Try another title, asset ticker, or clear the search."
               : tab === "created"
                 ? "Create a full or sequential milestone payment link with optional encrypted deliverable handover."
-                : "Invoices you pay or receive as a company appear here."}
+                : "Invoices assigned to your account to pay appear here."}
           </p>
           {!query.trim() && tab === "created" ? (
             <Link
@@ -315,7 +315,7 @@ function InvoicesInner() {
               className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              New Invoice
+              New invoice
             </Link>
           ) : null}
         </div>
@@ -410,8 +410,8 @@ function InvoicesInner() {
                         {tab === "payables" &&
                         (inv.status === "AWAITING_PAYMENT" ||
                           inv.status === "IN_PROGRESS")
-                          ? "Pay"
-                          : "Open"}
+                          ? "Pay invoice"
+                          : "View invoice"}
                         <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </Link>
                     </div>

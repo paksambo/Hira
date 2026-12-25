@@ -448,7 +448,7 @@ function OpportunityDetailInner({
       const previewCheck = validateCloudAllowlistUrl(previewLinkInput);
       if (!previewCheck.ok || !previewCheck.normalizedUrl) {
         const msg =
-          "Preview URL must be HTTPS from an allowlisted domain (e.g. figma.com, loom.com, drive.google.com).";
+          "Preview URL must be HTTPS from a supported file host (e.g. figma.com, loom.com, drive.google.com).";
         setSubmissionFieldErrors({ previewLink: msg });
         setSubmissionError(msg);
         previewLinkRef.current?.focus();
@@ -459,7 +459,7 @@ function OpportunityDetailInner({
 
     const masterCheck = validateCloudAllowlistUrl(masterUrl);
     if (!masterCheck.ok || !masterCheck.normalizedUrl) {
-      const msg = `Master deliverable URL must be HTTPS from an allowlisted cloud domain (${CLOUD_DOMAIN_ALLOWLIST.join(", ")}).`;
+      const msg = `Master deliverable URL must be HTTPS from a supported file host (${CLOUD_DOMAIN_ALLOWLIST.join(", ")}).`;
       setSubmissionFieldErrors({ masterUrl: msg });
       setSubmissionError(msg);
       masterUrlRef.current?.focus();
@@ -506,7 +506,7 @@ function OpportunityDetailInner({
       setMasterUrl("");
       setMasterNote("");
       setActionBanner({
-        message: `Submission recorded with SHA-256 proof ${json.submission.proofSha256.slice(0, 12)}...`,
+        message: `Submission recorded with timestamped authorship proof (${json.submission.proofSha256.slice(0, 12)}...).`,
       });
       await loadDetail();
     } catch {
@@ -929,7 +929,7 @@ function OpportunityDetailInner({
                     {opp.category === "TECH" ? "Tech" : "Non-Tech"}
                   </span>
                   <span className="rounded-[var(--hira-radius-pill)] bg-[var(--hira-subtle)] px-3 py-1 text-xs text-[var(--hira-ink-secondary)]">
-                    {opp.origin === "NATIVE" ? "Native on Hira" : opp.sourceName}
+                    {opp.origin === "NATIVE" ? "On Hira" : opp.sourceName}
                   </span>
                   <StatusBadge status={opp.status} />
                 </div>
@@ -957,7 +957,9 @@ function OpportunityDetailInner({
                         className="h-3.5 w-3.5 text-[var(--hira-accent)]"
                         aria-hidden="true"
                       />
-                      Paid {opp.reputation.paidCount}/{opp.reputation.totalBounties}
+                      {opp.reputation.totalBounties > 0
+                        ? `Paid ${opp.reputation.paidCount}/${opp.reputation.totalBounties}`
+                        : "New poster"}
                     </span>
                   ) : null}
                 </div>
@@ -1075,7 +1077,7 @@ function OpportunityDetailInner({
                     }}
                   >
                     <Upload className="h-4 w-4" aria-hidden="true" />
-                    Submit Work (Protected Preview)
+                    Submit work (protected preview)
                   </Button>
                 ) : (
                   <Button
@@ -1112,7 +1114,7 @@ function OpportunityDetailInner({
                       {viewer?.isCreator ? "Review Submissions" : "Bounty Submissions"}
                     </h2>
                     <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
-                      Public previews are watermarked and SHA-256 timestamped. Master links unlock automatically when the winner invoice settles.
+                      Public previews are watermarked with a timestamped SHA-256 authorship proof. Master links unlock automatically when the winner invoice settles.
                     </p>
                   </div>
 
@@ -1228,7 +1230,7 @@ function OpportunityDetailInner({
                                 aria-hidden="true"
                               />
                               <span className="tabular-money">
-                                SHA-256: {sub.proofSha256.slice(0, 14)}...
+                                Authorship proof (SHA-256): {sub.proofSha256.slice(0, 14)}...
                               </span>
                             </div>
                           </div>
@@ -1293,7 +1295,9 @@ function OpportunityDetailInner({
 
                 {proposals.length === 0 ? (
                   <p className="mt-6 rounded-[var(--hira-radius-control)] border border-dashed border-[var(--hira-border)] p-6 text-center text-sm text-[var(--hira-ink-muted)]">
-                    No proposals visible yet.
+                    {viewer?.isCreator
+                      ? "No proposals submitted yet."
+                      : "You have not sent a proposal for this contract yet."}
                   </p>
                 ) : (
                   <div className="mt-6 space-y-4">
@@ -1413,7 +1417,7 @@ function OpportunityDetailInner({
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="submit-work-title" className="font-display text-xl font-bold">
-              Submit Work (Dual-Layer Protection)
+              Submit work (protected preview)
             </h2>
             <p className="mt-1 text-xs text-[var(--hira-ink-secondary)]">
               Separate your public watermarked preview from your encrypted master deliverable.
@@ -1558,7 +1562,7 @@ function OpportunityDetailInner({
                   htmlFor="bounty-preview-url"
                   className="block text-xs font-medium text-[var(--hira-ink)]"
                 >
-                  Allowlisted preview URL (Figma, Loom, Vimeo, Drive)
+                  Supported preview URL (Figma, Loom, Vimeo, Google Drive)
                 </label>
                 <Input
                   ref={previewLinkRef}
@@ -1618,7 +1622,7 @@ function OpportunityDetailInner({
               2. Locked Master Deliverable (Encrypted Until Paid)
             </h3>
             <p className="mt-1 text-xs text-[var(--hira-ink-muted)]">
-              Allowed hosts: {CLOUD_DOMAIN_ALLOWLIST.join(", ")}
+              Supported file hosts: {CLOUD_DOMAIN_ALLOWLIST.join(", ")}
             </p>
 
             <div className="mt-3">
@@ -1684,7 +1688,7 @@ function OpportunityDetailInner({
               <div className="mt-3 flex items-center gap-2 rounded-[6px] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-3 py-2 text-xs text-[var(--hira-status-paid-fg)]">
                 <FileCheck2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="tabular-money truncate">
-                  SHA-256 Proof-of-Authorship: {computedProofHash}
+                  Timestamped authorship proof (SHA-256): {computedProofHash}
                 </span>
               </div>
             ) : null}

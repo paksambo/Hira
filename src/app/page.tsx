@@ -47,13 +47,14 @@ export default function HomePage() {
         <div className="grid w-full gap-10 lg:grid-cols-12 lg:items-center lg:gap-12">
           <section className="hira-bento-item lg:col-span-7" style={{ "--stagger-index": 0 } as React.CSSProperties}>
             <h1 className="font-display text-[clamp(2.25rem,1.6rem+2.3vw,3.35rem)] font-bold leading-[1.08] tracking-tight text-[var(--hira-ink)]">
-              Global remote work and non-custodial cross-border payouts.
+              Remote work and cross-border invoices that unlock files only when
+              paid.
             </h1>
 
             <p className="mt-5 max-w-[58ch] text-base leading-relaxed text-[var(--hira-ink-secondary)] sm:text-lg">
-              Find remote roles and bounties, keep deliverables locked until
-              payment settles, and transfer stablecoins with 0% direct fees or
-              0.3% cross-chain swaps.
+              Post or apply for remote bounties and contracts, keep deliverables
+              encrypted until payment settles, and pay in USDC, USDT, DAI, or
+              IDRX across five networks.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
@@ -61,21 +62,21 @@ export default function HomePage() {
                 href="/auth"
                 className="inline-flex min-h-12 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-6 py-3 text-sm font-semibold text-[var(--hira-accent-fg)] transition-[background-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:bg-[var(--hira-accent-hover)] active:scale-[0.985]"
               >
-                Open Workspace
+                Open workspace
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
               <Link
                 href="/opportunities"
                 className="inline-flex min-h-12 items-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-5 py-3 text-sm font-medium text-[var(--hira-ink)] transition-[background-color,border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-border-hover)] hover:bg-[var(--hira-subtle)] active:scale-[0.985]"
               >
-                Browse Opportunities
+                Browse opportunities
               </Link>
             </div>
 
             <dl className="mt-10 grid grid-cols-1 gap-4 border-t border-[var(--hira-border)] pt-6 sm:grid-cols-3">
               <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-4">
                 <dt className="text-xs font-medium text-[var(--hira-ink-muted)]">
-                  Platform fee
+                  Hira fee
                 </dt>
                 <dd className="tabular-money mt-1 font-display text-lg font-bold text-[var(--hira-accent-text)]">
                   0% direct · 0.3% swaps
@@ -83,18 +84,24 @@ export default function HomePage() {
               </div>
               <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-4">
                 <dt className="text-xs font-medium text-[var(--hira-ink-muted)]">
-                  Supported rails
+                  Supported networks
                 </dt>
                 <dd className="mt-1 font-display text-lg font-bold text-[var(--hira-ink)]">
-                  5 EVM networks
+                  5 networks
+                  <span className="mt-0.5 block font-sans text-xs font-normal text-[var(--hira-ink-secondary)]">
+                    Ethereum, Base, Arbitrum, Polygon, BNB
+                  </span>
                 </dd>
               </div>
               <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-4">
                 <dt className="text-xs font-medium text-[var(--hira-ink-muted)]">
-                  Custody model
+                  Custody
                 </dt>
                 <dd className="mt-1 font-display text-lg font-bold text-[var(--hira-ink)]">
                   Non-custodial
+                  <span className="mt-0.5 block font-sans text-xs font-normal text-[var(--hira-ink-secondary)]">
+                    Your wallet, never held by Hira
+                  </span>
                 </dd>
               </div>
             </dl>
@@ -110,7 +117,7 @@ export default function HomePage() {
                   <HiraLogo size={20} variant="icon" tone="dark" />
                 </span>
                 <h2 className="font-display text-base font-semibold text-[var(--hira-vault-fg)]">
-                  Hira Settlement Preview
+                  Hira settlement preview
                 </h2>
               </div>
               <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-promo-accent)]">

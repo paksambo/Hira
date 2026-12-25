@@ -76,7 +76,7 @@ const DARK_ACTION_CARDS: readonly DarkActionCardSpec[] = [
     title: "Create a cross-border invoice",
     description:
       "Bill global clients with sequential milestones and payment-gated deliverable handover.",
-    ctaLabel: "New Invoice",
+    ctaLabel: "New invoice",
     href: "/invoices/new",
     icon: "invoice",
   },
@@ -91,10 +91,10 @@ const DARK_ACTION_CARDS: readonly DarkActionCardSpec[] = [
   },
   {
     id: "dark-agent",
-    title: "Connect Your AI Agent (SKILL.md)",
+    title: "Connect your AI agent",
     description:
       "Issue scoped read-and-draft keys so your assistant can scan roles and prepare invoice drafts.",
-    ctaLabel: "Configure Agent",
+    ctaLabel: "Connect AI agent",
     href: "/settings?tab=agent",
     icon: "agent",
   },
@@ -116,8 +116,8 @@ const JOB_TYPE_OPTIONS: readonly { value: "ALL" | OpportunityJobType; label: str
 
 const ORIGIN_OPTIONS: readonly { value: "ALL" | OpportunityOrigin; label: string }[] = [
   { value: "ALL", label: "All" },
-  { value: "NATIVE", label: "Native on Hira" },
-  { value: "EXTERNAL", label: "External" },
+  { value: "NATIVE", label: "On Hira" },
+  { value: "EXTERNAL", label: "External boards" },
 ];
 
 function formatCompensation(item: OpportunityFeedItem): string {
@@ -421,7 +421,7 @@ export default function OpportunitiesPage() {
                 href="/settings?tab=agent"
                 className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
               >
-                Connect Agent
+                AI agent
               </Link>
             </nav>
           </div>
@@ -444,7 +444,7 @@ export default function OpportunitiesPage() {
             >
               <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="sm:hidden">Post</span>
-              <span className="hidden sm:inline">Post Opportunity</span>
+              <span className="hidden sm:inline">Post opportunity</span>
             </Link>
           </div>
         </div>
@@ -485,7 +485,7 @@ export default function OpportunitiesPage() {
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-transparent px-3 text-sm font-medium text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)]/70 hover:text-[var(--hira-ink)]"
                 >
-                  Connect Agent
+                  AI agent
                 </Link>
               </li>
             </ul>
@@ -750,7 +750,7 @@ export default function OpportunitiesPage() {
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
-                  Post Opportunity
+                  Post opportunity
                 </Link>
               </div>
             </div>
@@ -827,7 +827,7 @@ export default function OpportunitiesPage() {
                             {item.category === "TECH" ? "Tech" : "Non-Tech"}
                           </span>
                           <span className="rounded-[var(--hira-radius-pill)] bg-[var(--hira-subtle)] px-2.5 py-0.5 text-xs text-[var(--hira-ink-secondary)]">
-                            {isNative ? "Native on Hira" : item.sourceName}
+                            {isNative ? "On Hira" : item.sourceName}
                           </span>
                         </div>
 
@@ -865,7 +865,9 @@ export default function OpportunitiesPage() {
                                   className="h-3.5 w-3.5 text-[var(--hira-accent)]"
                                   aria-hidden="true"
                                 />
-                                Paid {item.reputation.paidCount}/{item.reputation.totalBounties}
+                                {item.reputation.totalBounties > 0
+                                  ? `Paid ${item.reputation.paidCount}/${item.reputation.totalBounties}`
+                                  : "New poster"}
                               </p>
                             ) : null}
                           </div>
@@ -899,20 +901,27 @@ export default function OpportunitiesPage() {
                       ) : null}
                     </div>
 
-                    <div className="mt-5 flex items-center justify-between gap-2 border-t border-[var(--hira-border)] pt-3">
-                      <Link
-                        href={`/opportunities/${item.id}`}
-                        className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
-                      >
-                        View details
-                      </Link>
+                    <div
+                      className={cn(
+                        "mt-5 flex items-center gap-2 border-t border-[var(--hira-border)] pt-3",
+                        !isNative && item.sourceUrl ? "justify-between" : "justify-end"
+                      )}
+                    >
+                      {!isNative && item.sourceUrl ? (
+                        <Link
+                          href={`/opportunities/${item.id}`}
+                          className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
+                        >
+                          View details
+                        </Link>
+                      ) : null}
 
                       {isNative ? (
                         <Link
                           href={`/opportunities/${item.id}`}
                           className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] transition-colors hover:bg-[var(--hira-cta-hover)]"
                         >
-                          {isBounty ? "Submit Work" : "Send Proposal"}
+                          {isBounty ? "Submit work" : "Send proposal"}
                         </Link>
                       ) : item.sourceUrl ? (
                         <a
@@ -929,7 +938,7 @@ export default function OpportunitiesPage() {
                           href={`/opportunities/${item.id}`}
                           className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
                         >
-                          Open
+                          View details
                         </Link>
                       )}
                     </div>

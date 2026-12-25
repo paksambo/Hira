@@ -271,7 +271,7 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
         setWalletActionError(
           err instanceof Error && err.message
             ? err.message
-            : "Privy Top Up is unavailable right now. Use Deposit to send directly to your wallet address."
+            : "Card and on-ramp top up is unavailable right now. Use Deposit to send directly to your wallet address."
         );
       } finally {
         setToppingUp(false);
@@ -283,7 +283,7 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
   const exportPrivateKey = useCallback(async () => {
     if (!embeddedWalletAddress) {
       setWalletActionError(
-        "Private key backup is only available for Privy embedded wallets. External wallets manage keys directly in their own app."
+        "Private key export is only available for your built-in Hira wallet. External wallets manage keys directly in their own app."
       );
       return;
     }
@@ -296,7 +296,7 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
       setWalletActionError(
         err instanceof Error
           ? err.message
-          : "Unable to open Privy key backup modal right now."
+          : "Unable to open secure key export right now."
       );
     } finally {
       setExportingKey(false);

@@ -95,6 +95,7 @@ interface QuotePayload {
 export default function ManageAssetsPage() {
   const {
     user,
+    activeMode,
     getAccessToken,
     embeddedWalletAddress,
     isEmbeddedWallet,
@@ -122,9 +123,18 @@ export default function ManageAssetsPage() {
   const [hideZeroBalances, setHideZeroBalances] = useState(false);
   const [copiedWallet, setCopiedWallet] = useState(false);
 
+  const defaultTransferNote =
+    activeMode === "COMPANY" ? "Contractor payout" : "Wallet withdrawal";
   const [recipientAddress, setRecipientAddress] = useState("");
-  const [title, setTitle] = useState("Wallet withdrawal");
+  const [title, setTitle] = useState(defaultTransferNote);
+  const titleEditedRef = useRef(false);
   const [amountInput, setAmountInput] = useState("");
+
+  useEffect(() => {
+    if (!titleEditedRef.current) {
+      setTitle(defaultTransferNote);
+    }
+  }, [defaultTransferNote]);
 
   const [fromChainId, setFromChainId] = useState<SupportedChainId>(initialChain);
   const [fromTokenAddress, setFromTokenAddress] = useState<string>(
@@ -489,7 +499,7 @@ export default function ManageAssetsPage() {
       setTxError(
         err instanceof Error
           ? err.message
-          : "Asset approval was rejected or failed."
+          : "Token approval did not go through. Approve the exact amount in your wallet to continue."
       );
     } finally {
       setTxStage("IDLE");
@@ -511,7 +521,7 @@ export default function ManageAssetsPage() {
 
     const txReq = quote.transactionRequest;
     if (!txReq?.to || !isAddress(txReq.to)) {
-      setTxError("Missing transaction routing payload. Refresh quote.");
+      setTxError("This quote is incomplete. Refresh the quote to try again.");
       return;
     }
 
@@ -532,7 +542,7 @@ export default function ManageAssetsPage() {
         body: JSON.stringify({
           mode: "DIRECT_SEND",
           paymentType: "FULL",
-          title: title.trim() || "Wallet withdrawal",
+          title: title.trim() || defaultTransferNote,
           recipientAddress: recipientAddress.trim(),
           targetChainId: toChainId,
           targetTokenAddress: selectedToToken.address,
@@ -635,7 +645,8 @@ export default function ManageAssetsPage() {
 
       if (!trackRes.ok || !trackData.attempt) {
         throw new Error(
-          trackData.error ?? "Transfer sent, but tracking registration failed."
+          trackData.error ??
+            "Your transaction was sent on-chain, but Hira could not start live tracking. Your funds are unaffected. Refresh this page or check your wallet activity to confirm settlement."
         );
       }
 
@@ -717,11 +728,12 @@ export default function ManageAssetsPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)] sm:text-3xl">
-            Manage Assets
+            Manage assets
           </h1>
           <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
-            Track balances across 5 EVM networks, top up or deposit funds, and
-            send or withdraw assets (0% direct, 0.3% on cross-chain swaps).
+            Track balances across Ethereum, Base, Arbitrum, Polygon, and BNB,
+            top up or deposit funds, and send or withdraw assets (0% direct,
+            0.3% on cross-chain swaps).
           </p>
         </div>
 
@@ -755,7 +767,7 @@ export default function ManageAssetsPage() {
                   className="h-2 w-2 rounded-full bg-[var(--hira-promo-accent)]"
                   aria-hidden="true"
                 />
-                {isEmbeddedWallet ? "Privy Embedded Wallet" : "Connected Wallet"}
+                {isEmbeddedWallet ? "Built-in wallet" : "External wallet"}
               </span>
 
               {displayAddress ? (
@@ -882,7 +894,7 @@ export default function ManageAssetsPage() {
                 ) : (
                   <KeyRound className="h-4 w-4" aria-hidden="true" />
                 )}
-                Backup Key
+                Export key
               </button>
             ) : (
               <Link
@@ -1174,7 +1186,7 @@ export default function ManageAssetsPage() {
                     rel="noopener noreferrer"
                     className="tabular-money mt-2 inline-flex items-center gap-1 text-xs font-medium text-[var(--hira-status-paid-fg)] underline"
                   >
-                    Source tx: {formatShortWallet(txHashes.sourceTxHash)}
+                    Transaction: {formatShortWallet(txHashes.sourceTxHash)}
                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
                 ) : null}
@@ -1275,7 +1287,10 @@ export default function ManageAssetsPage() {
                   maxLength={120}
                   placeholder="e.g. Wallet withdrawal or contractor payout"
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  onChange={(e) => {
+                    titleEditedRef.current = true;
+                    setTitle(e.target.value);
+                  }}
                   className="mt-1.5"
                 />
               </div>
@@ -1730,8 +1745,9 @@ export default function ManageAssetsPage() {
                   aria-hidden="true"
                 />
                 <span>
-                  Exact ERC-20 approval only. Non-custodial on-chain settlement
-                  with downloadable PDF receipts.
+                  You approve only the exact transfer amount, never unlimited
+                  wallet access. Non-custodial on-chain settlement with
+                  downloadable PDF receipts.
                 </span>
               </p>
             </div>

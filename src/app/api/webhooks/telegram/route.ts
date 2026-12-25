@@ -234,7 +234,7 @@ export async function POST(request: Request) {
       {
         replyMarkup: buildQuickActionKeyboard(
           appUrl,
-          "Create Payment Link",
+          "Create invoice",
           "/invoices/new"
         ),
       }
@@ -249,7 +249,7 @@ export async function POST(request: Request) {
       {
         replyMarkup: buildQuickActionKeyboard(
           appUrl,
-          "Browse Opportunities",
+          "Browse opportunities",
           "/opportunities"
         ),
       }
@@ -262,7 +262,7 @@ export async function POST(request: Request) {
       chatId,
       "View your multi-network stablecoin balances, deposit funds, or send direct payouts.",
       {
-        replyMarkup: buildQuickActionKeyboard(appUrl, "Manage Assets", "/send"),
+        replyMarkup: buildQuickActionKeyboard(appUrl, "Manage assets", "/send"),
       }
     );
     return NextResponse.json({ ok: true, linked: false, handled: "assets" });

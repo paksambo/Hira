@@ -326,7 +326,7 @@ export default function NewInvoicePage() {
       if (trimmedUrl) {
         const allowCheck = validateCloudAllowlistUrl(trimmedUrl);
         if (!allowCheck.ok) {
-          const msg = `Handover URL must use HTTPS on an approved domain (${CLOUD_DOMAIN_ALLOWLIST.join(", ")}).`;
+          const msg = `Handover URL must use HTTPS on a supported file host (${CLOUD_DOMAIN_ALLOWLIST.join(", ")}).`;
           setFieldErrors({ fullHandoverUrl: msg });
           setError(msg);
           fullHandoverUrlRef.current?.focus();
@@ -389,7 +389,7 @@ export default function NewInvoicePage() {
         if (trimmedUrl) {
           const allowCheck = validateCloudAllowlistUrl(trimmedUrl);
           if (!allowCheck.ok) {
-            const msg = `Milestone ${i + 1} handover URL must use HTTPS on an approved cloud domain (${CLOUD_DOMAIN_ALLOWLIST.join(", ")}).`;
+            const msg = `Milestone ${i + 1} handover URL must use HTTPS on a supported file host (${CLOUD_DOMAIN_ALLOWLIST.join(", ")}).`;
             setFieldErrors({ milestones: { [ms.id]: { handoverUrl: msg } } });
             setError(msg);
             document.getElementById(`ms-url-${ms.id}`)?.focus();
@@ -481,7 +481,7 @@ export default function NewInvoicePage() {
             Back to Invoices
           </Link>
           <h1 className="mt-2 font-display text-2xl font-bold text-[var(--hira-ink)] sm:text-3xl">
-            Create Payment Link
+            Create invoice
           </h1>
           <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
             Set a single payout or 2 to 5 sequential milestones with payment-gated file handover.
@@ -868,10 +868,10 @@ export default function NewInvoicePage() {
               <div className="border-t border-[var(--hira-border)] pt-4 space-y-3">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[var(--hira-ink)]">
                   <Lock className="h-3.5 w-3.5 text-[var(--hira-accent)]" aria-hidden="true" />
-                  Link-Gated Handover (Optional)
+                  Payment-gated handover (optional)
                 </div>
                 <p className="text-xs text-[var(--hira-ink-secondary)]">
-                  Encrypted at rest and revealed only after payment completes. Approved hosts:{" "}
+                  Encrypted at rest and revealed only after payment completes. Supported file hosts:{" "}
                   {CLOUD_DOMAIN_ALLOWLIST.join(", ")}.
                 </p>
 
@@ -1157,7 +1157,7 @@ export default function NewInvoicePage() {
                   Creating Link...
                 </>
               ) : (
-                "Create Payment Link"
+                "Create invoice"
               )}
             </Button>
           </div>
@@ -1303,7 +1303,7 @@ export default function NewInvoicePage() {
                       className="h-4 w-4 text-[var(--hira-accent)]"
                       aria-hidden="true"
                     />
-                    Link-Gated Handover
+                    Payment-gated handover
                   </span>
                   <span className="rounded-[var(--hira-radius-pill)] bg-[var(--hira-status-locked-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--hira-status-locked-fg)]">
                     {parsedPreview.steps.some((s) => s.hasHandover)

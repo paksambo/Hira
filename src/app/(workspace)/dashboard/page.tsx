@@ -316,8 +316,10 @@ export default function DashboardPage() {
         <div>
           <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)] sm:text-3xl">
             {activeMode === "COMPANY"
-              ? "Company Overview"
-              : `Welcome, ${user.displayName ?? "Talent"}`}
+              ? "Company overview"
+              : user.displayName
+                ? `Welcome, ${user.displayName}`
+                : "Workspace overview"}
           </h1>
           <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
             {activeMode === "COMPANY"
@@ -361,7 +363,7 @@ export default function DashboardPage() {
                     className="h-1.5 w-1.5 rounded-full bg-[var(--hira-promo-accent)]"
                     aria-hidden="true"
                   />
-                  {isEmbeddedWallet ? "Privy Embedded" : "Connected Wallet"}
+                  {isEmbeddedWallet ? "Built-in wallet" : "External wallet"}
                 </span>
                 {payoutChain && user.defaultPayoutToken ? (
                   <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-vault-muted)]">
@@ -423,7 +425,7 @@ export default function DashboardPage() {
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-vault-fg)] transition-[border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985]"
             >
               <Wallet className="h-4 w-4" aria-hidden="true" />
-              Manage Assets
+              Manage assets
             </Link>
 
             {isEmbeddedWallet ? (
@@ -438,7 +440,7 @@ export default function DashboardPage() {
                 ) : (
                   <KeyRound className="h-4 w-4" aria-hidden="true" />
                 )}
-                Backup Key
+                Export key
               </button>
             ) : (
               <Link
@@ -446,7 +448,7 @@ export default function DashboardPage() {
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-vault-fg)] transition-[border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985]"
               >
                 <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                Wallet Security
+                Wallet security
               </Link>
             )}
 
@@ -457,12 +459,12 @@ export default function DashboardPage() {
               {activeMode === "COMPANY" ? (
                 <>
                   <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-                  Post Opportunity
+                  Post opportunity
                 </>
               ) : (
                 <>
                   <Plus className="h-4 w-4" aria-hidden="true" />
-                  New Invoice
+                  New invoice
                 </>
               )}
             </Link>
@@ -561,7 +563,7 @@ export default function DashboardPage() {
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                New Invoice
+                New invoice
               </Link>
               <Link
                 href="/transactions"
@@ -584,7 +586,7 @@ export default function DashboardPage() {
                 href="/invoices"
                 className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
               >
-                Manage
+                View all
               </Link>
             </div>
 
@@ -604,7 +606,7 @@ export default function DashboardPage() {
                     className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    New Invoice
+                    New invoice
                   </Link>
                 </div>
               ) : (
@@ -686,7 +688,7 @@ export default function DashboardPage() {
                 href="/opportunities"
                 className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
               >
-                Browse Opportunities
+                Browse opportunities
               </Link>
             </div>
 
@@ -704,7 +706,7 @@ export default function DashboardPage() {
                   href="/opportunities"
                   className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                 >
-                  Browse Opportunities
+                  Browse opportunities
                 </Link>
               </div>
             ) : (
@@ -751,7 +753,7 @@ export default function DashboardPage() {
                             href={href}
                             className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                           >
-                            View
+                            View details
                           </Link>
                         ) : (
                           <a
@@ -778,7 +780,7 @@ export default function DashboardPage() {
           >
             <div>
               <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-                Workspace &amp; Security Pulse
+                Alerts &amp; security
               </h2>
 
               <div className="mt-4 space-y-2.5">
@@ -791,10 +793,10 @@ export default function DashboardPage() {
                       className="h-3.5 w-3.5 text-[var(--hira-accent)]"
                       aria-hidden="true"
                     />
-                    {isEmbeddedWallet ? "Privy Key Backup" : "Wallet Security"}
+                    {isEmbeddedWallet ? "Export private key" : "Wallet security"}
                   </span>
                   <span className="text-[var(--hira-ink-secondary)]">
-                    {isEmbeddedWallet ? "Export key" : "Manage"}
+                    {isEmbeddedWallet ? "Open" : "View settings"}
                   </span>
                 </Link>
 
@@ -825,7 +827,7 @@ export default function DashboardPage() {
                 >
                   <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
                     <Bot className="h-3.5 w-3.5 text-[var(--hira-ink-muted)]" aria-hidden="true" />
-                    Connect Your AI Agent
+                    Connect AI agent
                   </span>
                   <span className="text-[var(--hira-ink-secondary)]">SKILL.md</span>
                 </Link>
@@ -950,7 +952,7 @@ export default function DashboardPage() {
                   className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-3 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
                 >
                   <Send className="h-4 w-4" aria-hidden="true" />
-                  Manage Assets
+                  Manage assets
                 </Link>
 
                 <Link
@@ -958,7 +960,7 @@ export default function DashboardPage() {
                   className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-3 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                 >
                   <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-                  Post Opportunity
+                  Post opportunity
                 </Link>
 
                 <Link
@@ -1016,7 +1018,7 @@ export default function DashboardPage() {
                   href="/opportunities/new"
                   className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                 >
-                  Post Opportunity
+                  Post opportunity
                 </Link>
               </div>
             ) : (
@@ -1081,7 +1083,7 @@ export default function DashboardPage() {
                         href={`/opportunities/${opp.id}`}
                         className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                       >
-                        Review
+                        Review entries
                       </Link>
                     </div>
                   </li>
@@ -1136,7 +1138,7 @@ export default function DashboardPage() {
                         href={`/pay/${inv.slug}`}
                         className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-3 py-1.5 text-xs font-medium text-[var(--hira-status-paid-fg)]"
                       >
-                        Unlocked
+                        View handover
                       </Link>
                     </li>
                   ))}
@@ -1154,10 +1156,10 @@ export default function DashboardPage() {
                     className="h-3.5 w-3.5 text-[var(--hira-accent)]"
                     aria-hidden="true"
                   />
-                  {isEmbeddedWallet ? "Privy Key Backup" : "Wallet Security"}
+                  {isEmbeddedWallet ? "Export private key" : "Wallet security"}
                 </span>
                 <span className="text-[var(--hira-ink-secondary)]">
-                  {isEmbeddedWallet ? "Export key" : "Manage"}
+                  {isEmbeddedWallet ? "Open" : "View settings"}
                 </span>
               </Link>
               <Link

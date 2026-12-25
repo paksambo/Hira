@@ -18,7 +18,7 @@ Hira's agent endpoints are strictly **Read & Draft Only**.
 
 ## Authentication
 
-All requests to `/api/agent/*` require a scoped Bearer token generated from **Settings > AI Agent** inside Hira:
+All requests to `/api/agent/*` require a scoped Bearer token generated from **Settings > AI agent** inside Hira:
 
 ```http
 Authorization: Bearer hira_sk_your_generated_key

@@ -95,7 +95,7 @@ export default function TransactionsPage() {
     try {
       const token = await getAccessToken();
       if (!token) {
-        setError("Session token unavailable.");
+        setError("Your session expired. Sign in again to continue.");
         return;
       }
 
@@ -280,7 +280,7 @@ export default function TransactionsPage() {
               href={activeMode === "COMPANY" ? "/send" : "/invoices/new"}
               className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
             >
-              {activeMode === "COMPANY" ? "Direct Send" : "New Invoice"}
+              {activeMode === "COMPANY" ? "Manage assets" : "New invoice"}
             </Link>
           </div>
         </div>
@@ -437,7 +437,7 @@ export default function TransactionsPage() {
                             rel="noopener noreferrer"
                             className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] px-3 py-1.5 text-xs text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
                           >
-                            Dest tx
+                            Destination tx
                             <ExternalLink className="h-3 w-3" aria-hidden="true" />
                           </a>
                         ) : null}
@@ -445,10 +445,11 @@ export default function TransactionsPage() {
                         {tx.status === "COMPLETED" ? (
                           <a
                             href={`/api/receipt/${encodeURIComponent(tx.id)}?slug=${encodeURIComponent(tx.invoice.slug)}`}
+                            aria-label={`Download PDF receipt for ${tx.invoice.title}`}
                             className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
                           >
                             <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                            PDF
+                            Receipt PDF
                           </a>
                         ) : null}
                       </div>

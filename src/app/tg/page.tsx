@@ -113,7 +113,7 @@ function TelegramMiniAppInner() {
             {inTelegram ? "Telegram Mini App Connected" : "Hira Mobile Hub"}
           </p>
           <h1 className="mt-1 font-display text-xl font-bold text-[var(--hira-vault-fg)]">
-            {tgFirstName ? `Hi ${tgFirstName}, ready to settle?` : "Hira Workspace"}
+            {tgFirstName ? `Welcome back, ${tgFirstName}` : "Hira Workspace"}
           </h1>
           <p className="mt-1.5 text-xs leading-relaxed text-[var(--hira-vault-muted)]">
             Create payment links, browse remote roles and bounties, and settle
@@ -125,7 +125,7 @@ function TelegramMiniAppInner() {
             className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-promo-cta-bg)] px-4 py-2.5 text-sm font-semibold text-[var(--hira-promo-cta-fg)] transition-colors hover:bg-[var(--hira-promo-cta-hover)]"
           >
             <LayoutGrid className="h-4 w-4" aria-hidden="true" />
-            Open Workspace Dashboard
+            Open workspace
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </section>
@@ -140,7 +140,7 @@ function TelegramMiniAppInner() {
             </span>
             <div>
               <p className="font-display text-sm font-semibold text-[var(--hira-ink)]">
-                New Invoice
+                New invoice
               </p>
               <p className="mt-0.5 text-xs text-[var(--hira-ink-secondary)]">
                 Create payment link
@@ -174,7 +174,7 @@ function TelegramMiniAppInner() {
             </span>
             <div>
               <p className="font-display text-sm font-semibold text-[var(--hira-ink)]">
-                Manage Assets
+                Manage assets
               </p>
               <p className="mt-0.5 text-xs text-[var(--hira-ink-secondary)]">
                 Balances &amp; send
@@ -209,14 +209,14 @@ function TelegramMiniAppInner() {
               className="h-4 w-4 text-[var(--hira-accent)]"
               aria-hidden="true"
             />
-            Connect Telegram Payment Alerts
+            Connect Telegram settlement alerts
           </span>
           <ArrowRight className="h-4 w-4 text-[var(--hira-ink-muted)]" aria-hidden="true" />
         </Link>
 
         <p className="mt-auto flex items-center justify-center gap-1.5 pt-2 text-center text-xs text-[var(--hira-ink-muted)]">
           <ShieldCheck className="h-3.5 w-3.5 text-[var(--hira-accent)]" aria-hidden="true" />
-          Non-custodial settlement across 5 EVM networks
+          Non-custodial settlement across Ethereum, Base, Arbitrum, Polygon, and BNB
         </p>
       </main>
     </div>

@@ -54,7 +54,7 @@ export function PublicFooter({ maxWidth = "5xl" }: PublicFooterProps) {
             href="/skill.md"
             className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
           >
-            Agent Spec (SKILL.md)
+            AI agent spec
           </a>
         </nav>
       </div>

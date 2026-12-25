@@ -307,7 +307,7 @@ function NewOpportunityInner() {
     <NewOpportunityShell>
       <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 sm:p-8">
         <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
-          Post a Native Opportunity
+          Post an opportunity
         </h1>
         <p className="mt-1.5 text-sm text-[var(--hira-ink-secondary)]">
           Launch a Bounty for preview-protected submissions or a Contract for proposals and sequential milestones.
@@ -315,7 +315,7 @@ function NewOpportunityInner() {
 
         {userMode === "TALENT" ? (
           <div className="mt-4 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-pending-border)] bg-[var(--hira-status-pending-bg)] px-3.5 py-2.5 text-xs text-[var(--hira-status-pending-fg)]">
-            Your default profile mode is Talent. You can switch to Company mode anytime in{" "}
+            You are currently in Talent mode. You can still publish this opportunity now, or switch your default mode to Company in{" "}
             <Link href="/settings" className="font-semibold underline">
               Settings
             </Link>
@@ -725,7 +725,7 @@ function NewOpportunityInner() {
                   Publishing...
                 </>
               ) : (
-                "Publish Opportunity"
+                "Publish opportunity"
               )}
             </Button>
           </div>
