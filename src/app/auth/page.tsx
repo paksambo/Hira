@@ -21,9 +21,9 @@ function AuthShell({ children }: { children: React.ReactNode }) {
           <Link
             href="/"
             aria-label="Hira home"
-            className="inline-flex min-h-11 min-w-11 items-center"
+            className="inline-flex min-h-11 items-center"
           >
-            <HiraLogo size={32} priority />
+            <HiraLogo size={28} priority />
           </Link>
           <nav aria-label="Primary" className="flex items-center gap-2 sm:gap-3">
             <Link
@@ -112,6 +112,9 @@ function AuthInner() {
 
   return (
     <AuthShell>
+      <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)]">
+        <HiraLogo size={26} variant="icon" />
+      </div>
       <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
         Sign in to Hira
       </h1>
@@ -181,6 +184,9 @@ function AuthInner() {
 function UnconfiguredNotice() {
   return (
     <AuthShell>
+      <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)]">
+        <HiraLogo size={26} variant="icon" />
+      </div>
       <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
         Sign in to Hira
       </h1>

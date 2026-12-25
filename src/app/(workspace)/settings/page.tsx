@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
+  ArrowDownToLine,
   Bot,
   Briefcase,
   Building2,
@@ -15,16 +16,26 @@ import {
   KeyRound,
   Loader2,
   MessageSquare,
+  Send,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   User as UserIcon,
+  Wallet,
 } from "lucide-react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { useWorkspace } from "@/components/workspace/workspace-context";
-import { CHAIN_LIST, type SupportedChainId } from "@/config/chains";
+import {
+  CHAIN_LIST,
+  getChainConfig,
+  getExplorerAddressUrl,
+  isSupportedChainId,
+  type SupportedChainId,
+} from "@/config/chains";
 import {
   getTokensForChain,
   type SupportedTokenSymbol,
@@ -33,16 +44,17 @@ import type { UserMode } from "@/db/schema";
 import { AGENT_SCOPES, type AgentScope } from "@/lib/agent-scopes";
 import { cn } from "@/lib/utils";
 
-type SettingsTab = "profile" | "telegram" | "agent";
+type SettingsTab = "profile" | "wallet" | "telegram" | "agent";
 
 const TAB_ITEMS: ReadonlyArray<{
   id: SettingsTab;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: "profile", label: "Profile & Default Payout", icon: UserIcon },
-  { id: "telegram", label: "Telegram Bot Link", icon: MessageSquare },
-  { id: "agent", label: "Connect Your Agent", icon: Bot },
+  { id: "profile", label: "Profile & Payout", icon: UserIcon },
+  { id: "wallet", label: "Wallet & Security", icon: Wallet },
+  { id: "telegram", label: "Telegram Alerts", icon: MessageSquare },
+  { id: "agent", label: "Connect Agent", icon: Bot },
 ];
 
 const SCOPE_LABELS: Record<AgentScope, string> = {
@@ -82,6 +94,7 @@ function formatDate(value: string | null): string {
 }
 
 function parseTabParam(raw: string | null): SettingsTab {
+  if (raw === "wallet") return "wallet";
   if (raw === "telegram") return "telegram";
   if (raw === "agent") return "agent";
   return "profile";
@@ -90,13 +103,27 @@ function parseTabParam(raw: string | null): SettingsTab {
 function SettingsInner() {
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
-  const { user, setActiveMode, refreshUser, getAccessToken } = useWorkspace();
+  const {
+    user,
+    setActiveMode,
+    refreshUser,
+    getAccessToken,
+    embeddedWalletAddress,
+    isEmbeddedWallet,
+    openDeposit,
+    exportPrivateKey,
+    exportingKey,
+    walletActionError,
+    clearWalletActionError,
+  } = useWorkspace();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>(() =>
     parseTabParam(tabParam)
   );
+  const [walletCopied, setWalletCopied] = useState(false);
   const tabRefs = useRef<Record<SettingsTab, HTMLButtonElement | null>>({
     profile: null,
+    wallet: null,
     telegram: null,
     agent: null,
   });
@@ -321,6 +348,7 @@ function SettingsInner() {
   } | null>(null);
   const [secretCopied, setSecretCopied] = useState(false);
   const secretDialogRef = useRef<HTMLDialogElement>(null);
+  const secretDialogPressedOutsideRef = useRef(false);
   const secretOpenerRef = useRef<HTMLElement | null>(null);
 
   const loadAgentKeys = useCallback(async () => {
@@ -534,6 +562,24 @@ function SettingsInner() {
     }
   }
 
+  const activeWalletAddress = embeddedWalletAddress ?? user.walletAddress;
+  const explorerChainId: SupportedChainId =
+    user.defaultPayoutChainId && isSupportedChainId(user.defaultPayoutChainId)
+      ? user.defaultPayoutChainId
+      : 8453;
+  const explorerChain = getChainConfig(explorerChainId);
+
+  async function handleCopyWalletAddress() {
+    if (!activeWalletAddress) return;
+    try {
+      await navigator.clipboard.writeText(activeWalletAddress);
+      setWalletCopied(true);
+      setTimeout(() => setWalletCopied(false), 1800);
+    } catch {
+      // Clipboard may be blocked.
+    }
+  }
+
   return (
     <div className="space-y-6">
       <header className="space-y-1.5">
@@ -541,8 +587,8 @@ function SettingsInner() {
           Workspace Settings
         </h1>
         <p className="max-w-2xl text-sm text-[var(--hira-ink-secondary)]">
-          Manage your profile defaults, Telegram notifications, and read-only
-          assistant credentials.
+          Manage your profile defaults, wallet security, Telegram notifications,
+          and read-only assistant credentials.
         </p>
       </header>
 
@@ -583,14 +629,13 @@ function SettingsInner() {
         })}
       </div>
 
-      {/* Tab Panel 1: Profile & Default Payout */}
       <div
         role="tabpanel"
         id="panel-profile"
         aria-labelledby="tab-profile"
         hidden={activeTab !== "profile"}
       >
-        <div className="max-w-2xl rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
+        <div className="max-w-4xl rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
           <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
             Profile & Default Payout
           </h2>
@@ -902,14 +947,190 @@ function SettingsInner() {
         </div>
       </div>
 
-      {/* Tab Panel 2: Telegram Bot Link */}
+      <div
+        role="tabpanel"
+        id="panel-wallet"
+        aria-labelledby="tab-wallet"
+        hidden={activeTab !== "wallet"}
+      >
+        <div className="grid max-w-4xl grid-cols-1 gap-4 lg:grid-cols-12">
+          <section className="flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
+                  Workspace Wallet
+                </h2>
+                <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-status-paid-fg)]">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full bg-[var(--hira-accent)]"
+                    aria-hidden="true"
+                  />
+                  {isEmbeddedWallet ? "Privy Embedded" : "External Wallet"}
+                </span>
+              </div>
+
+              <p className="mt-1.5 text-sm text-[var(--hira-ink-secondary)]">
+                Receive invoice settlements, fund your balance, or send assets
+                across Ethereum, Arbitrum, BSC, Base, and Polygon.
+              </p>
+
+              <div className="mt-5 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-[var(--hira-ink)]">
+                    Active address
+                  </span>
+                  {activeWalletAddress ? (
+                    <a
+                      href={getExplorerAddressUrl(
+                        explorerChainId,
+                        activeWalletAddress
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
+                    >
+                      View on {explorerChain?.shortName ?? "Explorer"}
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  ) : null}
+                </div>
+
+                <div className="flex items-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-2.5">
+                  <code className="tabular-money min-w-0 flex-1 break-all px-1 text-xs text-[var(--hira-ink)]">
+                    {activeWalletAddress || "Wallet pending"}
+                  </code>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={!activeWalletAddress}
+                    onClick={() => void handleCopyWalletAddress()}
+                  >
+                    {walletCopied ? (
+                      <>
+                        <Check
+                          className="h-3.5 w-3.5 text-[var(--hira-accent)]"
+                          aria-hidden="true"
+                        />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        Copy
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-6 grid grid-cols-2 gap-2.5 border-t border-[var(--hira-border)] pt-4">
+              <Button type="button" variant="primary" onClick={openDeposit}>
+                <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
+                Deposit
+              </Button>
+              <Link
+                href="/send"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
+              >
+                <Send className="h-4 w-4" aria-hidden="true" />
+                Send Assets
+              </Link>
+            </div>
+          </section>
+
+          <section className="flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
+            <div>
+              <div className="flex items-center gap-2">
+                <KeyRound
+                  className="h-5 w-5 text-[var(--hira-accent)]"
+                  aria-hidden="true"
+                />
+                <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
+                  Private Key Backup
+                </h2>
+              </div>
+
+              <p className="mt-1.5 text-sm text-[var(--hira-ink-secondary)]">
+                Export your Privy embedded wallet private key for offline backup
+                or import into another EVM wallet client.
+              </p>
+
+              <div className="mt-5 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-pending-border)] bg-[var(--hira-status-pending-bg)] p-3.5 text-xs leading-relaxed text-[var(--hira-status-pending-fg)]">
+                <div className="flex items-start gap-2">
+                  <ShieldAlert
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Never share your private key or store it in plain text
+                    chats. Privy loads the key inside an isolated secure modal
+                    that Hira cannot read.
+                  </span>
+                </div>
+              </div>
+
+              {walletActionError ? (
+                <div
+                  role="alert"
+                  className="mt-3 flex items-start justify-between gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-3 py-2.5 text-xs text-[var(--hira-status-error-fg)]"
+                >
+                  <span>{walletActionError}</span>
+                  <button
+                    type="button"
+                    onClick={clearWalletActionError}
+                    className="shrink-0 font-semibold underline"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="mt-6 border-t border-[var(--hira-border)] pt-4">
+              {isEmbeddedWallet ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={exportingKey}
+                  onClick={() => void exportPrivateKey()}
+                >
+                  {exportingKey ? (
+                    <>
+                      <Loader2
+                        className="h-4 w-4 animate-spin"
+                        aria-hidden="true"
+                      />
+                      Opening Privy export modal...
+                    </>
+                  ) : (
+                    <>
+                      <KeyRound className="h-4 w-4" aria-hidden="true" />
+                      Backup Private Key (Privy)
+                    </>
+                  )}
+                </Button>
+              ) : (
+                <p className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-3 text-xs text-[var(--hira-ink-secondary)]">
+                  You signed in with an external wallet. Export or back up your
+                  recovery phrase directly inside your connected wallet
+                  provider.
+                </p>
+              )}
+            </div>
+          </section>
+        </div>
+      </div>
+
       <div
         role="tabpanel"
         id="panel-telegram"
         aria-labelledby="tab-telegram"
         hidden={activeTab !== "telegram"}
       >
-        <div className="max-w-2xl rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 space-y-5">
+        <div className="max-w-4xl rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
@@ -1030,14 +1251,13 @@ function SettingsInner() {
         </div>
       </div>
 
-      {/* Tab Panel 3: Connect Your Agent */}
       <div
         role="tabpanel"
         id="panel-agent"
         aria-labelledby="tab-agent"
         hidden={activeTab !== "agent"}
       >
-        <div className="space-y-6">
+        <div className="max-w-4xl space-y-6">
           {/* Skill Documentation Panel */}
           <section className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
@@ -1304,12 +1524,33 @@ function SettingsInner() {
       <dialog
         ref={secretDialogRef}
         aria-labelledby="agent-secret-modal-title"
-        closedby="any"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) closeSecretModal();
+        {...({ closedby: "any" } as Record<string, string>)}
+        onPointerDown={(e) => {
+          const dialog = secretDialogRef.current;
+          if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+          const r = dialog.getBoundingClientRect();
+          secretDialogPressedOutsideRef.current =
+            e.clientX < r.left ||
+            e.clientX > r.right ||
+            e.clientY < r.top ||
+            e.clientY > r.bottom;
+        }}
+        onPointerUp={(e) => {
+          const dialog = secretDialogRef.current;
+          if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+          const r = dialog.getBoundingClientRect();
+          const outside =
+            e.clientX < r.left ||
+            e.clientX > r.right ||
+            e.clientY < r.top ||
+            e.clientY > r.bottom;
+          if (secretDialogPressedOutsideRef.current && outside) {
+            closeSecretModal();
+          }
+          secretDialogPressedOutsideRef.current = false;
         }}
         onClose={closeSecretModal}
-        className="m-auto w-[min(520px,calc(100dvw-2rem))] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-[var(--hira-ink)] shadow-xl overscroll-contain backdrop:bg-[var(--hira-backdrop)] backdrop:overflow-hidden backdrop:overscroll-contain"
+        className="m-auto w-[min(520px,calc(100dvw-2rem))] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-[var(--hira-ink)] shadow-xl backdrop:bg-[var(--hira-backdrop)]"
       >
         {revealedKey ? (
           <div className="space-y-4">

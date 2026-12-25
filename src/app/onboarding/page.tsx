@@ -45,9 +45,9 @@ function OnboardingShell({ children }: { children: React.ReactNode }) {
           <Link
             href="/"
             aria-label="Hira home"
-            className="inline-flex min-h-11 min-w-11 items-center"
+            className="inline-flex min-h-11 items-center"
           >
-            <HiraLogo size={32} priority />
+            <HiraLogo size={28} priority />
           </Link>
           <ThemeToggle variant="compact" />
         </div>

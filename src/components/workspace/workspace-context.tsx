@@ -10,13 +10,21 @@ import {
   useState,
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { usePrivy } from "@privy-io/react-auth";
+import {
+  useExportWallet,
+  usePrivy,
+  useWallets,
+} from "@privy-io/react-auth";
 import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
 import { usePrivyConfigured } from "@/app/providers";
 import { Button } from "@/components/ui/button";
 import { PublicFooter } from "@/components/ui/public-footer";
 import { SkipLink } from "@/components/ui/skip-link";
 import type { UserMode } from "@/db/schema";
+import {
+  findPrivyEmbeddedEvmAddress,
+  type WalletCandidate,
+} from "@/lib/privy-wallet";
 
 export interface PublicUser {
   id: string;
@@ -39,6 +47,15 @@ export interface WorkspaceContextValue {
   refreshUser: () => Promise<void>;
   getAccessToken: () => Promise<string | null>;
   logout: () => Promise<void>;
+  embeddedWalletAddress: string | null;
+  isEmbeddedWallet: boolean;
+  depositOpen: boolean;
+  openDeposit: () => void;
+  closeDeposit: () => void;
+  exportPrivateKey: () => Promise<void>;
+  exportingKey: boolean;
+  walletActionError: string | null;
+  clearWalletActionError: () => void;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
@@ -66,13 +83,29 @@ function writeStoredMode(mode: UserMode): void {
 function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { ready, authenticated, getAccessToken, logout } = usePrivy();
+  const { ready, authenticated, user: privyUser, getAccessToken, logout } = usePrivy();
+  const { wallets } = useWallets();
+  const { exportWallet } = useExportWallet();
 
   const [user, setUser] = useState<PublicUser | null>(null);
   const [activeMode, setActiveModeState] = useState<UserMode>("TALENT");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [depositOpen, setDepositOpen] = useState(false);
+  const [exportingKey, setExportingKey] = useState(false);
+  const [walletActionError, setWalletActionError] = useState<string | null>(null);
   const modeInitializedRef = useRef(false);
+
+  const embeddedWalletAddress = useMemo(
+    () =>
+      findPrivyEmbeddedEvmAddress(
+        wallets as unknown as WalletCandidate[],
+        privyUser?.linkedAccounts as unknown as WalletCandidate[] | undefined
+      ),
+    [wallets, privyUser]
+  );
+
+  const isEmbeddedWallet = embeddedWalletAddress !== null;
 
   const loadUser = useCallback(async () => {
     setError(null);
@@ -162,6 +195,42 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
     router.replace("/auth");
   }, [logout, router]);
 
+  const openDeposit = useCallback(() => {
+    setWalletActionError(null);
+    setDepositOpen(true);
+  }, []);
+
+  const closeDeposit = useCallback(() => {
+    setDepositOpen(false);
+  }, []);
+
+  const clearWalletActionError = useCallback(() => {
+    setWalletActionError(null);
+  }, []);
+
+  const exportPrivateKey = useCallback(async () => {
+    if (!embeddedWalletAddress) {
+      setWalletActionError(
+        "Private key backup is only available for Privy embedded wallets. External wallets manage keys directly in their own app."
+      );
+      return;
+    }
+
+    setWalletActionError(null);
+    setExportingKey(true);
+    try {
+      await exportWallet({ address: embeddedWalletAddress });
+    } catch (err) {
+      setWalletActionError(
+        err instanceof Error
+          ? err.message
+          : "Unable to open Privy key backup modal right now."
+      );
+    } finally {
+      setExportingKey(false);
+    }
+  }, [embeddedWalletAddress, exportWallet]);
+
   const value = useMemo<WorkspaceContextValue | null>(() => {
     if (!user) return null;
     return {
@@ -171,8 +240,33 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
       refreshUser,
       getAccessToken,
       logout: handleLogout,
+      embeddedWalletAddress,
+      isEmbeddedWallet,
+      depositOpen,
+      openDeposit,
+      closeDeposit,
+      exportPrivateKey,
+      exportingKey,
+      walletActionError,
+      clearWalletActionError,
     };
-  }, [user, activeMode, setActiveMode, refreshUser, getAccessToken, handleLogout]);
+  }, [
+    user,
+    activeMode,
+    setActiveMode,
+    refreshUser,
+    getAccessToken,
+    handleLogout,
+    embeddedWalletAddress,
+    isEmbeddedWallet,
+    depositOpen,
+    openDeposit,
+    closeDeposit,
+    exportPrivateKey,
+    exportingKey,
+    walletActionError,
+    clearWalletActionError,
+  ]);
 
   if (loading) {
     return (

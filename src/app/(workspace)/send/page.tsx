@@ -5,14 +5,17 @@ import Link from "next/link";
 import { usePrivy } from "@privy-io/react-auth";
 import {
   AlertCircle,
+  ArrowDownToLine,
   CheckCircle2,
   Clock,
   Download,
   ExternalLink,
+  KeyRound,
   Loader2,
   RefreshCw,
   Send,
   ShieldAlert,
+  ShieldCheck,
   Wallet,
 } from "lucide-react";
 import { erc20Abi, isAddress } from "viem";
@@ -31,6 +34,7 @@ import { Select } from "@/components/ui/select";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import {
   CHAIN_LIST,
+  getChainConfig,
   getExplorerTxUrl,
   isSupportedChainId,
   type SupportedChainId,
@@ -69,7 +73,7 @@ function shortenAddress(address: string): string {
 }
 
 export default function DirectSendPage() {
-  const { user, getAccessToken } = useWorkspace();
+  const { user, getAccessToken, openDeposit, isEmbeddedWallet } = useWorkspace();
   const { ready, authenticated, login, connectWallet } = usePrivy();
   const { address, isConnected, chainId: walletChainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
@@ -101,11 +105,26 @@ export default function DirectSendPage() {
     () => getTokensForChain(fromChainId),
     [fromChainId]
   );
+  const selectedFromToken = useMemo(
+    () => fromTokens.find((t) => t.address === fromTokenAddress) ?? fromTokens[0],
+    [fromTokens, fromTokenAddress]
+  );
   const toTokens = useMemo(() => getTokensForChain(toChainId), [toChainId]);
   const selectedToToken = useMemo(
     () => toTokens.find((t) => t.address === toTokenAddress) ?? toTokens[0],
     [toTokens, toTokenAddress]
   );
+
+  const { data: sourceBalance, isLoading: balanceLoading } = useReadContract({
+    address: fromTokenAddress as `0x${string}`,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: address ? [address as `0x${string}`] : undefined,
+    chainId: fromChainId,
+    query: {
+      enabled: Boolean(address && isAddress(fromTokenAddress)),
+    },
+  });
 
   const publicClient = usePublicClient({ chainId: fromChainId });
 
@@ -539,19 +558,30 @@ export default function DirectSendPage() {
     0
   );
 
+  const fromChainConfig = getChainConfig(fromChainId);
+  const toChainConfig = getChainConfig(toChainId);
+
   return (
-    <div className="mx-auto w-full max-w-[560px]">
-      <div className="mb-6">
-        <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
-          Direct Send
-        </h1>
-        <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
-          Pay any talent or vendor wallet directly across supported networks
-          with a flat 0.3% workspace fee.
-        </p>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)] sm:text-3xl">
+            Send Assets
+          </h1>
+          <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
+            Transfer stablecoins directly to any EVM wallet across supported
+            networks with a flat 0.3% Hira fee.
+          </p>
+        </div>
+
+        <Button variant="outline" size="sm" onClick={openDeposit}>
+          <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
+          Deposit to Wallet
+        </Button>
       </div>
 
-      <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+        <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-7">
         {attemptStatus === "COMPLETED" && attemptId ? (
           <div className="space-y-4">
             <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4">
@@ -598,10 +628,16 @@ export default function DirectSendPage() {
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs">
-              <span className="text-[var(--hira-ink-secondary)]">
-                Sender wallet
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs">
+              <div className="flex items-center gap-2">
+                <Wallet
+                  className="h-3.5 w-3.5 text-[var(--hira-accent)]"
+                  aria-hidden="true"
+                />
+                <span className="text-[var(--hira-ink-secondary)]">
+                  Sender wallet
+                </span>
+              </div>
               {isConnected && address ? (
                 <span className="tabular-money font-medium text-[var(--hira-ink)]">
                   {shortenAddress(address)}
@@ -1065,12 +1101,106 @@ export default function DirectSendPage() {
             )}
           </div>
         )}
-      </div>
+        </div>
 
-      <p className="mt-4 text-center text-xs text-[var(--hira-ink-muted)]">
-        Non-custodial on-chain settlement. Funds move directly to recipient and
-        are final.
-      </p>
+        <aside className="space-y-4 lg:col-span-5">
+          <section className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
+                Available Balance
+              </h2>
+              <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-ink-secondary)]">
+                {fromChainConfig?.shortName ?? `Chain ${fromChainId}`}
+              </span>
+            </div>
+
+            <div className="mt-4 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
+              <span className="block text-xs text-[var(--hira-ink-secondary)]">
+                Selected source asset ({selectedFromToken?.symbol ?? "Token"})
+              </span>
+              <span className="tabular-money mt-1 block text-2xl font-semibold text-[var(--hira-ink)]">
+                {!isConnected || !address
+                  ? "Connect wallet"
+                  : balanceLoading
+                    ? "Loading..."
+                    : sourceBalance !== undefined && selectedFromToken
+                      ? `${formatTokenAmount(sourceBalance, selectedFromToken.decimals, 4)} ${selectedFromToken.symbol}`
+                      : `0.00 ${selectedFromToken?.symbol ?? ""}`}
+              </span>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="flex-1"
+                onClick={openDeposit}
+              >
+                <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
+                Deposit
+              </Button>
+              <Link
+                href="/settings?tab=wallet"
+                className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+              >
+                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                {isEmbeddedWallet ? "Backup Key" : "Wallet"}
+              </Link>
+            </div>
+          </section>
+
+          <section className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
+            <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
+              Transfer Summary
+            </h2>
+
+            <dl className="mt-4 divide-y divide-[var(--hira-border)] text-xs">
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-[var(--hira-ink-secondary)]">Route</dt>
+                <dd className="font-medium text-[var(--hira-ink)]">
+                  {fromChainConfig?.shortName ?? fromChainId} to{" "}
+                  {toChainConfig?.shortName ?? toChainId}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-[var(--hira-ink-secondary)]">Asset pair</dt>
+                <dd className="tabular-money font-medium text-[var(--hira-ink)]">
+                  {selectedFromToken?.symbol ?? "Token"} to{" "}
+                  {selectedToToken?.symbol ?? "Token"}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-[var(--hira-ink-secondary)]">
+                  Hira platform fee
+                </dt>
+                <dd className="tabular-money font-semibold text-[var(--hira-accent-text)]">
+                  0.30% flat
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-[var(--hira-ink-secondary)]">
+                  Token approval
+                </dt>
+                <dd className="font-medium text-[var(--hira-ink)]">
+                  Exact amount only
+                </dd>
+              </div>
+            </dl>
+
+            <p className="mt-4 flex items-start gap-2 border-t border-[var(--hira-border)] pt-4 text-xs leading-relaxed text-[var(--hira-ink-muted)]">
+              <ShieldCheck
+                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]"
+                aria-hidden="true"
+              />
+              <span>
+                Non-custodial on-chain settlement. Funds move directly to the
+                recipient and generate an on-demand PDF receipt.
+              </span>
+            </p>
+          </section>
+        </aside>
+      </div>
     </div>
   );
 }

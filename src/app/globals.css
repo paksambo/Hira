@@ -266,6 +266,15 @@
   textarea:user-invalid {
     border-color: var(--destructive);
   }
+
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
 }
 
 .tabular-money {

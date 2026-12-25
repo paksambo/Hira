@@ -4,31 +4,36 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  ArrowDownToLine,
   ArrowLeftRight,
-  Bot,
   Briefcase,
   Check,
   Copy,
   FilePlus2,
   FileText,
+  KeyRound,
   LayoutGrid,
+  Loader2,
   LogOut,
   Menu,
   Plus,
   Receipt,
   Send,
   Settings,
+  ShieldCheck,
   Wallet,
   X,
 } from "lucide-react";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { DepositDialog } from "@/components/workspace/deposit-dialog";
 import {
   WorkspaceProvider,
   useWorkspace,
 } from "@/components/workspace/workspace-context";
 import type { UserMode } from "@/db/schema";
+import { formatShortWallet } from "@/lib/privy-wallet";
 import { cn } from "@/lib/utils";
 
 interface NavItem {
@@ -55,6 +60,7 @@ const TALENT_NAV_GROUPS: readonly NavGroup[] = [
     label: "Finance",
     items: [
       { label: "My Invoices", href: "/invoices", matchPath: "/invoices", icon: FileText },
+      { label: "Send Assets", href: "/send", matchPath: "/send", icon: Send },
       { label: "Transactions", href: "/transactions", matchPath: "/transactions", icon: ArrowLeftRight },
     ],
   },
@@ -78,9 +84,9 @@ const COMPANY_NAV_GROUPS: readonly NavGroup[] = [
   {
     label: "Finance",
     items: [
-      { label: "Direct Send", href: "/send", matchPath: "/send", icon: Send },
+      { label: "Send Assets", href: "/send", matchPath: "/send", icon: Send },
       { label: "Payables", href: "/invoices?tab=payables", matchPath: "/invoices", icon: FileText },
-      { label: "Transactions & Receipts", href: "/transactions", matchPath: "/transactions", icon: Receipt },
+      { label: "Transactions", href: "/transactions", matchPath: "/transactions", icon: Receipt },
     ],
   },
   {
@@ -91,14 +97,18 @@ const COMPANY_NAV_GROUPS: readonly NavGroup[] = [
   },
 ];
 
-function formatShortAddress(address: string): string {
-  if (!address || address.length < 10) return "Wallet pending";
-  return `${address.slice(0, 6)}...${address.slice(-4)}`;
-}
-
 function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
-  const { user, activeMode, setActiveMode, logout } = useWorkspace();
+  const {
+    user,
+    activeMode,
+    setActiveMode,
+    logout,
+    openDeposit,
+    isEmbeddedWallet,
+    exportPrivateKey,
+    exportingKey,
+  } = useWorkspace();
   const [copiedWallet, setCopiedWallet] = useState(false);
 
   const navGroups =
@@ -151,6 +161,11 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
     );
   }
 
+  const primaryCtaHref =
+    activeMode === "COMPANY" ? "/opportunities/new" : "/invoices/new";
+  const primaryCtaLabel =
+    activeMode === "COMPANY" ? "Post Opportunity" : "New Invoice";
+
   return (
     <div className="flex h-full flex-col">
       <div className="px-4 pt-5 pb-4">
@@ -158,31 +173,34 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
           href="/dashboard"
           aria-label="Hira dashboard"
           onClick={onNavigate}
-          className="inline-flex min-h-11 min-w-11 items-center"
+          className="inline-flex min-h-11 items-center"
         >
-          <HiraLogo size={32} priority />
+          <HiraLogo size={26} priority />
         </Link>
 
         <div
           role="group"
           aria-label="Workspace mode"
-          className="mt-3 grid grid-cols-2 gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-subtle)] p-1"
+          className="mt-3 grid grid-cols-2 gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-subtle)] p-1"
         >
           {renderModeButton("TALENT", "Talent")}
           {renderModeButton("COMPANY", "Company")}
         </div>
 
         <Link
-          href="/invoices/new"
+          href={primaryCtaHref}
           onClick={onNavigate}
           className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2.5 text-sm font-medium text-[var(--hira-cta-text)] transition-colors hover:bg-[var(--hira-cta-hover)]"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
-          New Invoice
+          {primaryCtaLabel}
         </Link>
       </div>
 
-      <nav aria-label="Workspace navigation" className="flex-1 overflow-y-auto px-3 py-2 space-y-4">
+      <nav
+        aria-label="Workspace navigation"
+        className="flex-1 overflow-y-auto px-3 py-2 space-y-4"
+      >
         {navGroups.map((group) => (
           <div key={group.label}>
             <p className="px-3 pb-1 text-[11px] font-semibold tracking-wider text-[var(--hira-ink-muted)] uppercase">
@@ -199,19 +217,29 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
                       onClick={onNavigate}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "flex min-h-11 items-center gap-3 rounded-[var(--hira-radius-control)] border-l-2 px-3 py-2 text-sm transition-colors",
+                        "flex min-h-11 items-center justify-between gap-2 rounded-[var(--hira-radius-control)] border px-3 py-2 text-sm transition-colors",
                         active
-                          ? "border-[var(--hira-ink)] bg-[var(--hira-subtle)] font-semibold text-[var(--hira-ink)]"
+                          ? "border-[var(--hira-border)] bg-[var(--hira-subtle)] font-semibold text-[var(--hira-ink)]"
                           : "border-transparent font-medium text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)]/70 hover:text-[var(--hira-ink)]"
                       )}
                     >
-                      <Icon
-                        className={cn(
-                          "h-4 w-4 shrink-0",
-                          active ? "text-[var(--hira-ink)]" : "text-[var(--hira-ink-muted)]"
-                        )}
-                      />
-                      <span className="truncate">{item.label}</span>
+                      <span className="flex min-w-0 items-center gap-3">
+                        <Icon
+                          className={cn(
+                            "h-4 w-4 shrink-0",
+                            active
+                              ? "text-[var(--hira-ink)]"
+                              : "text-[var(--hira-ink-muted)]"
+                          )}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {active ? (
+                        <span
+                          className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--hira-accent)]"
+                          aria-hidden="true"
+                        />
+                      ) : null}
                     </Link>
                   </li>
                 );
@@ -221,72 +249,99 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
         ))}
       </nav>
 
-      <div className="border-t border-[var(--hira-border)] p-4 space-y-2">
-        <button
-          type="button"
-          onClick={handleCopyWallet}
-          disabled={!user.walletAddress}
-          title={user.walletAddress || "Account address pending"}
-          className="flex min-h-11 w-full items-center justify-between gap-2 rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3 py-1.5 text-xs text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)] cursor-pointer disabled:cursor-default disabled:opacity-60"
-        >
-          <span className="flex items-center gap-2 min-w-0">
-            <Wallet className="h-3.5 w-3.5 shrink-0 text-[var(--hira-ink-muted)]" aria-hidden="true" />
-            <span className="tabular-money truncate font-medium">
-              {formatShortAddress(user.walletAddress)}
+      <div className="border-t border-[var(--hira-border)] p-3 space-y-2.5">
+        <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={handleCopyWallet}
+              disabled={!user.walletAddress}
+              title={user.walletAddress || "Account address pending"}
+              className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-[6px] px-1.5 text-xs text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)] disabled:cursor-default disabled:opacity-60"
+            >
+              <Wallet
+                className="h-3.5 w-3.5 shrink-0 text-[var(--hira-accent)]"
+                aria-hidden="true"
+              />
+              <span className="tabular-money truncate font-medium">
+                {formatShortWallet(user.walletAddress)}
+              </span>
+              {user.walletAddress ? (
+                copiedWallet ? (
+                  <Check
+                    className="h-3 w-3 shrink-0 text-[var(--hira-accent)]"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Copy
+                    className="h-3 w-3 shrink-0 text-[var(--hira-ink-muted)]"
+                    aria-hidden="true"
+                  />
+                )
+              ) : null}
+            </button>
+            <span className="shrink-0 rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--hira-ink-secondary)]">
+              {isEmbeddedWallet ? "Privy" : "Wallet"}
             </span>
-          </span>
-          {user.walletAddress ? (
-            copiedWallet ? (
-              <Check className="h-3.5 w-3.5 shrink-0 text-[var(--hira-accent)]" aria-hidden="true" />
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate?.();
+                openDeposit();
+              }}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
+            >
+              <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
+              Deposit
+            </button>
+
+            {isEmbeddedWallet ? (
+              <button
+                type="button"
+                disabled={exportingKey}
+                onClick={() => {
+                  onNavigate?.();
+                  void exportPrivateKey();
+                }}
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)] disabled:opacity-50"
+              >
+                {exportingKey ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                Key
+              </button>
             ) : (
-              <Copy className="h-3.5 w-3.5 shrink-0 text-[var(--hira-ink-muted)]" aria-hidden="true" />
-            )
-          ) : null}
-        </button>
-
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <Link
-            href="/settings?tab=agent"
-            onClick={onNavigate}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] px-2 font-medium text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
-          >
-            <Bot className="h-3.5 w-3.5 text-[var(--hira-ink-muted)]" aria-hidden="true" />
-            Connect Agent
-          </Link>
-
-          <Link
-            href="/settings?tab=telegram"
-            onClick={onNavigate}
-            title={
-              user.telegramConnected
-                ? "Telegram alerts connected"
-                : "Connect Telegram alerts"
-            }
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] px-2 text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
-          >
-            <span
-              className={cn(
-                "h-2 w-2 rounded-full",
-                user.telegramConnected
-                  ? "bg-[var(--hira-accent)]"
-                  : "bg-[var(--hira-indicator-idle)]"
-              )}
-              aria-hidden="true"
-            />
-            <span>Telegram</span>
-          </Link>
+              <Link
+                href="/settings?tab=wallet"
+                onClick={onNavigate}
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                Wallet
+              </Link>
+            )}
+          </div>
         </div>
 
-        <ThemeToggle variant="compact" className="w-full justify-start" />
-
-        <button
-          type="button"
-          onClick={() => void logout()}
-          className="flex min-h-11 w-full items-center gap-2 rounded-[var(--hira-radius-control)] px-2.5 py-2 text-xs font-medium text-[var(--hira-ink-secondary)] transition-colors hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)] cursor-pointer"
-        >
-          <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-          Sign out
-        </button>
+        <div className="grid grid-cols-2 gap-1.5">
+          <ThemeToggle
+            variant="compact"
+            className="w-full justify-center px-2"
+          />
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2 text-xs font-medium text-[var(--hira-ink-secondary)] transition-colors hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)] cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Sign out</span>
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -294,7 +349,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
 
 function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { activeMode } = useWorkspace();
+  const { activeMode, openDeposit } = useWorkspace();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const openTriggerRef = useRef<HTMLButtonElement>(null);
@@ -327,12 +382,18 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
         const first = focusables[0]!;
         const last = focusables[focusables.length - 1]!;
         if (event.shiftKey) {
-          if (document.activeElement === first || !drawerRef.current.contains(document.activeElement)) {
+          if (
+            document.activeElement === first ||
+            !drawerRef.current.contains(document.activeElement)
+          ) {
             event.preventDefault();
             last.focus();
           }
         } else {
-          if (document.activeElement === last || !drawerRef.current.contains(document.activeElement)) {
+          if (
+            document.activeElement === last ||
+            !drawerRef.current.contains(document.activeElement)
+          ) {
             event.preventDefault();
             first.focus();
           }
@@ -356,13 +417,11 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-dvh bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
 
-      {/* Desktop fixed 240px sidebar */}
       <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-[240px] lg:flex-col lg:border-r lg:border-[var(--hira-border)] lg:bg-[var(--hira-surface)]">
         <SidebarBody />
       </aside>
 
-      {/* Mobile top bar */}
-      <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 lg:hidden">
+      <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 lg:hidden">
         <div className="flex items-center gap-2.5">
           <button
             ref={openTriggerRef}
@@ -378,22 +437,31 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
           <Link
             href="/dashboard"
             aria-label="Hira dashboard"
-            className="inline-flex min-h-11 min-w-11 items-center"
+            className="inline-flex min-h-11 items-center"
           >
-            <HiraLogo size={28} />
+            <HiraLogo size={24} />
           </Link>
         </div>
 
-        <Link
-          href={activeMode === "COMPANY" ? "/opportunities/new" : "/invoices/new"}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
-        >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          {activeMode === "COMPANY" ? "Post Opportunity" : "New Invoice"}
-        </Link>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={openDeposit}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+          >
+            <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
+            Deposit
+          </button>
+          <Link
+            href={activeMode === "COMPANY" ? "/opportunities/new" : "/invoices/new"}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            {activeMode === "COMPANY" ? "Post" : "Invoice"}
+          </Link>
+        </div>
       </header>
 
-      {/* Mobile slide-over drawer */}
       {mobileOpen ? (
         <div
           id="workspace-mobile-drawer"
@@ -429,7 +497,6 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
         </div>
       ) : null}
 
-      {/* Main workspace content */}
       <div className="flex min-h-dvh flex-col lg:pl-[240px]">
         <main
           id="main-content"
@@ -445,12 +512,12 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
               <Link
                 href="/dashboard"
                 aria-label="Hira dashboard"
-                className="inline-flex min-h-11 min-w-11 items-center"
+                className="inline-flex min-h-11 items-center"
               >
-                <HiraLogo size={24} />
+                <HiraLogo size={22} />
               </Link>
               <p className="text-xs text-[var(--hira-ink-muted)]">
-                Hira Workspace · Non-custodial settlement at a flat 0.3% fee.
+                Non-custodial settlement at a flat 0.3% fee.
               </p>
             </div>
 
@@ -465,10 +532,10 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
                 Opportunities
               </Link>
               <Link
-                href="/settings"
+                href="/settings?tab=wallet"
                 className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
               >
-                Settings
+                Wallet &amp; Security
               </Link>
               <a
                 href="/skill.md"
@@ -480,6 +547,8 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
           </div>
         </footer>
       </div>
+
+      <DepositDialog />
     </div>
   );
 }

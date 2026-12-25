@@ -58,3 +58,10 @@ export function getChainConfig(chainId: number): ChainConfig | undefined {
 export function getExplorerTxUrl(chainId: SupportedChainId, txHash: string): string {
   return `${CHAINS[chainId].explorerUrl}/tx/${txHash}`;
 }
+
+export function getExplorerAddressUrl(
+  chainId: SupportedChainId,
+  address: string
+): string {
+  return `${CHAINS[chainId].explorerUrl}/address/${address}`;
+}

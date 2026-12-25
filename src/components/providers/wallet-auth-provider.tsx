@@ -50,8 +50,8 @@ export default function WalletAuthProvider({
             theme: isDark ? "dark" : "light",
             accentColor: isDark ? "#10B981" : "#047857",
             logo: isDark
-              ? "/brand/hira-icon-dark.svg"
-              : "/brand/hira-icon-light.svg",
+              ? "/brand/hira-logo-dark.svg"
+              : "/brand/hira-logo-light.svg",
             walletChainType: "ethereum-only",
           },
         }}

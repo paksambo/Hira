@@ -25,9 +25,9 @@ export function PublicFooter({ maxWidth = "5xl" }: PublicFooterProps) {
           <Link
             href="/"
             aria-label="Hira home"
-            className="inline-flex min-h-11 min-w-11 items-center"
+            className="inline-flex min-h-11 items-center"
           >
-            <HiraLogo size={28} />
+            <HiraLogo size={24} />
           </Link>
           <p className="text-xs text-[var(--hira-ink-muted)]">
             Non-custodial cross-border settlement at a flat 0.3% fee.

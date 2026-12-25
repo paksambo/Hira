@@ -198,13 +198,10 @@ function CheckoutShell({
             <Link
               href="/"
               aria-label="Hira home"
-              className="inline-flex min-h-11 min-w-11 items-center"
+              className="inline-flex min-h-11 items-center"
             >
-              <HiraLogo size={32} priority />
+              <HiraLogo size={26} priority />
             </Link>
-            <span className="hidden rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-ink-secondary)] sm:inline-flex">
-              Global Freelance Workspace
-            </span>
           </div>
 
           <div className="flex items-center gap-2">

@@ -4,16 +4,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
+  ArrowDownToLine,
   ArrowUpRight,
   Bot,
   Check,
   CheckCircle2,
   Copy,
   FilePlus2,
+  FileText,
+  KeyRound,
+  Loader2,
   Plus,
+  Receipt,
   RefreshCw,
   Send,
   ShieldCheck,
+  Wallet,
+  X,
 } from "lucide-react";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,6 +36,7 @@ import type {
   PaymentType,
 } from "@/db/schema";
 import { formatTokenAmount, toBigIntUnits } from "@/lib/money";
+import { formatShortWallet } from "@/lib/privy-wallet";
 import { getInvoiceStatusMeta } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
@@ -102,7 +110,17 @@ function sumUsdEquivalent6(invoices: readonly DashboardInvoice[]): bigint {
 }
 
 export default function DashboardPage() {
-  const { user, activeMode, getAccessToken } = useWorkspace();
+  const {
+    user,
+    activeMode,
+    getAccessToken,
+    openDeposit,
+    isEmbeddedWallet,
+    exportPrivateKey,
+    exportingKey,
+    walletActionError,
+    clearWalletActionError,
+  } = useWorkspace();
 
   const [createdInvoices, setCreatedInvoices] = useState<DashboardInvoice[]>([]);
   const [payables, setPayables] = useState<DashboardInvoice[]>([]);
@@ -113,6 +131,7 @@ export default function DashboardPage() {
   const [oppLoading, setOppLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+  const [copiedWallet, setCopiedWallet] = useState(false);
 
   const talentOppLoadedRef = useRef(false);
   const companyOppLoadedRef = useRef(false);
@@ -222,6 +241,17 @@ export default function DashboardPage() {
     }
   }
 
+  async function handleCopyAddress() {
+    if (!user.walletAddress) return;
+    try {
+      await navigator.clipboard.writeText(user.walletAddress);
+      setCopiedWallet(true);
+      setTimeout(() => setCopiedWallet(false), 1800);
+    } catch {
+      // Clipboard unavailable.
+    }
+  }
+
   const talentMetrics = useMemo(() => {
     const settled = createdInvoices.filter((i) => i.status === "COMPLETED");
     const pending = createdInvoices.filter(
@@ -287,42 +317,154 @@ export default function DashboardPage() {
           </h1>
           <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
             {activeMode === "COMPANY"
-              ? "Publish global bounties or contracts, settle payables, and download receipts."
-              : payoutChain && user.defaultPayoutToken
-                ? `Default payout: ${user.defaultPayoutToken} on ${payoutChain.name}`
-                : "Track active payment links, sequential milestones, and global remote work."}
+              ? "Publish global bounties or contracts, fund payouts, and download receipts."
+              : "Manage your Hira wallet, payment links, milestones, and curated remote work."}
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          {activeMode === "COMPANY" ? (
-            <>
-              <Link
-                href="/send"
-                className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-2 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
-              >
-                <Send className="h-4 w-4" aria-hidden="true" />
-                Direct Send
-              </Link>
-              <Link
-                href="/opportunities/new"
-                className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
-              >
-                <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-                Post Opportunity
-              </Link>
-            </>
-          ) : (
-            <Link
-              href="/invoices/new"
-              className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              New Invoice
-            </Link>
-          )}
-        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void loadDashboardData()}
+          disabled={loading}
+        >
+          <RefreshCw
+            className={cn("h-3.5 w-3.5", loading && "animate-spin")}
+            aria-hidden="true"
+          />
+          Refresh
+        </Button>
       </div>
+
+      <section
+        aria-label="Hira wallet actions"
+        className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5"
+      >
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] text-[var(--hira-accent-text)]">
+              <Wallet className="h-5 w-5" aria-hidden="true" />
+            </span>
+
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-display text-sm font-semibold text-[var(--hira-ink)]">
+                  Hira Wallet
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-status-paid-fg)]">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full bg-[var(--hira-accent)]"
+                    aria-hidden="true"
+                  />
+                  {isEmbeddedWallet ? "Privy Embedded" : "Connected Wallet"}
+                </span>
+                {payoutChain && user.defaultPayoutToken ? (
+                  <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-ink-secondary)]">
+                    {user.defaultPayoutToken} · {payoutChain.shortName}
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="mt-1 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyAddress()}
+                  disabled={!user.walletAddress}
+                  className="inline-flex items-center gap-1.5 text-xs text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                >
+                  <span className="tabular-money font-medium">
+                    {formatShortWallet(user.walletAddress)}
+                  </span>
+                  {copiedWallet ? (
+                    <Check
+                      className="h-3.5 w-3.5 text-[var(--hira-accent)]"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+            <Button variant="outline" size="sm" onClick={openDeposit}>
+              <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
+              Deposit
+            </Button>
+
+            <Link
+              href="/send"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
+            >
+              <Send className="h-4 w-4" aria-hidden="true" />
+              Send Assets
+            </Link>
+
+            {isEmbeddedWallet ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={exportingKey}
+                onClick={() => void exportPrivateKey()}
+              >
+                {exportingKey ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <KeyRound className="h-4 w-4" aria-hidden="true" />
+                )}
+                Backup Key
+              </Button>
+            ) : (
+              <Link
+                href="/settings?tab=wallet"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
+              >
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                Wallet Security
+              </Link>
+            )}
+
+            <Link
+              href={activeMode === "COMPANY" ? "/opportunities/new" : "/invoices/new"}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-xs font-medium text-[var(--hira-cta-text)] transition-colors hover:bg-[var(--hira-cta-hover)]"
+            >
+              {activeMode === "COMPANY" ? (
+                <>
+                  <FilePlus2 className="h-4 w-4" aria-hidden="true" />
+                  Post Opportunity
+                </>
+              ) : (
+                <>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  New Invoice
+                </>
+              )}
+            </Link>
+          </div>
+        </div>
+
+        {walletActionError ? (
+          <div
+            role="alert"
+            className="mt-4 flex items-center justify-between gap-3 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-3.5 py-2.5 text-xs text-[var(--hira-status-error-fg)]"
+          >
+            <span className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {walletActionError}
+            </span>
+            <button
+              type="button"
+              onClick={clearWalletActionError}
+              aria-label="Dismiss wallet message"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] hover:bg-black/5"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
+      </section>
 
       {error ? (
         <div
@@ -346,46 +488,47 @@ export default function DashboardPage() {
 
       {activeMode === "TALENT" ? (
         <div className="grid grid-cols-12 gap-4">
-          {/* Card 1: 6 cols - Total Settled + Pending */}
-          <section className="col-span-12 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-                  Earnings Summary
-                </h2>
-                <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
-                  Flat 0.3% settlement fee across 5 networks
-                </p>
+          <section className="col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
+            <div>
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
+                    Earnings Summary
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
+                    Flat 0.3% settlement fee across 5 networks
+                  </p>
+                </div>
+                <Link
+                  href="/invoices"
+                  className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
+                >
+                  All invoices
+                </Link>
               </div>
-              <Link
-                href="/invoices"
-                className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
-              >
-                All invoices
-              </Link>
+
+              <div className="mt-5 grid grid-cols-2 gap-4">
+                <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4">
+                  <span className="block text-xs font-medium text-[var(--hira-status-paid-fg)]">
+                    Total Settled
+                  </span>
+                  <span className="tabular-money mt-1.5 block text-2xl font-semibold text-[var(--hira-ink)] sm:text-3xl">
+                    ${formatTokenAmount(talentMetrics.settledUsd6, 6, 2)}
+                  </span>
+                </div>
+
+                <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
+                  <span className="block text-xs font-medium text-[var(--hira-ink-secondary)]">
+                    Pending ({talentMetrics.activeCount})
+                  </span>
+                  <span className="tabular-money mt-1.5 block text-2xl font-semibold text-[var(--hira-ink)] sm:text-3xl">
+                    ${formatTokenAmount(talentMetrics.pendingUsd6, 6, 2)}
+                  </span>
+                </div>
+              </div>
             </div>
 
-            <div className="mt-6 grid grid-cols-2 gap-4">
-              <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4">
-                <span className="block text-xs font-medium text-[var(--hira-status-paid-fg)]">
-                  Total Settled
-                </span>
-                <span className="tabular-money mt-1.5 block text-2xl font-semibold text-[var(--hira-ink)] sm:text-3xl">
-                  ${formatTokenAmount(talentMetrics.settledUsd6, 6, 2)}
-                </span>
-              </div>
-
-              <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
-                <span className="block text-xs font-medium text-[var(--hira-ink-secondary)]">
-                  Pending ({talentMetrics.activeCount})
-                </span>
-                <span className="tabular-money mt-1.5 block text-2xl font-semibold text-[var(--hira-ink)] sm:text-3xl">
-                  ${formatTokenAmount(talentMetrics.pendingUsd6, 6, 2)}
-                </span>
-              </div>
-            </div>
-
-            <div className="mt-5 flex flex-wrap items-center gap-3">
+            <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-[var(--hira-border)] pt-4">
               <Link
                 href="/invoices/new"
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
@@ -402,8 +545,7 @@ export default function DashboardPage() {
             </div>
           </section>
 
-          {/* Card 2: 6 cols - Active Invoices & Sequential Milestones */}
-          <section className="col-span-12 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
+          <section className="col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
                 Active Invoices &amp; Milestones
@@ -416,88 +558,92 @@ export default function DashboardPage() {
               </Link>
             </div>
 
-            {loading ? (
-              <div className="mt-6 space-y-3">
-                <div className="h-14 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
-                <div className="h-14 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
-              </div>
-            ) : talentMetrics.activeList.length === 0 ? (
-              <div className="mt-6 rounded-[var(--hira-radius-control)] border border-dashed border-[var(--hira-border)] bg-[var(--hira-canvas)] p-5 text-center">
-                <p className="text-sm text-[var(--hira-ink-secondary)]">
-                  No active invoices awaiting payment.
-                </p>
-                <Link
-                  href="/invoices/new"
-                  className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  New Invoice
-                </Link>
-              </div>
-            ) : (
-              <ul className="mt-4 divide-y divide-[var(--hira-border)]">
-                {talentMetrics.activeList.map((inv) => {
-                  const chain = getChainConfig(inv.targetChainId);
-                  const totalMilestones = inv.milestones?.length ?? 1;
-                  const doneMilestones =
-                    inv.milestones?.filter((m) => m.status === "COMPLETED").length ?? 0;
+            <div className="mt-4 flex flex-1 flex-col justify-center">
+              {loading ? (
+                <div className="space-y-3">
+                  <div className="h-14 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
+                  <div className="h-14 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
+                </div>
+              ) : talentMetrics.activeList.length === 0 ? (
+                <div className="flex flex-1 flex-col items-center justify-center rounded-[var(--hira-radius-control)] border border-dashed border-[var(--hira-border)] bg-[var(--hira-canvas)] p-6 text-center">
+                  <p className="text-sm text-[var(--hira-ink-secondary)]">
+                    No active invoices awaiting payment.
+                  </p>
+                  <Link
+                    href="/invoices/new"
+                    className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    New Invoice
+                  </Link>
+                </div>
+              ) : (
+                <ul className="divide-y divide-[var(--hira-border)]">
+                  {talentMetrics.activeList.map((inv) => {
+                    const chain = getChainConfig(inv.targetChainId);
+                    const totalMilestones = inv.milestones?.length ?? 1;
+                    const doneMilestones =
+                      inv.milestones?.filter((m) => m.status === "COMPLETED").length ?? 0;
 
-                  return (
-                    <li
-                      key={inv.id}
-                      className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1 last:pb-0"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <Link
-                          href={`/pay/${inv.slug}`}
-                          className="block truncate text-sm font-medium text-[var(--hira-ink)] hover:underline"
-                        >
-                          {inv.title}
-                        </Link>
-                        <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
-                          {inv.paymentType === "MILESTONE"
-                            ? `Milestone ${Math.min(doneMilestones + 1, totalMilestones)} of ${totalMilestones}`
-                            : "Full payment"}{" "}
-                          · {chain?.shortName ?? `Chain ${inv.targetChainId}`}
-                        </p>
-                      </div>
+                    return (
+                      <li
+                        key={inv.id}
+                        className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <Link
+                            href={`/pay/${inv.slug}`}
+                            className="block truncate text-sm font-medium text-[var(--hira-ink)] hover:underline"
+                          >
+                            {inv.title}
+                          </Link>
+                          <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
+                            {inv.paymentType === "MILESTONE"
+                              ? `Milestone ${Math.min(doneMilestones + 1, totalMilestones)} of ${totalMilestones}`
+                              : "Full payment"}{" "}
+                            · {chain?.shortName ?? `Chain ${inv.targetChainId}`}
+                          </p>
+                        </div>
 
-                      <div className="flex items-center gap-2.5">
-                        <span className="tabular-money text-sm font-semibold text-[var(--hira-ink)]">
-                          {formatTokenAmount(
-                            inv.totalAmountUnits,
-                            inv.targetTokenDecimals,
-                            2
-                          )}{" "}
-                          {inv.targetTokenSymbol}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyPayLink(inv.slug)}
-                          className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)] cursor-pointer"
-                        >
-                          {copiedSlug === inv.slug ? (
-                            <>
-                              <Check className="h-3.5 w-3.5 text-[var(--hira-accent)]" aria-hidden="true" />
-                              Copied
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                              Copy Link
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+                        <div className="flex items-center gap-2.5">
+                          <span className="tabular-money text-sm font-semibold text-[var(--hira-ink)]">
+                            {formatTokenAmount(
+                              inv.totalAmountUnits,
+                              inv.targetTokenDecimals,
+                              2
+                            )}{" "}
+                            {inv.targetTokenSymbol}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyPayLink(inv.slug)}
+                            className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)] cursor-pointer"
+                          >
+                            {copiedSlug === inv.slug ? (
+                              <>
+                                <Check
+                                  className="h-3.5 w-3.5 text-[var(--hira-accent)]"
+                                  aria-hidden="true"
+                                />
+                                Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                                Copy Link
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
           </section>
 
-          {/* Card 3: 7 cols - Fresh Opportunities Preview */}
-          <section className="col-span-12 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-7">
+          <section className="col-span-12 flex flex-col rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-7">
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
                 Curated Global Opportunities
@@ -516,7 +662,7 @@ export default function DashboardPage() {
                 <div className="h-16 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
               </div>
             ) : opportunities.length === 0 ? (
-              <div className="mt-5 rounded-[var(--hira-radius-control)] border border-dashed border-[var(--hira-border)] bg-[var(--hira-canvas)] p-5 text-center">
+              <div className="mt-5 flex flex-1 flex-col items-center justify-center rounded-[var(--hira-radius-control)] border border-dashed border-[var(--hira-border)] bg-[var(--hira-canvas)] p-6 text-center">
                 <p className="text-sm text-[var(--hira-ink-secondary)]">
                   No active opportunities match the feed right now. Browse all listings or check back later.
                 </p>
@@ -592,44 +738,61 @@ export default function DashboardPage() {
             )}
           </section>
 
-          {/* Card 4: 5 cols - Recent Settlements, Telegram & Agent Status */}
-          <section className="col-span-12 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-5">
-            <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-              Settlement &amp; Alert Pulse
-            </h2>
+          <section className="col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-5">
+            <div>
+              <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
+                Workspace &amp; Security Pulse
+              </h2>
 
-            <div className="mt-4 space-y-2.5">
-              <Link
-                href="/settings?tab=telegram"
-                className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs hover:bg-[var(--hira-subtle)]"
-              >
-                <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
-                  <span
-                    className={cn(
-                      "h-2 w-2 rounded-full",
-                      user.telegramConnected
-                        ? "bg-[var(--hira-accent)]"
-                        : "bg-[var(--hira-indicator-idle)]"
-                    )}
-                    aria-hidden="true"
-                  />
-                  Telegram Alerts
-                </span>
-                <span className="text-[var(--hira-ink-secondary)]">
-                  {user.telegramConnected ? "Connected" : "Set up"}
-                </span>
-              </Link>
+              <div className="mt-4 space-y-2.5">
+                <Link
+                  href="/settings?tab=wallet"
+                  className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs hover:bg-[var(--hira-subtle)]"
+                >
+                  <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
+                    <KeyRound
+                      className="h-3.5 w-3.5 text-[var(--hira-accent)]"
+                      aria-hidden="true"
+                    />
+                    {isEmbeddedWallet ? "Privy Key Backup" : "Wallet Security"}
+                  </span>
+                  <span className="text-[var(--hira-ink-secondary)]">
+                    {isEmbeddedWallet ? "Export key" : "Manage"}
+                  </span>
+                </Link>
 
-              <Link
-                href="/settings?tab=agent"
-                className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs hover:bg-[var(--hira-subtle)]"
-              >
-                <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
-                  <Bot className="h-3.5 w-3.5 text-[var(--hira-ink-muted)]" aria-hidden="true" />
-                  Connect Your AI Agent
-                </span>
-                <span className="text-[var(--hira-ink-secondary)]">SKILL.md</span>
-              </Link>
+                <Link
+                  href="/settings?tab=telegram"
+                  className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs hover:bg-[var(--hira-subtle)]"
+                >
+                  <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
+                    <span
+                      className={cn(
+                        "h-2 w-2 rounded-full",
+                        user.telegramConnected
+                          ? "bg-[var(--hira-accent)]"
+                          : "bg-[var(--hira-indicator-idle)]"
+                      )}
+                      aria-hidden="true"
+                    />
+                    Telegram Alerts
+                  </span>
+                  <span className="text-[var(--hira-ink-secondary)]">
+                    {user.telegramConnected ? "Connected" : "Set up"}
+                  </span>
+                </Link>
+
+                <Link
+                  href="/settings?tab=agent"
+                  className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs hover:bg-[var(--hira-subtle)]"
+                >
+                  <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
+                    <Bot className="h-3.5 w-3.5 text-[var(--hira-ink-muted)]" aria-hidden="true" />
+                    Connect Your AI Agent
+                  </span>
+                  <span className="text-[var(--hira-ink-secondary)]">SKILL.md</span>
+                </Link>
+              </div>
             </div>
 
             <div className="mt-5 border-t border-[var(--hira-border)] pt-4">
@@ -639,18 +802,18 @@ export default function DashboardPage() {
                 </h3>
                 <Link
                   href="/transactions"
-                  className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                  className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
                 >
                   History
                 </Link>
               </div>
 
               {talentMetrics.settledList.length === 0 ? (
-                <p className="mt-3 text-xs text-[var(--hira-ink-muted)]">
+                <p className="mt-2 text-xs text-[var(--hira-ink-muted)]">
                   Completed invoices will appear here with downloadable receipts.
                 </p>
               ) : (
-                <ul className="mt-3 space-y-2.5">
+                <ul className="mt-2.5 space-y-2.5">
                   {talentMetrics.settledList.map((inv) => (
                     <li
                       key={inv.id}
@@ -679,74 +842,106 @@ export default function DashboardPage() {
           </section>
         </div>
       ) : (
-        /* COMPANY MODE: 4 Adaptive Bento Cards */
         <div className="grid grid-cols-12 gap-4">
-          {/* Card 1: 6 cols - Quick Direct Send Launcher + Post Bounty/Contract */}
-          <section className="col-span-12 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
-            <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-              Payout &amp; Hiring Launcher
-            </h2>
-            <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
-              Send cross-border contractor payouts or publish a verified bounty.
-            </p>
+          <section className="col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
+                    30-Day Disbursements
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
+                    Non-custodial payouts at a flat 0.3% fee
+                  </p>
+                </div>
+                <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-ink-secondary)]">
+                  <span className="tabular-money">{companyMetrics.activeBridging}</span> in progress
+                </span>
+              </div>
 
-            <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Link
-                href="/send"
-                className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-3 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
-              >
-                <Send className="h-4 w-4" aria-hidden="true" />
-                Direct Send
-              </Link>
+              <div className="mt-5 grid grid-cols-2 gap-4">
+                <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4">
+                  <span className="block text-xs font-medium text-[var(--hira-status-paid-fg)]">
+                    Disbursed (30d)
+                  </span>
+                  <span className="tabular-money mt-1.5 block text-2xl font-semibold text-[var(--hira-ink)] sm:text-3xl">
+                    ${formatTokenAmount(companyMetrics.disbursed30dUsd6, 6, 2)}
+                  </span>
+                </div>
 
-              <Link
-                href="/opportunities/new"
-                className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-3 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
-              >
-                <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-                Post Opportunity
-              </Link>
+                <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
+                  <span className="block text-xs font-medium text-[var(--hira-ink-secondary)]">
+                    Pending Payables
+                  </span>
+                  <span className="tabular-money mt-1.5 block text-2xl font-semibold text-[var(--hira-ink)] sm:text-3xl">
+                    ${formatTokenAmount(companyMetrics.pendingUsd6, 6, 2)}
+                  </span>
+                </div>
+              </div>
             </div>
 
-            <p className="mt-4 text-xs text-[var(--hira-ink-muted)]">
-              Non-custodial settlement directly from your wallet at a flat 0.3% fee.
-            </p>
+            <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-[var(--hira-border)] pt-4">
+              <Link
+                href="/transactions"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+              >
+                <Receipt className="h-3.5 w-3.5" aria-hidden="true" />
+                Audit Trail &amp; PDF Receipts
+              </Link>
+            </div>
           </section>
 
-          {/* Card 2: 6 cols - 30-Day Disbursed + Active Bridging */}
-          <section className="col-span-12 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
-            <div className="flex items-center justify-between gap-3">
+          <section className="col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
+            <div>
               <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-                30-Day Disbursements
+                Payout &amp; Hiring Shortcuts
               </h2>
-              <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-ink-secondary)]">
-                <span className="tabular-money">{companyMetrics.activeBridging}</span> in progress
-              </span>
+              <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
+                Fund your wallet, pay contractors, or publish a verified role.
+              </p>
+
+              <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Link
+                  href="/send"
+                  className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-3 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+                >
+                  <Send className="h-4 w-4" aria-hidden="true" />
+                  Send Assets
+                </Link>
+
+                <Link
+                  href="/opportunities/new"
+                  className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-3 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                >
+                  <FilePlus2 className="h-4 w-4" aria-hidden="true" />
+                  Post Opportunity
+                </Link>
+
+                <Link
+                  href="/invoices?tab=payables"
+                  className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-4 py-3 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                >
+                  <FileText className="h-4 w-4" aria-hidden="true" />
+                  Open Payables
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={openDeposit}
+                  className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-4 py-3 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                >
+                  <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
+                  Deposit Funds
+                </button>
+              </div>
             </div>
 
-            <div className="mt-6 grid grid-cols-2 gap-4">
-              <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4">
-                <span className="block text-xs font-medium text-[var(--hira-status-paid-fg)]">
-                  Disbursed (30d)
-                </span>
-                <span className="tabular-money mt-1.5 block text-2xl font-semibold text-[var(--hira-ink)] sm:text-3xl">
-                  ${formatTokenAmount(companyMetrics.disbursed30dUsd6, 6, 2)}
-                </span>
-              </div>
-
-              <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
-                <span className="block text-xs font-medium text-[var(--hira-ink-secondary)]">
-                  Pending Payables
-                </span>
-                <span className="tabular-money mt-1.5 block text-2xl font-semibold text-[var(--hira-ink)] sm:text-3xl">
-                  ${formatTokenAmount(companyMetrics.pendingUsd6, 6, 2)}
-                </span>
-              </div>
-            </div>
+            <p className="mt-5 border-t border-[var(--hira-border)] pt-4 text-xs text-[var(--hira-ink-muted)]">
+              Direct non-custodial transfers settle straight to the recipient wallet with downloadable PDF receipts.
+            </p>
           </section>
 
-          {/* Card 3: 7 cols - Pending Payables & Active Bounties */}
-          <section className="col-span-12 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-7">
+          <section className="col-span-12 flex flex-col rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-7">
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
                 Pending Payables &amp; Active Roles
@@ -766,7 +961,7 @@ export default function DashboardPage() {
               </div>
             ) : companyMetrics.pendingList.length === 0 &&
               myOpportunities.length === 0 ? (
-              <div className="mt-5 rounded-[var(--hira-radius-control)] border border-dashed border-[var(--hira-border)] bg-[var(--hira-canvas)] p-5 text-center">
+              <div className="mt-5 flex flex-1 flex-col items-center justify-center rounded-[var(--hira-radius-control)] border border-dashed border-[var(--hira-border)] bg-[var(--hira-canvas)] p-6 text-center">
                 <p className="text-sm text-[var(--hira-ink-secondary)]">
                   No open payables or posted roles yet.
                 </p>
@@ -782,36 +977,36 @@ export default function DashboardPage() {
                 {companyMetrics.pendingList.map((inv) => {
                   const badge = getInvoiceStatusMeta(inv.status);
                   return (
-                  <li
-                    key={inv.id}
-                    className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1 last:pb-0"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-[var(--hira-ink)]">
-                        {inv.title}
-                      </p>
-                      <StatusBadge tone={badge.tone} className="mt-1 px-2 text-[11px]">
-                        {badge.label}
-                      </StatusBadge>
-                    </div>
+                    <li
+                      key={inv.id}
+                      className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1 last:pb-0"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-[var(--hira-ink)]">
+                          {inv.title}
+                        </p>
+                        <StatusBadge tone={badge.tone} className="mt-1 px-2 text-[11px]">
+                          {badge.label}
+                        </StatusBadge>
+                      </div>
 
-                    <div className="flex items-center gap-3">
-                      <span className="tabular-money text-sm font-semibold text-[var(--hira-ink)]">
-                        {formatTokenAmount(
-                          inv.totalAmountUnits,
-                          inv.targetTokenDecimals,
-                          2
-                        )}{" "}
-                        {inv.targetTokenSymbol}
-                      </span>
-                      <Link
-                        href={`/pay/${inv.slug}`}
-                        className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-1.5 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
-                      >
-                        Review &amp; Pay
-                      </Link>
-                    </div>
-                  </li>
+                      <div className="flex items-center gap-3">
+                        <span className="tabular-money text-sm font-semibold text-[var(--hira-ink)]">
+                          {formatTokenAmount(
+                            inv.totalAmountUnits,
+                            inv.targetTokenDecimals,
+                            2
+                          )}{" "}
+                          {inv.targetTokenSymbol}
+                        </span>
+                        <Link
+                          href={`/pay/${inv.slug}`}
+                          className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-1.5 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
+                        >
+                          Review &amp; Pay
+                        </Link>
+                      </div>
+                    </li>
                   );
                 })}
                 {myOpportunities.map((opp) => (
@@ -847,55 +1042,94 @@ export default function DashboardPage() {
             )}
           </section>
 
-          {/* Card 4: 5 cols - Latest Receipts & Unlocked Handovers */}
-          <section className="col-span-12 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-5">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-                Receipts &amp; Deliverables
-              </h2>
-              <Link
-                href="/transactions"
-                className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
-              >
-                All receipts
-              </Link>
+          <section className="col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-5">
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
+                  Receipts &amp; Deliverables
+                </h2>
+                <Link
+                  href="/transactions"
+                  className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
+                >
+                  All receipts
+                </Link>
+              </div>
+
+              {companyMetrics.settledList.length === 0 ? (
+                <p className="mt-3 text-sm text-[var(--hira-ink-muted)]">
+                  Settled payouts will appear here with unlocked deliverable links
+                  and PDF receipts.
+                </p>
+              ) : (
+                <ul className="mt-3 divide-y divide-[var(--hira-border)]">
+                  {companyMetrics.settledList.map((inv) => (
+                    <li
+                      key={inv.id}
+                      className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-0"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-[var(--hira-ink)]">
+                          {inv.title}
+                        </p>
+                        <p className="tabular-money text-xs text-[var(--hira-ink-muted)]">
+                          {formatTokenAmount(
+                            inv.totalAmountUnits,
+                            inv.targetTokenDecimals,
+                            2
+                          )}{" "}
+                          {inv.targetTokenSymbol}
+                        </p>
+                      </div>
+                      <Link
+                        href={`/pay/${inv.slug}`}
+                        className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-3 py-1.5 text-xs font-medium text-[var(--hira-status-paid-fg)]"
+                      >
+                        Unlocked
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
-            {companyMetrics.settledList.length === 0 ? (
-              <p className="mt-4 text-sm text-[var(--hira-ink-muted)]">
-                Settled payouts will appear here with unlocked deliverable links
-                and PDF receipts.
-              </p>
-            ) : (
-              <ul className="mt-4 divide-y divide-[var(--hira-border)]">
-                {companyMetrics.settledList.map((inv) => (
-                  <li
-                    key={inv.id}
-                    className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-0"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-[var(--hira-ink)]">
-                        {inv.title}
-                      </p>
-                      <p className="tabular-money text-xs text-[var(--hira-ink-muted)]">
-                        {formatTokenAmount(
-                          inv.totalAmountUnits,
-                          inv.targetTokenDecimals,
-                          2
-                        )}{" "}
-                        {inv.targetTokenSymbol}
-                      </p>
-                    </div>
-                    <Link
-                      href={`/pay/${inv.slug}`}
-                      className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-3 py-1.5 text-xs font-medium text-[var(--hira-status-paid-fg)]"
-                    >
-                      Unlocked
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <div className="mt-5 space-y-2 border-t border-[var(--hira-border)] pt-4">
+              <Link
+                href="/settings?tab=wallet"
+                className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2 text-xs hover:bg-[var(--hira-subtle)]"
+              >
+                <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
+                  <KeyRound
+                    className="h-3.5 w-3.5 text-[var(--hira-accent)]"
+                    aria-hidden="true"
+                  />
+                  {isEmbeddedWallet ? "Privy Key Backup" : "Wallet Security"}
+                </span>
+                <span className="text-[var(--hira-ink-secondary)]">
+                  {isEmbeddedWallet ? "Export key" : "Manage"}
+                </span>
+              </Link>
+              <Link
+                href="/settings?tab=telegram"
+                className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2 text-xs hover:bg-[var(--hira-subtle)]"
+              >
+                <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
+                  <span
+                    className={cn(
+                      "h-2 w-2 rounded-full",
+                      user.telegramConnected
+                        ? "bg-[var(--hira-accent)]"
+                        : "bg-[var(--hira-indicator-idle)]"
+                    )}
+                    aria-hidden="true"
+                  />
+                  Telegram Alerts
+                </span>
+                <span className="text-[var(--hira-ink-secondary)]">
+                  {user.telegramConnected ? "Connected" : "Set up"}
+                </span>
+              </Link>
+            </div>
           </section>
         </div>
       )}

@@ -815,9 +815,9 @@ function OpportunityDetailInner({
           <Link
             href="/"
             aria-label="Hira home"
-            className="inline-flex min-h-11 min-w-11 items-center"
+            className="inline-flex min-h-11 items-center"
           >
-            <HiraLogo size={32} priority />
+            <HiraLogo size={28} priority />
           </Link>
 
           <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 sm:gap-3">
