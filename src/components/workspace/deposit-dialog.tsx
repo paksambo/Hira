@@ -17,6 +17,7 @@ import QRCode from "qrcode";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { Select } from "@/components/ui/select";
+import { TokenIcon } from "@/components/ui/token-icon";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import {
   CHAIN_LIST,
@@ -232,8 +233,9 @@ export function DepositDialog() {
                 {acceptedTokens.map((token) => (
                   <span
                     key={token.address}
-                    className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-ink)]"
+                    className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-ink)]"
                   >
+                    <TokenIcon symbol={token.symbol} size={14} />
                     {token.symbol}
                   </span>
                 ))}

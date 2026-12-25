@@ -2,12 +2,13 @@ import {
   createConfig,
   getQuote as sdkGetQuote,
   getStatus as sdkGetStatus,
+  getToken as sdkGetToken,
   type LiFiStep,
   type QuoteRequestFromAmount,
   type QuoteRequestToAmount,
   type StatusResponse,
 } from "@lifi/sdk";
-import { isAddress } from "viem";
+import { encodeFunctionData, erc20Abi, isAddress } from "viem";
 import { isSupportedChainId, type SupportedChainId } from "@/config/chains";
 import { getTokenByAddress, type TokenConfig } from "@/config/tokens";
 import { applyFeeBps, toBigIntUnits } from "./money";
@@ -16,6 +17,8 @@ export const HIRA_PLATFORM_FEE_RATE = 0.003; // 0.3%
 export const HIRA_PLATFORM_FEE_BPS = 30;
 export const QUOTE_TTL_SECONDS = 45;
 export const MAX_PRICE_IMPACT_PCT = 2.0;
+export const DIRECT_TRANSFER_TOOL = "direct";
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 let lifiConfigured = false;
 
@@ -83,6 +86,10 @@ export interface LifiAdapterDeps {
   readonly getQuote?: (
     params: QuoteRequestFromAmount | QuoteRequestToAmount
   ) => Promise<LiFiStep>;
+  readonly getToken?: (
+    chainId: number,
+    tokenAddress: string
+  ) => Promise<{ priceUSD?: string }>;
   readonly getStatus?: (params: {
     txHash: string;
     fromChain: number;
@@ -225,12 +232,51 @@ function scaleSamePegAmount(
   return (targetUnits + divisor - 1n) / divisor;
 }
 
-function getIntegratorParams() {
+function isIntegratorFeeConfigError(err: unknown): boolean {
+  const msg =
+    err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  return /not configured for collecting fees|configure your fee wallet|integrator.*fee/i.test(
+    msg
+  );
+}
+
+function estimateCrossCurrencyFromUnits(params: {
+  readonly targetUnits: bigint;
+  readonly fromToken: TokenConfig;
+  readonly toToken: TokenConfig;
+  readonly fromPriceUsd: number;
+  readonly toPriceUsd: number;
+  readonly slippage: number;
+  readonly feeRate: number;
+}): bigint | null {
+  if (
+    !Number.isFinite(params.fromPriceUsd) ||
+    !Number.isFinite(params.toPriceUsd) ||
+    params.fromPriceUsd <= 0 ||
+    params.toPriceUsd <= 0
+  ) {
+    return null;
+  }
+
+  const targetHuman = Number(params.targetUnits) / 10 ** params.toToken.decimals;
+  if (!Number.isFinite(targetHuman) || targetHuman <= 0) return null;
+
+  const targetUsd = targetHuman * params.toPriceUsd;
+  // Buffer slightly above slippage + fee so first fallback quote clears toAmountMin.
+  const safetyMultiplier = 1 + params.slippage + params.feeRate + 0.005;
+  const estFromHuman = (targetUsd / params.fromPriceUsd) * safetyMultiplier;
+  const estUnitsNumber = Math.ceil(estFromHuman * 10 ** params.fromToken.decimals);
+  if (!Number.isFinite(estUnitsNumber) || estUnitsNumber <= 0) return null;
+
+  return BigInt(estUnitsNumber);
+}
+
+function getIntegratorParams(includeFee = true) {
   const integrator = process.env.LIFI_INTEGRATOR_ID?.trim() || "hira-workspace";
   const referrer = process.env.TREASURY_WALLET_ADDRESS?.trim();
   return {
     integrator,
-    fee: HIRA_PLATFORM_FEE_RATE,
+    ...(includeFee ? { fee: HIRA_PLATFORM_FEE_RATE } : {}),
     ...(referrer && isAddress(referrer) ? { referrer } : {}),
   };
 }
@@ -285,14 +331,59 @@ export async function getHiraQuote(
     };
   }
 
+  // Fast-path: Direct same-chain, same-token ERC-20 transfer.
+  // LI.FI rejects quotes where source and destination token on the same chain are identical.
+  if (
+    input.fromChainId === input.toChainId &&
+    fromToken.address.toLowerCase() === toToken.address.toLowerCase()
+  ) {
+    const directUnits = requestedToUnits ?? requestedFromUnits!;
+    const calldata = encodeFunctionData({
+      abi: erc20Abi,
+      functionName: "transfer",
+      args: [input.toAddress as `0x${string}`, directUnits],
+    });
+    const nowMs = (deps.now ?? Date.now)();
+    return {
+      ok: true,
+      quoteMode: requestedToUnits !== undefined ? "EXACT_OUTPUT" : "EXACT_INPUT",
+      routeKind: "SAME_CHAIN",
+      tool: DIRECT_TRANSFER_TOOL,
+      fromChainId: input.fromChainId,
+      toChainId: input.toChainId,
+      fromToken,
+      toToken,
+      fromAmountUnits: directUnits.toString(),
+      toAmountUnits: directUnits.toString(),
+      minAmountOutUnits: directUnits.toString(),
+      approvalAddress: ZERO_ADDRESS,
+      executionDurationSeconds: 15,
+      priceImpactPct: 0,
+      platformFeeBps: 0,
+      slippage: 0,
+      feeCosts: [],
+      gasCosts: [],
+      transactionRequest: {
+        to: fromToken.address,
+        data: calldata,
+        value: "0",
+        chainId: input.fromChainId,
+      },
+      expiresAt: new Date(nowMs + QUOTE_TTL_SECONDS * 1000).toISOString(),
+    };
+  }
+
   ensureLifiConfig();
-  const callQuote =
+  const rawCallQuote =
     deps.getQuote ??
     ((params: QuoteRequestFromAmount | QuoteRequestToAmount) =>
       sdkGetQuote(params as QuoteRequestFromAmount));
+  const callGetToken = deps.getToken ?? sdkGetToken;
 
   const slippage = getAllowedSlippage(fromToken, toToken);
-  const baseParams = {
+  let useIntegratorFee = true;
+
+  const buildBaseParams = (includeFee: boolean) => ({
     fromChain: input.fromChainId,
     fromToken: fromToken.address,
     fromAddress: input.fromAddress,
@@ -300,8 +391,28 @@ export async function getHiraQuote(
     toToken: toToken.address,
     toAddress: input.toAddress,
     slippage,
-    ...getIntegratorParams(),
-  };
+    ...getIntegratorParams(includeFee),
+  });
+
+  async function requestQuote(
+    amountParams: { toAmount: string } | { fromAmount: string }
+  ): Promise<LiFiStep> {
+    try {
+      return await rawCallQuote({
+        ...buildBaseParams(useIntegratorFee),
+        ...amountParams,
+      } as QuoteRequestFromAmount | QuoteRequestToAmount);
+    } catch (err) {
+      if (useIntegratorFee && isIntegratorFeeConfigError(err)) {
+        useIntegratorFee = false;
+        return await rawCallQuote({
+          ...buildBaseParams(false),
+          ...amountParams,
+        } as QuoteRequestFromAmount | QuoteRequestToAmount);
+      }
+      throw err;
+    }
+  }
 
   let step: LiFiStep | undefined;
   let quoteMode: QuoteMode =
@@ -309,25 +420,22 @@ export async function getHiraQuote(
 
   if (requestedToUnits !== undefined) {
     try {
-      step = await callQuote({
-        ...baseParams,
+      step = await requestQuote({
         toAmount: requestedToUnits.toString(),
       });
     } catch {
-      // Fallback to grossed-up exact-input quote for same-peg pairs when a bridge rejects toAmount.
+      // Fallback to grossed-up exact-input quote when LI.FI rejects toAmount.
       if (fromToken.peggedCurrency === toToken.peggedCurrency) {
-        const grossTarget = applyFeeBps(
-          requestedToUnits,
-          HIRA_PLATFORM_FEE_BPS
-        ).grossUnits;
+        const grossTarget = useIntegratorFee
+          ? applyFeeBps(requestedToUnits, HIRA_PLATFORM_FEE_BPS).grossUnits
+          : requestedToUnits;
         const fallbackFromUnits = scaleSamePegAmount(
           grossTarget,
           fromToken.decimals,
           toToken.decimals
         );
         try {
-          step = await callQuote({
-            ...baseParams,
+          step = await requestQuote({
             fromAmount: fallbackFromUnits.toString(),
           });
           quoteMode = "EXACT_INPUT_FALLBACK";
@@ -340,8 +448,7 @@ export async function getHiraQuote(
                 const adjustedFromUnits =
                   (fallbackFromUnits * requestedToUnits + minOut - 1n) / minOut;
                 try {
-                  const retryStep = await callQuote({
-                    ...baseParams,
+                  const retryStep = await requestQuote({
                     fromAmount: adjustedFromUnits.toString(),
                   });
                   step = retryStep;
@@ -356,12 +463,60 @@ export async function getHiraQuote(
         } catch {
           step = undefined;
         }
+      } else {
+        // Cross-currency exact-output fallback (e.g., USD <-> IDR) using live token USD pricing.
+        try {
+          const [fromInfo, toInfo] = await Promise.all([
+            callGetToken(fromToken.chainId, fromToken.address),
+            callGetToken(toToken.chainId, toToken.address),
+          ]);
+          const fromPriceUsd = Number(fromInfo.priceUSD ?? "");
+          const toPriceUsd = Number(toInfo.priceUSD ?? "");
+          const initialFromUnits = estimateCrossCurrencyFromUnits({
+            targetUnits: requestedToUnits,
+            fromToken,
+            toToken,
+            fromPriceUsd,
+            toPriceUsd,
+            slippage,
+            feeRate: useIntegratorFee ? HIRA_PLATFORM_FEE_RATE : 0,
+          });
+
+          if (initialFromUnits && initialFromUnits > 0n) {
+            step = await requestQuote({
+              fromAmount: initialFromUnits.toString(),
+            });
+            quoteMode = "EXACT_INPUT_FALLBACK";
+
+            if (step?.estimate) {
+              const minOut = toBigIntUnits(step.estimate.toAmountMin);
+              if (minOut < requestedToUnits) {
+                if (minOut > 0n && minOut * 100n >= requestedToUnits * 90n) {
+                  const scaled =
+                    (initialFromUnits * requestedToUnits + minOut - 1n) / minOut;
+                  const buffered = (scaled * 1005n + 999n) / 1000n;
+                  try {
+                    const retryStep = await requestQuote({
+                      fromAmount: buffered.toString(),
+                    });
+                    step = retryStep;
+                  } catch {
+                    step = undefined;
+                  }
+                } else {
+                  step = undefined;
+                }
+              }
+            }
+          }
+        } catch {
+          step = undefined;
+        }
       }
     }
   } else if (requestedFromUnits !== undefined) {
     try {
-      step = await callQuote({
-        ...baseParams,
+      step = await requestQuote({
         fromAmount: requestedFromUnits.toString(),
       });
     } catch {
@@ -427,7 +582,7 @@ export async function getHiraQuote(
     approvalAddress: step.estimate.approvalAddress,
     executionDurationSeconds: step.estimate.executionDuration,
     priceImpactPct,
-    platformFeeBps: HIRA_PLATFORM_FEE_BPS,
+    platformFeeBps: useIntegratorFee ? HIRA_PLATFORM_FEE_BPS : 0,
     slippage,
     feeCosts: step.estimate.feeCosts ?? [],
     gasCosts: step.estimate.gasCosts ?? [],

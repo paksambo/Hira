@@ -7,9 +7,11 @@ import {
 
 export function middleware(request: NextRequest) {
   const isProd = process.env.NODE_ENV === "production";
-  const isApiRoute = request.nextUrl.pathname.startsWith("/api/");
+  const pathname = request.nextUrl.pathname;
+  const isApiRoute = pathname.startsWith("/api/");
+  const allowTelegramMiniApp = pathname === "/tg" || pathname.startsWith("/tg/");
   const nonce = isApiRoute ? undefined : generateCspNonce();
-  const csp = buildContentSecurityPolicy(isProd, nonce);
+  const csp = buildContentSecurityPolicy(isProd, nonce, allowTelegramMiniApp);
 
   const requestHeaders = new Headers(request.headers);
   if (nonce) {
@@ -23,7 +25,10 @@ export function middleware(request: NextRequest) {
     },
   });
 
-  for (const header of buildSecurityHeaders(isProd, { nonce })) {
+  for (const header of buildSecurityHeaders(isProd, {
+    nonce,
+    allowTelegramMiniApp,
+  })) {
     response.headers.set(header.key, header.value);
   }
 

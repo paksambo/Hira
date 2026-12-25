@@ -202,3 +202,26 @@ export function getTokenBySymbol(
 export function isWhitelistedToken(chainId: number, address: string): boolean {
   return getTokenByAddress(chainId, address) !== undefined;
 }
+
+export function isRegionalToken(
+  tokenOrSymbol: Pick<TokenConfig, "peggedCurrency"> | string
+): boolean {
+  if (typeof tokenOrSymbol === "string") {
+    return tokenOrSymbol.toUpperCase() === "IDRX";
+  }
+  return tokenOrSymbol.peggedCurrency !== "USD";
+}
+
+export function formatTokenOptionLabel(token: TokenConfig): string {
+  if (token.peggedCurrency === "IDR") {
+    return `${token.symbol} (IDR - Indonesia)`;
+  }
+  return `${token.symbol} (USD)`;
+}
+
+export function getTokenCurrencyCaption(token: Pick<TokenConfig, "symbol" | "peggedCurrency">): string {
+  if (token.peggedCurrency === "IDR") {
+    return "Indonesian Rupiah stablecoin (auto-convertible from USD)";
+  }
+  return "US Dollar stablecoin";
+}

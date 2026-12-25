@@ -500,13 +500,13 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto flex w-full max-w-[1360px] flex-1 flex-col px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
+          className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
         >
           {children}
         </main>
 
         <footer className="border-t border-[var(--hira-border)] bg-[var(--hira-surface)]">
-          <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+          <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
             <div className="flex items-center gap-3">
               <Link
                 href="/dashboard"

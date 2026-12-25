@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { TokenIcon } from "@/components/ui/token-icon";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { getChainConfig } from "@/config/chains";
 import type {
@@ -363,7 +364,8 @@ export default function DashboardPage() {
                   {isEmbeddedWallet ? "Privy Embedded" : "Connected Wallet"}
                 </span>
                 {payoutChain && user.defaultPayoutToken ? (
-                  <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-vault-muted)]">
+                  <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-vault-muted)]">
+                    <TokenIcon symbol={user.defaultPayoutToken} size={14} />
                     {user.defaultPayoutToken} · {payoutChain.shortName}
                   </span>
                 ) : null}
@@ -392,7 +394,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:flex xl:flex-wrap xl:items-center">
             <button
               type="button"
               onClick={() => openDeposit()}
@@ -450,7 +452,7 @@ export default function DashboardPage() {
 
             <Link
               href={activeMode === "COMPANY" ? "/opportunities/new" : "/invoices/new"}
-              className="col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-white px-4 py-2 text-xs font-semibold text-[#0B0D0E] transition-colors hover:bg-zinc-200 sm:col-span-1"
+              className="col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-white px-4 py-2 text-xs font-semibold text-[#0B0D0E] transition-colors hover:bg-zinc-200 sm:col-span-2 xl:col-span-1"
             >
               {activeMode === "COMPANY" ? (
                 <>
@@ -511,7 +513,7 @@ export default function DashboardPage() {
       {activeMode === "TALENT" ? (
         <div className="grid grid-cols-12 gap-5">
           <section
-            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6"
+            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-6"
             style={{ "--stagger-index": 1 } as React.CSSProperties}
           >
             <div>
@@ -532,7 +534,7 @@ export default function DashboardPage() {
                 </Link>
               </div>
 
-              <div className="mt-5 grid grid-cols-2 gap-4">
+              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4">
                   <span className="block text-xs font-medium text-[var(--hira-status-paid-fg)]">
                     Total Settled
@@ -571,7 +573,7 @@ export default function DashboardPage() {
           </section>
 
           <section
-            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6"
+            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-6"
             style={{ "--stagger-index": 2 } as React.CSSProperties}
           >
             <div className="flex items-center justify-between gap-3">
@@ -634,11 +636,12 @@ export default function DashboardPage() {
                         </div>
 
                         <div className="flex items-center gap-2.5">
-                          <span className="tabular-money text-sm font-semibold text-[var(--hira-ink)]">
+                          <span className="tabular-money inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--hira-ink)]">
+                            <TokenIcon symbol={inv.targetTokenSymbol} size={16} />
                             {formatTokenAmount(
                               inv.totalAmountUnits,
                               inv.targetTokenDecimals,
-                              2
+                              inv.targetTokenSymbol === "IDRX" ? 0 : 2
                             )}{" "}
                             {inv.targetTokenSymbol}
                           </span>
@@ -672,7 +675,7 @@ export default function DashboardPage() {
           </section>
 
           <section
-            className="hira-card hira-bento-item col-span-12 flex flex-col rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-7"
+            className="hira-card hira-bento-item col-span-12 flex flex-col rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-7"
             style={{ "--stagger-index": 3 } as React.CSSProperties}
           >
             <div className="flex items-center justify-between gap-3">
@@ -770,7 +773,7 @@ export default function DashboardPage() {
           </section>
 
           <section
-            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-5"
+            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-5"
             style={{ "--stagger-index": 4 } as React.CSSProperties}
           >
             <div>
@@ -860,11 +863,12 @@ export default function DashboardPage() {
                         />
                         <span className="truncate">{inv.title}</span>
                       </span>
-                      <span className="tabular-money shrink-0 font-semibold text-[var(--hira-ink)]">
+                      <span className="tabular-money inline-flex shrink-0 items-center gap-1.5 font-semibold text-[var(--hira-ink)]">
+                        <TokenIcon symbol={inv.targetTokenSymbol} size={15} />
                         {formatTokenAmount(
                           inv.totalAmountUnits,
                           inv.targetTokenDecimals,
-                          2
+                          inv.targetTokenSymbol === "IDRX" ? 0 : 2
                         )}{" "}
                         {inv.targetTokenSymbol}
                       </span>
@@ -878,7 +882,7 @@ export default function DashboardPage() {
       ) : (
         <div className="grid grid-cols-12 gap-5">
           <section
-            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6"
+            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-6"
             style={{ "--stagger-index": 1 } as React.CSSProperties}
           >
             <div>
@@ -896,7 +900,7 @@ export default function DashboardPage() {
                 </span>
               </div>
 
-              <div className="mt-5 grid grid-cols-2 gap-4">
+              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4">
                   <span className="block text-xs font-medium text-[var(--hira-status-paid-fg)]">
                     Disbursed (30d)
@@ -929,7 +933,7 @@ export default function DashboardPage() {
           </section>
 
           <section
-            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6"
+            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-6"
             style={{ "--stagger-index": 2 } as React.CSSProperties}
           >
             <div>
@@ -982,7 +986,7 @@ export default function DashboardPage() {
           </section>
 
           <section
-            className="hira-card hira-bento-item col-span-12 flex flex-col rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-7"
+            className="hira-card hira-bento-item col-span-12 flex flex-col rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-7"
             style={{ "--stagger-index": 3 } as React.CSSProperties}
           >
             <div className="flex items-center justify-between gap-3">
@@ -1034,11 +1038,12 @@ export default function DashboardPage() {
                       </div>
 
                       <div className="flex items-center gap-3">
-                        <span className="tabular-money text-sm font-semibold text-[var(--hira-ink)]">
+                        <span className="tabular-money inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--hira-ink)]">
+                          <TokenIcon symbol={inv.targetTokenSymbol} size={16} />
                           {formatTokenAmount(
                             inv.totalAmountUnits,
                             inv.targetTokenDecimals,
-                            2
+                            inv.targetTokenSymbol === "IDRX" ? 0 : 2
                           )}{" "}
                           {inv.targetTokenSymbol}
                         </span>
@@ -1086,7 +1091,7 @@ export default function DashboardPage() {
           </section>
 
           <section
-            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-5"
+            className="hira-card hira-bento-item col-span-12 flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-5"
             style={{ "--stagger-index": 4 } as React.CSSProperties}
           >
             <div>

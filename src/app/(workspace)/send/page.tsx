@@ -39,6 +39,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { TokenIcon } from "@/components/ui/token-icon";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import {
   CHAIN_LIST,
@@ -49,11 +50,18 @@ import {
   type SupportedChainId,
 } from "@/config/chains";
 import {
+  formatTokenOptionLabel,
   getTokensForChain,
+  isRegionalToken,
   WHITELISTED_TOKENS,
   type TokenConfig,
 } from "@/config/tokens";
 import type { PaymentAttemptStatus } from "@/db/schema";
+import { useIdrxRate } from "@/hooks/use-idrx-rate";
+import {
+  formatQuotedExchangeRate,
+  formatUsdApproxFromIdrxUnits,
+} from "@/lib/fx";
 import { formatTokenAmount, parseTokenAmount } from "@/lib/money";
 import { buildPaymentTrackingMessage } from "@/lib/payment-verification";
 import { summarizePortfolio } from "@/lib/portfolio";
@@ -226,6 +234,7 @@ export default function ManageAssetsPage() {
   );
 
   const publicClient = usePublicClient({ chainId: fromChainId });
+  const { idrxPerUsd } = useIdrxRate(true);
 
   const [quote, setQuote] = useState<QuotePayload | null>(null);
   const [quoting, setQuoting] = useState(false);
@@ -906,10 +915,10 @@ export default function ManageAssetsPage() {
         ) : null}
       </section>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 xl:items-start">
         <section
           aria-label="Wallet assets list"
-          className="hira-card hira-bento-item rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-7"
+          className="hira-card hira-bento-item rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-7"
           style={{ "--stagger-index": 1 } as React.CSSProperties}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1045,20 +1054,20 @@ export default function ManageAssetsPage() {
                   <li
                     key={`${holding.token.chainId}:${holding.token.address}`}
                     className={cn(
-                      "flex flex-wrap items-center justify-between gap-3 py-3.5 transition-colors first:pt-2 last:pb-0",
-                      isSelectedSource && "rounded-[var(--hira-radius-control)] bg-[var(--hira-canvas)] px-3 -mx-3"
+                      "flex flex-wrap items-center justify-between gap-3 rounded-[var(--hira-radius-control)] px-3 py-3.5 -mx-3 transition-colors first:mt-1",
+                      isSelectedSource && "bg-[var(--hira-canvas)]"
                     )}
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <span
                         className={cn(
-                          "flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--hira-radius-control)] border text-xs font-bold",
+                          "flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--hira-radius-control)] border",
                           hasFunds
-                            ? "border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] text-[var(--hira-status-paid-fg)]"
-                            : "border-[var(--hira-border)] bg-[var(--hira-canvas)] text-[var(--hira-ink-secondary)]"
+                            ? "border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)]"
+                            : "border-[var(--hira-border)] bg-[var(--hira-canvas)]"
                         )}
                       >
-                        {holding.token.symbol}
+                        <TokenIcon symbol={holding.token.symbol} size={24} />
                       </span>
 
                       <div className="min-w-0">
@@ -1089,7 +1098,9 @@ export default function ManageAssetsPage() {
                         <span className="tabular-money block text-xs text-[var(--hira-ink-muted)]">
                           {holding.token.peggedCurrency === "USD"
                             ? `$${formatTokenAmount(holding.usdEquivalent6, 6, 2)}`
-                            : "IDR-pegged"}
+                            : holding.balanceUnits > 0n
+                              ? `~${formatUsdApproxFromIdrxUnits(holding.balanceUnits, holding.token.decimals, idrxPerUsd) ?? "$0.00"} USD (IDR)`
+                              : "IDR - Indonesia"}
                         </span>
                       </div>
 
@@ -1122,7 +1133,7 @@ export default function ManageAssetsPage() {
         <section
           ref={sendPanelRef}
           aria-label="Send or withdraw assets"
-          className="hira-card hira-bento-item rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-5 lg:sticky lg:top-6"
+          className="hira-card hira-bento-item rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-5 xl:sticky xl:top-6"
           style={{ "--stagger-index": 2 } as React.CSSProperties}
         >
           <div className="flex items-center justify-between gap-2 border-b border-[var(--hira-border)] pb-4">
@@ -1301,21 +1312,28 @@ export default function ManageAssetsPage() {
                   >
                     From asset
                   </label>
-                  <Select
-                    id="send-from-token"
-                    value={fromTokenAddress}
-                    onChange={(e) => {
-                      setFromTokenAddress(e.target.value);
-                      setQuote(null);
-                    }}
-                    className="mt-1.5"
-                  >
-                    {fromTokens.map((token) => (
-                      <option key={token.address} value={token.address}>
-                        {token.symbol}
-                      </option>
-                    ))}
-                  </Select>
+                  <div className="relative mt-1.5">
+                    {selectedFromToken ? (
+                      <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2">
+                        <TokenIcon symbol={selectedFromToken.symbol} size={18} />
+                      </span>
+                    ) : null}
+                    <Select
+                      id="send-from-token"
+                      value={fromTokenAddress}
+                      onChange={(e) => {
+                        setFromTokenAddress(e.target.value);
+                        setQuote(null);
+                      }}
+                      className="pl-9"
+                    >
+                      {fromTokens.map((token) => (
+                        <option key={token.address} value={token.address}>
+                          {formatTokenOptionLabel(token)}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
                 </div>
               </div>
 
@@ -1353,21 +1371,28 @@ export default function ManageAssetsPage() {
                   >
                     Recipient asset
                   </label>
-                  <Select
-                    id="send-to-token"
-                    value={toTokenAddress}
-                    onChange={(e) => {
-                      setToTokenAddress(e.target.value);
-                      setQuote(null);
-                    }}
-                    className="mt-1.5"
-                  >
-                    {toTokens.map((token) => (
-                      <option key={token.address} value={token.address}>
-                        {token.symbol}
-                      </option>
-                    ))}
-                  </Select>
+                  <div className="relative mt-1.5">
+                    {selectedToToken ? (
+                      <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2">
+                        <TokenIcon symbol={selectedToToken.symbol} size={18} />
+                      </span>
+                    ) : null}
+                    <Select
+                      id="send-to-token"
+                      value={toTokenAddress}
+                      onChange={(e) => {
+                        setToTokenAddress(e.target.value);
+                        setQuote(null);
+                      }}
+                      className="pl-9"
+                    >
+                      {toTokens.map((token) => (
+                        <option key={token.address} value={token.address}>
+                          {formatTokenOptionLabel(token)}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
                 </div>
               </div>
 
@@ -1520,21 +1545,46 @@ export default function ManageAssetsPage() {
                     <dl className="space-y-1.5 text-xs">
                       <div className="flex items-center justify-between">
                         <dt className="text-[var(--hira-ink-secondary)]">You send</dt>
-                        <dd className="tabular-money font-semibold text-[var(--hira-ink)]">
+                        <dd className="tabular-money inline-flex items-center gap-1.5 font-semibold text-[var(--hira-ink)]">
+                          <TokenIcon symbol={quote.fromToken.symbol} size={16} />
                           {formatTokenAmount(
                             quote.fromAmountUnits,
                             quote.fromToken.decimals,
-                            6
+                            isRegionalToken(quote.fromToken) ? 0 : 6
                           )}{" "}
                           {quote.fromToken.symbol}
                         </dd>
                       </div>
+                      {formatQuotedExchangeRate(
+                        quote.fromToken,
+                        quote.fromAmountUnits,
+                        quote.toToken,
+                        quote.toAmountUnits
+                      ) ? (
+                        <div className="flex items-center justify-between">
+                          <dt className="text-[var(--hira-ink-secondary)]">
+                            Conversion rate
+                          </dt>
+                          <dd className="tabular-money text-[var(--hira-ink)]">
+                            {formatQuotedExchangeRate(
+                              quote.fromToken,
+                              quote.fromAmountUnits,
+                              quote.toToken,
+                              quote.toAmountUnits
+                            )}
+                          </dd>
+                        </div>
+                      ) : null}
                       <div className="flex items-center justify-between">
                         <dt className="text-[var(--hira-ink-secondary)]">
-                          Hira fee (0.30%)
+                          {quote.tool === "direct"
+                            ? "Routing fee"
+                            : "Hira fee (0.30%)"}
                         </dt>
                         <dd className="text-[var(--hira-accent-text)] font-medium">
-                          Included in route
+                          {quote.tool === "direct"
+                            ? "Direct transfer (0%)"
+                            : "Included in route"}
                         </dd>
                       </div>
                       <div className="flex items-center justify-between">
@@ -1551,11 +1601,12 @@ export default function ManageAssetsPage() {
                         <dt className="text-[var(--hira-ink-secondary)]">
                           Minimum received
                         </dt>
-                        <dd className="tabular-money text-[var(--hira-ink)]">
+                        <dd className="tabular-money inline-flex items-center gap-1.5 text-[var(--hira-ink)]">
+                          <TokenIcon symbol={quote.toToken.symbol} size={16} />
                           {formatTokenAmount(
                             quote.minAmountOutUnits,
                             quote.toToken.decimals,
-                            6
+                            isRegionalToken(quote.toToken) ? 0 : 6
                           )}{" "}
                           {quote.toToken.symbol}
                         </dd>

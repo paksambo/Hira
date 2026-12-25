@@ -17,6 +17,10 @@ export interface SecurityHeaderOptions {
    * (preventing duplicate/conflicting CSP headers).
    */
   readonly includeCsp?: boolean;
+  /**
+   * Allow embedding inside Telegram Mini App webviews (only enabled for `/tg`).
+   */
+  readonly allowTelegramMiniApp?: boolean;
 }
 
 const SAFE_NONCE_REGEX = /^[A-Za-z0-9+/=_-]{16,128}$/;
@@ -34,9 +38,14 @@ export function generateCspNonce(): string {
   return btoa(binary);
 }
 
-function buildScriptSrcDirective(isProd: boolean, nonce?: string): string {
-  const trustedScriptOrigins =
-    "https://auth.privy.io https://challenges.cloudflare.com";
+function buildScriptSrcDirective(
+  isProd: boolean,
+  nonce?: string,
+  allowTelegramMiniApp = false
+): string {
+  const trustedScriptOrigins = allowTelegramMiniApp
+    ? "https://auth.privy.io https://challenges.cloudflare.com https://telegram.org"
+    : "https://auth.privy.io https://challenges.cloudflare.com";
 
   if (!isProd) {
     return `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${trustedScriptOrigins}`;
@@ -52,11 +61,12 @@ function buildScriptSrcDirective(isProd: boolean, nonce?: string): string {
 
 export function buildContentSecurityPolicy(
   isProd = process.env.NODE_ENV === "production",
-  nonce?: string
+  nonce?: string,
+  allowTelegramMiniApp = false
 ): string {
   const cspDirectives = [
     "default-src 'self'",
-    buildScriptSrcDirective(isProd, nonce),
+    buildScriptSrcDirective(isProd, nonce, allowTelegramMiniApp),
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://*.privy.io https://explorer-api.walletconnect.com https://*.walletconnect.com https://*.walletconnect.org",
     "font-src 'self' data:",
@@ -67,7 +77,9 @@ export function buildContentSecurityPolicy(
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    "frame-ancestors 'none'",
+    allowTelegramMiniApp
+      ? "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
+      : "frame-ancestors 'none'",
     ...(isProd ? ["upgrade-insecure-requests"] : []),
   ];
 
@@ -79,9 +91,12 @@ export function buildSecurityHeaders(
   options: SecurityHeaderOptions = {}
 ): SecurityHeader[] {
   const includeCsp = options.includeCsp ?? true;
+  const allowTelegramMiniApp = options.allowTelegramMiniApp ?? false;
 
   const headers: SecurityHeader[] = [
-    { key: "X-Frame-Options", value: "DENY" },
+    ...(allowTelegramMiniApp
+      ? []
+      : [{ key: "X-Frame-Options", value: "DENY" }]),
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
     {
@@ -100,7 +115,11 @@ export function buildSecurityHeaders(
   if (includeCsp) {
     headers.push({
       key: "Content-Security-Policy",
-      value: buildContentSecurityPolicy(isProd, options.nonce),
+      value: buildContentSecurityPolicy(
+        isProd,
+        options.nonce,
+        allowTelegramMiniApp
+      ),
     });
   }
 

@@ -22,12 +22,17 @@ import { Select } from "@/components/ui/select";
 import { SkipLink } from "@/components/ui/skip-link";
 import { Textarea } from "@/components/ui/textarea";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { TokenIcon } from "@/components/ui/token-icon";
 import { CHAIN_LIST, type SupportedChainId } from "@/config/chains";
 import {
+  formatTokenOptionLabel,
   getTokensForChain,
+  isRegionalToken,
   type SupportedTokenSymbol,
 } from "@/config/tokens";
 import type { OpportunityCategory, UserMode } from "@/db/schema";
+import { useIdrxRate } from "@/hooks/use-idrx-rate";
+import { formatUsdApproxFromIdrxInput } from "@/lib/fx";
 import { parseTokenAmount } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -38,7 +43,7 @@ function NewOpportunityShell({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
       <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <Link
             href="/"
             aria-label="Hira home"
@@ -61,7 +66,7 @@ function NewOpportunityShell({ children }: { children: React.ReactNode }) {
       <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
         {children}
       </main>
-      <PublicFooter maxWidth="4xl" />
+      <PublicFooter maxWidth="6xl" />
     </div>
   );
 }
@@ -101,6 +106,11 @@ function NewOpportunityInner() {
   const budgetRef = useRef<HTMLInputElement>(null);
 
   const availableTokens = getTokensForChain(chainId);
+  const isRegionalAsset = isRegionalToken(tokenSymbol);
+  const { idrxPerUsd } = useIdrxRate(isRegionalAsset);
+  const idrxUsdApprox = isRegionalAsset
+    ? formatUsdApproxFromIdrxInput(budgetAmount, idrxPerUsd)
+    : null;
 
   useEffect(() => {
     if (!ready) return;
@@ -607,22 +617,42 @@ function NewOpportunityInner() {
                 >
                   Asset
                 </label>
-                <Select
-                  id="opp-token"
-                  value={tokenSymbol}
-                  onChange={(e) =>
-                    setTokenSymbol(e.target.value as SupportedTokenSymbol)
-                  }
-                  className="mt-1.5 min-h-12"
-                >
-                  {availableTokens.map((token) => (
-                    <option key={token.symbol} value={token.symbol}>
-                      {token.symbol}
-                    </option>
-                  ))}
-                </Select>
+                <div className="relative mt-1.5">
+                  <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2">
+                    <TokenIcon symbol={tokenSymbol} size={18} />
+                  </span>
+                  <Select
+                    id="opp-token"
+                    value={tokenSymbol}
+                    onChange={(e) =>
+                      setTokenSymbol(e.target.value as SupportedTokenSymbol)
+                    }
+                    className="min-h-12 pl-9"
+                  >
+                    {availableTokens.map((token) => (
+                      <option key={token.symbol} value={token.symbol}>
+                        {formatTokenOptionLabel(token)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
               </div>
             </div>
+            {isRegionalAsset ? (
+              <p className="mt-2.5 text-xs text-[var(--hira-ink-secondary)]">
+                {idrxUsdApprox ? (
+                  <>
+                    Approx.{" "}
+                    <span className="tabular-money font-semibold text-[var(--hira-accent-text)]">
+                      {idrxUsdApprox} USD
+                    </span>{" "}
+                    ·{" "}
+                  </>
+                ) : null}
+                IDRX is pegged to Indonesian Rupiah. Global payers can still
+                settle using USDC, USDT, or DAI.
+              </p>
+            ) : null}
           </fieldset>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

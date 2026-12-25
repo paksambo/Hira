@@ -12,13 +12,19 @@ import {
   type Milestone,
 } from "@/db/schema";
 import { buildMilestoneHandoverAad, decryptHandover } from "@/lib/crypto";
-import { getTransferStatus, type TransferStatusResult } from "@/lib/lifi";
+import {
+  DIRECT_TRANSFER_TOOL,
+  getTransferStatus,
+  type TransferStatusResult,
+} from "@/lib/lifi";
 import { formatTokenAmount } from "@/lib/money";
 import {
   NOT_FOUND_GRACE_MS,
   STALE_PROCESSING_TTL_MS,
+  sumMatchingErc20Transfers,
   verifySettlementOutcome,
 } from "@/lib/payment-verification";
+import { getPublicClient } from "@/lib/rpc";
 import {
   checkDistributedRateLimit,
   getClientIp,
@@ -249,12 +255,85 @@ export async function GET(
       );
     }
 
-    const lifiStatus = await getTransferStatus({
-      txHash: attempt.sourceTxHash,
-      fromChainId: attempt.sourceChainId,
-      toChainId: invoice.targetChainId,
-      tool: attempt.lifiTool ?? undefined,
-    });
+    const isDirectTransfer =
+      attempt.lifiTool === DIRECT_TRANSFER_TOOL ||
+      (attempt.sourceChainId === invoice.targetChainId &&
+        attempt.sourceTokenAddress.toLowerCase() ===
+          invoice.targetTokenAddress.toLowerCase());
+
+    let lifiStatus: TransferStatusResult;
+    if (isDirectTransfer) {
+      const client = getPublicClient(invoice.targetChainId);
+      try {
+        const receipt = await client.getTransactionReceipt({
+          hash: attempt.sourceTxHash as `0x${string}`,
+        });
+        if (receipt.status !== "success") {
+          lifiStatus = {
+            status: "FAILED",
+            message: "Direct transfer transaction reverted on-chain.",
+          };
+        } else {
+          const delivered = sumMatchingErc20Transfers(
+            receipt.logs,
+            invoice.targetTokenAddress,
+            { to: invoice.recipientAddress }
+          );
+          lifiStatus = {
+            status: "COMPLETED",
+            destTxHash: attempt.sourceTxHash,
+            sending: {
+              chainId: attempt.sourceChainId,
+              txHash: attempt.sourceTxHash,
+              tokenAddress: attempt.sourceTokenAddress,
+              address: attempt.senderAddress,
+              amount: attempt.sourceAmountUnits,
+            },
+            receiving: {
+              chainId: invoice.targetChainId,
+              txHash: attempt.sourceTxHash,
+              tokenAddress: invoice.targetTokenAddress,
+              address: invoice.recipientAddress,
+              amount: delivered.total.toString(),
+            },
+          };
+        }
+      } catch (err) {
+        const name =
+          err && typeof err === "object" && "name" in err
+            ? String(err.name)
+            : "";
+        const msg =
+          err && typeof err === "object" && "message" in err
+            ? String(err.message).toLowerCase()
+            : "";
+        if (
+          name === "TransactionReceiptNotFoundError" ||
+          msg.includes("could not be found") ||
+          msg.includes("not found")
+        ) {
+          lifiStatus = {
+            status: "SUBMITTED",
+            message: "Waiting for on-chain block confirmation.",
+          };
+        } else {
+          return NextResponse.json(
+            {
+              error: "Unable to verify direct transfer receipt on RPC right now.",
+              code: "RPC_UNAVAILABLE",
+            },
+            { status: 503, headers: PRIVATE_BEARER_HEADERS }
+          );
+        }
+      }
+    } else {
+      lifiStatus = await getTransferStatus({
+        txHash: attempt.sourceTxHash,
+        fromChainId: attempt.sourceChainId,
+        toChainId: invoice.targetChainId,
+        tool: attempt.lifiTool ?? undefined,
+      });
+    }
 
     const currentAttempt = attempt;
     const currentMilestone = milestone;

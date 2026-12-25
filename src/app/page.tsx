@@ -4,6 +4,7 @@ import { HiraLogo } from "@/components/ui/hira-logo";
 import { PublicFooter } from "@/components/ui/public-footer";
 import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { TokenIcon } from "@/components/ui/token-icon";
 
 export default function HomePage() {
   return (
@@ -159,9 +160,22 @@ export default function HomePage() {
                   className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-promo-accent)]"
                   aria-hidden="true"
                 />
-                <span>
-                  Deposit, top up, or withdraw across USDC, USDT, DAI, and IDRX.
-                </span>
+                <div className="space-y-2">
+                  <span>
+                    Deposit, top up, or withdraw across supported stablecoins.
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(["USDC", "USDT", "DAI", "IDRX"] as const).map((sym) => (
+                      <span
+                        key={sym}
+                        className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--hira-vault-fg)]"
+                      >
+                        <TokenIcon symbol={sym} size={14} />
+                        {sym}
+                      </span>
+                    ))}
+                  </div>
+                </div>
               </li>
               <li className="flex items-start gap-2.5">
                 <Lock

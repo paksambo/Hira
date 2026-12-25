@@ -11,7 +11,8 @@
     "test": "vitest run",
     "db:push": "drizzle-kit push",
     "db:generate": "drizzle-kit generate",
-    "db:rls": "tsx scripts/apply-rls.ts"
+    "db:rls": "tsx scripts/apply-rls.ts",
+    "telegram:setup": "tsx scripts/setup-telegram-bot.ts"
   },
   "dependencies": {
     "@lifi/sdk": "^3.12.0",

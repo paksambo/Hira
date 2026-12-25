@@ -19,8 +19,10 @@ import { PublicFooter } from "@/components/ui/public-footer";
 import { Select } from "@/components/ui/select";
 import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { TokenIcon } from "@/components/ui/token-icon";
 import { CHAIN_LIST, type SupportedChainId } from "@/config/chains";
 import {
+  formatTokenOptionLabel,
   getTokensForChain,
   type SupportedTokenSymbol,
 } from "@/config/tokens";
@@ -520,21 +522,26 @@ function OnboardingInner() {
                 >
                   Settlement asset
                 </label>
-                <Select
-                  id="payout-asset"
-                  name="defaultPayoutToken"
-                  value={payoutToken}
-                  onChange={(e) =>
-                    setPayoutToken(e.target.value as SupportedTokenSymbol)
-                  }
-                  className="mt-1.5"
-                >
-                  {availableTokens.map((token) => (
-                    <option key={token.symbol} value={token.symbol}>
-                      {token.symbol}
-                    </option>
-                  ))}
-                </Select>
+                <div className="relative mt-1.5">
+                  <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2">
+                    <TokenIcon symbol={payoutToken} size={18} />
+                  </span>
+                  <Select
+                    id="payout-asset"
+                    name="defaultPayoutToken"
+                    value={payoutToken}
+                    onChange={(e) =>
+                      setPayoutToken(e.target.value as SupportedTokenSymbol)
+                    }
+                    className="pl-9"
+                  >
+                    {availableTokens.map((token) => (
+                      <option key={token.symbol} value={token.symbol}>
+                        {formatTokenOptionLabel(token)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
               </div>
             </div>
           </fieldset>

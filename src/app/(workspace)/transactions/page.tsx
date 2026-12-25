@@ -15,6 +15,7 @@ import {
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { TokenIcon } from "@/components/ui/token-icon";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { getChainConfig } from "@/config/chains";
 import type { InvoiceMode, MilestoneStatus, PaymentAttemptStatus, PaymentType } from "@/db/schema";
@@ -207,7 +208,10 @@ export default function TransactionsPage() {
             </button>
           ))}
 
-          <span className="mx-1 h-4 w-px bg-[var(--hira-border)]" aria-hidden="true" />
+          <span
+            className="mx-1 hidden h-4 w-px bg-[var(--hira-border)] sm:inline-block"
+            aria-hidden="true"
+          />
 
           {(["ALL", "COMPLETED", "ACTIVE", "FAILED"] as const).map((st) => (
             <button
@@ -349,7 +353,7 @@ export default function TransactionsPage() {
                             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                           )}
                         </span>
-                        <div className="min-w-0">
+                        <div className="min-w-0 max-w-[260px]">
                           <Link
                             href={`/pay/${tx.invoice.slug}`}
                             className="block truncate font-medium text-[var(--hira-ink)] hover:underline"
@@ -371,19 +375,27 @@ export default function TransactionsPage() {
                       </div>
                     </th>
 
-                    <td className="px-4 py-3.5 align-top max-md:block max-md:px-0 max-md:py-1.5">
+                    <td className="px-4 py-3.5 align-top whitespace-nowrap max-md:block max-md:px-0 max-md:py-1.5">
                       <span className="mr-2 text-xs font-medium text-[var(--hira-ink-muted)] md:hidden">
                         Amount:
                       </span>
-                      <span className="tabular-money font-semibold text-[var(--hira-ink)]">
+                      <span className="tabular-money inline-flex items-center gap-1.5 font-semibold text-[var(--hira-ink)]">
+                        <TokenIcon
+                          symbol={tx.invoice.targetTokenSymbol}
+                          size={16}
+                        />
                         {targetFormatted} {tx.invoice.targetTokenSymbol}
                       </span>
-                      <p className="tabular-money text-xs text-[var(--hira-ink-muted)]">
-                        Paid {sourceFormatted} {tx.sourceTokenSymbol}
+                      <p className="tabular-money mt-0.5 flex items-center gap-1 text-xs text-[var(--hira-ink-muted)]">
+                        <span>Paid</span>
+                        <TokenIcon symbol={tx.sourceTokenSymbol} size={13} />
+                        <span>
+                          {sourceFormatted} {tx.sourceTokenSymbol}
+                        </span>
                       </p>
                     </td>
 
-                    <td className="px-4 py-3.5 align-top text-xs text-[var(--hira-ink-secondary)] max-md:block max-md:px-0 max-md:py-1.5">
+                    <td className="px-4 py-3.5 align-top whitespace-nowrap text-xs text-[var(--hira-ink-secondary)] max-md:block max-md:px-0 max-md:py-1.5">
                       <span className="mr-2 font-medium text-[var(--hira-ink-muted)] md:hidden">
                         Route:
                       </span>

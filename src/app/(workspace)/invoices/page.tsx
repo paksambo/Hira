@@ -17,6 +17,7 @@ import {
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { TokenIcon } from "@/components/ui/token-icon";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { getChainConfig } from "@/config/chains";
 import type {
@@ -364,13 +365,14 @@ function InvoicesInner() {
                     </p>
                   </div>
 
-                  <div className="flex flex-col items-end gap-3 sm:flex-row sm:items-center">
-                    <div className="text-right">
-                      <span className="tabular-money block text-lg font-semibold text-[var(--hira-ink)]">
+                  <div className="flex w-full flex-wrap items-center justify-between gap-3 border-t border-[var(--hira-border)] pt-3 sm:w-auto sm:flex-nowrap sm:justify-end sm:border-t-0 sm:pt-0">
+                    <div className="text-left sm:text-right">
+                      <span className="tabular-money inline-flex items-center gap-1.5 text-lg font-semibold text-[var(--hira-ink)]">
+                        <TokenIcon symbol={inv.targetTokenSymbol} size={18} />
                         {formatTokenAmount(
                           inv.totalAmountUnits,
                           inv.targetTokenDecimals,
-                          2
+                          inv.targetTokenSymbol === "IDRX" ? 0 : 2
                         )}{" "}
                         {inv.targetTokenSymbol}
                       </span>

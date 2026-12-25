@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { TokenIcon } from "@/components/ui/token-icon";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import {
   CHAIN_LIST,
@@ -38,6 +39,7 @@ import {
   type SupportedChainId,
 } from "@/config/chains";
 import {
+  formatTokenOptionLabel,
   getTokensForChain,
   type SupportedTokenSymbol,
 } from "@/config/tokens";
@@ -638,8 +640,8 @@ function SettingsInner() {
         aria-labelledby="tab-profile"
         hidden={activeTab !== "profile"}
       >
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-          <div className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-8">
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 xl:items-start">
+          <div className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-8">
           <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
             Profile & Default Payout
           </h2>
@@ -901,20 +903,25 @@ function SettingsInner() {
                 >
                   Default settlement asset
                 </label>
-                <Select
-                  id="settings-payout-token"
-                  value={payoutToken}
-                  onChange={(e) =>
-                    setPayoutToken(e.target.value as SupportedTokenSymbol)
-                  }
-                  className="mt-1.5 min-h-12"
-                >
-                  {availableTokens.map((token) => (
-                    <option key={token.symbol} value={token.symbol}>
-                      {token.symbol}
-                    </option>
-                  ))}
-                </Select>
+                <div className="relative mt-1.5">
+                  <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2">
+                    <TokenIcon symbol={payoutToken} size={18} />
+                  </span>
+                  <Select
+                    id="settings-payout-token"
+                    value={payoutToken}
+                    onChange={(e) =>
+                      setPayoutToken(e.target.value as SupportedTokenSymbol)
+                    }
+                    className="min-h-12 pl-9"
+                  >
+                    {availableTokens.map((token) => (
+                      <option key={token.symbol} value={token.symbol}>
+                        {formatTokenOptionLabel(token)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
               </div>
             </div>
 
@@ -936,7 +943,7 @@ function SettingsInner() {
           </form>
           </div>
 
-          <aside className="space-y-4 lg:col-span-4">
+          <aside className="space-y-4 xl:col-span-4">
             <section className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
               <h3 className="font-display text-base font-semibold text-[var(--hira-ink)]">
                 Appearance
@@ -962,7 +969,8 @@ function SettingsInner() {
                 </div>
                 <div className="flex items-center justify-between py-2.5">
                   <dt className="text-[var(--hira-vault-muted)]">Settlement rail</dt>
-                  <dd className="tabular-money font-medium text-[var(--hira-promo-accent)]">
+                  <dd className="tabular-money inline-flex items-center gap-1.5 font-medium text-[var(--hira-promo-accent)]">
+                    <TokenIcon symbol={payoutToken} size={15} />
                     {payoutToken} · {getChainConfig(payoutChainId)?.shortName ?? payoutChainId}
                   </dd>
                 </div>
@@ -984,8 +992,8 @@ function SettingsInner() {
         aria-labelledby="tab-wallet"
         hidden={activeTab !== "wallet"}
       >
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <section className="hira-card flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+          <section className="hira-card flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-6">
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
@@ -1088,7 +1096,7 @@ function SettingsInner() {
             </div>
           </section>
 
-          <section className="hira-card flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-6">
+          <section className="hira-card flex flex-col justify-between rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-6">
             <div>
               <div className="flex items-center gap-2">
                 <KeyRound
@@ -1178,8 +1186,8 @@ function SettingsInner() {
         aria-labelledby="tab-telegram"
         hidden={activeTab !== "telegram"}
       >
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-          <div className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 space-y-5 lg:col-span-7">
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 xl:items-start">
+          <div className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 space-y-5 xl:col-span-7">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
@@ -1299,26 +1307,26 @@ function SettingsInner() {
           ) : null}
           </div>
 
-          <aside className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-5">
+          <aside className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-5">
             <h3 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-              Instant Alert Coverage
+              Bot Menu, Mini App &amp; Alerts
             </h3>
             <p className="mt-1 text-xs text-[var(--hira-ink-secondary)]">
-              Once linked, the Hira bot sends real-time workspace updates without
-              exposing private keys or transaction signing.
+              Press /start or /menu in the Hira bot anytime to open interactive
+              quick buttons and launch the Hira Mini App inside Telegram.
             </p>
             <ul className="mt-4 space-y-2.5 text-xs text-[var(--hira-ink-secondary)]">
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]" aria-hidden="true" />
-                <span>Incoming invoice payments and cross-network settlement completion.</span>
+                <span>One-tap Telegram Mini App launcher for invoices, opportunities, and asset management.</span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]" aria-hidden="true" />
-                <span>Sequential milestone unlocks and encrypted deliverable handover events.</span>
+                <span>Incoming invoice payments and cross-network settlement completion alerts.</span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]" aria-hidden="true" />
-                <span>Bounty winner selections and native contract hires.</span>
+                <span>Sequential milestone unlocks, bounty winner selections, and native contract hires.</span>
               </li>
             </ul>
           </aside>

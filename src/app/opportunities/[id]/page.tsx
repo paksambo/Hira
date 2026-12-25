@@ -35,12 +35,14 @@ import { Select } from "@/components/ui/select";
 import { SkipLink } from "@/components/ui/skip-link";
 import { Textarea } from "@/components/ui/textarea";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { TokenIcon } from "@/components/ui/token-icon";
 import {
   CLOUD_DOMAIN_ALLOWLIST,
   validateCloudAllowlistUrl,
 } from "@/config/allowlist";
 import { CHAIN_LIST, type SupportedChainId } from "@/config/chains";
 import {
+  formatTokenOptionLabel,
   getTokensForChain,
   type SupportedTokenSymbol,
 } from "@/config/tokens";
@@ -811,7 +813,7 @@ function OpportunityDetailInner({
     <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
       <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <Link
             href="/"
             aria-label="Hira home"
@@ -1117,20 +1119,25 @@ function OpportunityDetailInner({
                           </option>
                         ))}
                       </Select>
-                      <Select
-                        aria-label="Winner payout asset"
-                        value={winnerTokenSymbol}
-                        onChange={(e) =>
-                          setWinnerTokenSymbol(e.target.value as SupportedTokenSymbol)
-                        }
-                        className="w-auto min-h-11 rounded-[6px] px-2.5 py-1.5 text-base md:text-xs"
-                      >
-                        {winnerAvailableTokens.map((t) => (
-                          <option key={t.symbol} value={t.symbol}>
-                            {t.symbol}
-                          </option>
-                        ))}
-                      </Select>
+                      <div className="relative">
+                        <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2">
+                          <TokenIcon symbol={winnerTokenSymbol} size={15} />
+                        </span>
+                        <Select
+                          aria-label="Winner payout asset"
+                          value={winnerTokenSymbol}
+                          onChange={(e) =>
+                            setWinnerTokenSymbol(e.target.value as SupportedTokenSymbol)
+                          }
+                          className="w-auto min-h-11 rounded-[6px] py-1.5 pr-2.5 pl-8 text-base md:text-xs"
+                        >
+                          {winnerAvailableTokens.map((t) => (
+                            <option key={t.symbol} value={t.symbol}>
+                              {formatTokenOptionLabel(t)}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
                     </div>
                   ) : null}
                 </div>
@@ -2135,7 +2142,7 @@ function OpportunityDetailInner({
           </div>
         </form>
       </dialog>
-      <PublicFooter maxWidth="5xl" />
+      <PublicFooter maxWidth="6xl" />
     </div>
   );
 }

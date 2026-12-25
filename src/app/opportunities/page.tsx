@@ -545,13 +545,13 @@ export default function OpportunitiesPage() {
         </section>
 
         <div className="border-y border-[var(--hira-border)] bg-[var(--hira-surface)]/95 md:sticky md:top-0 md:z-20 md:backdrop-blur-sm">
-          <search className="mx-auto max-w-6xl px-4 py-3 sm:px-6">
+          <search className="mx-auto max-w-6xl px-4 py-2.5 sm:px-6">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 setDebouncedQuery(searchInput.trim());
               }}
-              className="flex flex-col gap-3"
+              className="flex flex-col gap-2.5"
             >
               <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex items-center gap-2 lg:flex-1 lg:max-w-sm">

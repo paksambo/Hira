@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
 import {
   AlertCircle,
+  ArrowRightLeft,
   Check,
   CheckCircle2,
   Clock,
@@ -13,6 +14,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Globe,
   Loader2,
   Lock,
   RefreshCw,
@@ -25,6 +27,7 @@ import {
   useAccount,
   usePublicClient,
   useReadContract,
+  useReadContracts,
   useSendTransaction,
   useSignMessage,
   useSwitchChain,
@@ -38,6 +41,7 @@ import { PublicFooter } from "@/components/ui/public-footer";
 import { Select } from "@/components/ui/select";
 import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { TokenIcon } from "@/components/ui/token-icon";
 import {
   CHAIN_LIST,
   getChainConfig,
@@ -45,8 +49,18 @@ import {
   isSupportedChainId,
   type SupportedChainId,
 } from "@/config/chains";
-import { getTokensForChain, type TokenConfig } from "@/config/tokens";
+import {
+  formatTokenOptionLabel,
+  getTokensForChain,
+  isRegionalToken,
+  type TokenConfig,
+} from "@/config/tokens";
 import type { InvoiceMode, InvoiceStatus, MilestoneStatus, PaymentAttemptStatus, PaymentType } from "@/db/schema";
+import { useIdrxRate } from "@/hooks/use-idrx-rate";
+import {
+  formatQuotedExchangeRate,
+  formatUsdApproxFromIdrxUnits,
+} from "@/lib/fx";
 import { formatTokenAmount } from "@/lib/money";
 import { buildPaymentTrackingMessage } from "@/lib/payment-verification";
 import { getInvoiceStatusMeta } from "@/lib/status";
@@ -192,22 +206,20 @@ function CheckoutShell({
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
-      <div className="mx-auto w-full max-w-[580px] flex-1 px-4 py-8 sm:py-12">
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/"
-              aria-label="Hira home"
-              className="inline-flex min-h-11 items-center"
-            >
-              <HiraLogo size={26} priority />
-            </Link>
-          </div>
+      <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+          <Link
+            href="/"
+            aria-label="Hira home"
+            className="inline-flex min-h-11 items-center"
+          >
+            <HiraLogo size={26} priority />
+          </Link>
 
           <div className="flex items-center gap-2">
             <ThemeToggle variant="compact" />
             {walletAddress ? (
-              <span className="tabular-money rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1 text-xs font-medium text-[var(--hira-ink)]">
+              <span className="tabular-money rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--hira-ink)]">
                 {shortenAddress(walletAddress)}
               </span>
             ) : onConnectWallet ? (
@@ -217,12 +229,14 @@ function CheckoutShell({
               </Button>
             ) : null}
           </div>
-        </header>
+        </div>
+      </header>
 
+      <div className="mx-auto w-full max-w-[600px] flex-1 px-4 py-8 sm:px-6 sm:py-10">
         <main
           id="main-content"
           tabIndex={-1}
-          className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 sm:p-7"
+          className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-7"
         >
           {children}
         </main>
@@ -274,11 +288,97 @@ function CheckoutInner({ slug }: { slug: string }) {
 
   const publicClient = usePublicClient({ chainId: fromChainId });
   const initializedForInvoiceRef = useRef<string | null>(null);
+  const userPickedSourceTokenRef = useRef(false);
+  const autoSwitchedRegionalRef = useRef<string | null>(null);
 
   const availableSourceTokens = useMemo(
     () => getTokensForChain(fromChainId),
     [fromChainId]
   );
+
+  const isRegionalInvoice = Boolean(
+    invoice && isRegionalToken(invoice.targetTokenSymbol)
+  );
+  const { idrxPerUsd } = useIdrxRate(isRegionalInvoice);
+
+  const balanceContracts = useMemo(
+    () =>
+      availableSourceTokens.map((token) => ({
+        address: token.address,
+        abi: erc20Abi,
+        functionName: "balanceOf" as const,
+        args: address && isAddress(address) ? ([address as `0x${string}`] as const) : undefined,
+        chainId: fromChainId,
+      })),
+    [availableSourceTokens, address, fromChainId]
+  );
+
+  const { data: sourceBalanceResults } = useReadContracts({
+    contracts: balanceContracts,
+    query: {
+      enabled: Boolean(isConnected && address && isAddress(address)),
+      staleTime: 15_000,
+    },
+  });
+
+  const sourceBalancesByAddress = useMemo(() => {
+    const map = new Map<string, bigint>();
+    availableSourceTokens.forEach((token, idx) => {
+      const entry = sourceBalanceResults?.[idx];
+      if (entry && entry.status === "success" && typeof entry.result === "bigint") {
+        map.set(token.address.toLowerCase(), entry.result);
+      }
+    });
+    return map;
+  }, [availableSourceTokens, sourceBalanceResults]);
+
+  const selectedSourceToken = useMemo(
+    () =>
+      availableSourceTokens.find(
+        (t) => t.address.toLowerCase() === fromTokenAddress.toLowerCase()
+      ) ?? availableSourceTokens[0],
+    [availableSourceTokens, fromTokenAddress]
+  );
+
+  // Smart global UX: if an invoice settles in regional IDRX and the connected payer holds
+  // 0 IDRX on this network, switch the default payment asset to USDC/USDT if they hold it (or USDC).
+  useEffect(() => {
+    if (!invoice || !isRegionalInvoice || !isConnected || !address) return;
+    if (userPickedSourceTokenRef.current) return;
+    if (autoSwitchedRegionalRef.current === invoice.id) return;
+    if (!sourceBalanceResults || sourceBalanceResults.length === 0) return;
+
+    const idrxToken = availableSourceTokens.find((t) => t.symbol === "IDRX");
+    const idrxBal = idrxToken
+      ? sourceBalancesByAddress.get(idrxToken.address.toLowerCase()) ?? 0n
+      : 0n;
+
+    if (idrxBal > 0n) {
+      autoSwitchedRegionalRef.current = invoice.id;
+      return;
+    }
+
+    const fundedUsd = availableSourceTokens.find(
+      (t) =>
+        t.peggedCurrency === "USD" &&
+        (sourceBalancesByAddress.get(t.address.toLowerCase()) ?? 0n) > 0n
+    );
+    const defaultUsd =
+      fundedUsd ?? availableSourceTokens.find((t) => t.symbol === "USDC");
+
+    if (defaultUsd) {
+      autoSwitchedRegionalRef.current = invoice.id;
+      setFromTokenAddress(defaultUsd.address);
+    }
+  }, [
+    invoice,
+    isRegionalInvoice,
+    isConnected,
+    address,
+    availableSourceTokens,
+    sourceBalanceResults,
+    sourceBalancesByAddress,
+  ]);
 
   const fetchInvoice = useCallback(async () => {
     setInvoiceError(null);
@@ -781,8 +881,8 @@ function CheckoutInner({ slug }: { slug: string }) {
       onConnectWallet={handleConnect}
     >
       {/* Invoice header */}
-      <div className="flex items-start justify-between gap-4 border-b border-[var(--hira-border)] pb-5">
-        <div className="min-w-0">
+      <div className="flex flex-col gap-3 border-b border-[var(--hira-border)] pb-5 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge tone={invoiceStatusMeta.tone}>
               {invoiceStatusMeta.label}
@@ -790,6 +890,12 @@ function CheckoutInner({ slug }: { slug: string }) {
             <span className="text-xs text-[var(--hira-ink-muted)]">
               {invoice.mode === "DIRECT_SEND" ? "Direct Send" : "Invoice"}
             </span>
+            {isRegionalInvoice ? (
+              <span className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2 py-0.5 text-[11px] font-medium text-[var(--hira-ink-secondary)]">
+                <Globe className="h-3 w-3 text-[var(--hira-accent)]" aria-hidden="true" />
+                IDR Regional
+              </span>
+            ) : null}
           </div>
           <h1 className="mt-2 font-display text-xl font-bold text-[var(--hira-ink)]">
             {invoice.title}
@@ -801,11 +907,23 @@ function CheckoutInner({ slug }: { slug: string }) {
           ) : null}
         </div>
 
-        <div className="shrink-0 text-right">
+        <div className="shrink-0 sm:text-right">
           <p className="text-xs text-[var(--hira-ink-muted)]">Total due</p>
-          <p className="tabular-money text-xl font-semibold text-[var(--hira-ink)]">
+          <p className="tabular-money inline-flex items-center gap-1.5 text-xl font-semibold text-[var(--hira-ink)]">
+            <TokenIcon symbol={invoice.targetTokenSymbol} size={20} />
             {formattedInvoiceTotal} {invoice.targetTokenSymbol}
           </p>
+          {isRegionalInvoice ? (
+            <p className="tabular-money text-xs font-medium text-[var(--hira-accent-text)]">
+              Approx.{" "}
+              {formatUsdApproxFromIdrxUnits(
+                invoice.totalAmountUnits,
+                invoice.targetTokenDecimals,
+                idrxPerUsd
+              ) ?? "$0.00"}{" "}
+              USD
+            </p>
+          ) : null}
           <p className="text-xs text-[var(--hira-ink-secondary)]">
             on {targetChain?.shortName ?? `Chain ${invoice.targetChainId}`}
           </p>
@@ -905,9 +1023,21 @@ function CheckoutInner({ slug }: { slug: string }) {
                     </div>
 
                     <div className="shrink-0 text-right">
-                      <p className="tabular-money text-sm font-semibold text-[var(--hira-ink)]">
+                      <p className="tabular-money inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--hira-ink)]">
+                        <TokenIcon symbol={invoice.targetTokenSymbol} size={16} />
                         {msAmount} {invoice.targetTokenSymbol}
                       </p>
+                      {isRegionalInvoice ? (
+                        <p className="tabular-money text-[11px] text-[var(--hira-ink-muted)]">
+                          ~
+                          {formatUsdApproxFromIdrxUnits(
+                            ms.amountUnits,
+                            invoice.targetTokenDecimals,
+                            idrxPerUsd
+                          ) ?? "$0.00"}{" "}
+                          USD
+                        </p>
+                      ) : null}
                     </div>
                   </div>
 
@@ -1067,6 +1197,58 @@ function CheckoutInner({ slug }: { slug: string }) {
       !isExpired &&
       !isTrackingLive ? (
         <section aria-label="Payment setup" className="mt-6 space-y-4">
+          {isRegionalInvoice ? (
+            <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-3.5 text-xs text-[var(--hira-status-paid-fg)]">
+              <div className="flex items-start gap-2.5">
+                <ArrowRightLeft
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]"
+                  aria-hidden="true"
+                />
+                <div className="space-y-2">
+                  <p className="font-semibold">
+                    Pay in USD stablecoins or local IDRX
+                  </p>
+                  <p className="leading-relaxed">
+                    The recipient settles in IDRX (Indonesian Rupiah). Paying
+                    from outside Indonesia? Choose USDC, USDT, or DAI on any
+                    supported network and Hira converts automatically.
+                  </p>
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {(["USDC", "USDT", "IDRX"] as const).map((sym) => {
+                      const match = availableSourceTokens.find(
+                        (t) => t.symbol === sym
+                      );
+                      if (!match) return null;
+                      const active =
+                        fromTokenAddress.toLowerCase() ===
+                        match.address.toLowerCase();
+                      return (
+                        <button
+                          key={sym}
+                          type="button"
+                          onClick={() => {
+                            userPickedSourceTokenRef.current = true;
+                            setFromTokenAddress(match.address);
+                          }}
+                          className={cn(
+                            "inline-flex min-h-9 items-center gap-1.5 rounded-[var(--hira-radius-pill)] border px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
+                            active
+                              ? "border-[var(--hira-cta-bg)] bg-[var(--hira-cta-bg)] text-[var(--hira-cta-text)]"
+                              : "border-[var(--hira-accent-border)] bg-[var(--hira-surface)] text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                          )}
+                        >
+                          <TokenIcon symbol={sym} size={15} />
+                          Pay with {sym}
+                          {sym === "USDC" ? " (Auto-convert)" : ""}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label
@@ -1079,10 +1261,15 @@ function CheckoutInner({ slug }: { slug: string }) {
                 id="checkout-source-chain"
                 value={fromChainId}
                 onChange={(e) => {
+                  userPickedSourceTokenRef.current = true;
                   const nextChain = Number(e.target.value) as SupportedChainId;
                   setFromChainId(nextChain);
                   const nextTokens = getTokensForChain(nextChain);
-                  setFromTokenAddress(nextTokens[0]?.address ?? "");
+                  const preferred =
+                    nextTokens.find(
+                      (t) => t.symbol === selectedSourceToken?.symbol
+                    ) ?? nextTokens[0];
+                  setFromTokenAddress(preferred?.address ?? "");
                 }}
                 className="mt-1.5"
               >
@@ -1095,24 +1282,49 @@ function CheckoutInner({ slug }: { slug: string }) {
             </div>
 
             <div>
-              <label
-                htmlFor="checkout-source-token"
-                className="block text-xs font-medium text-[var(--hira-ink-secondary)]"
-              >
-                Asset
-              </label>
-              <Select
-                id="checkout-source-token"
-                value={fromTokenAddress}
-                onChange={(e) => setFromTokenAddress(e.target.value)}
-                className="mt-1.5"
-              >
-                {availableSourceTokens.map((token) => (
-                  <option key={token.address} value={token.address}>
-                    {token.symbol}
-                  </option>
-                ))}
-              </Select>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="checkout-source-token"
+                  className="block text-xs font-medium text-[var(--hira-ink-secondary)]"
+                >
+                  Pay with asset
+                </label>
+                {isConnected && selectedSourceToken ? (
+                  <span className="tabular-money text-[11px] text-[var(--hira-ink-muted)]">
+                    Bal:{" "}
+                    {formatTokenAmount(
+                      sourceBalancesByAddress.get(
+                        selectedSourceToken.address.toLowerCase()
+                      ) ?? 0n,
+                      selectedSourceToken.decimals,
+                      selectedSourceToken.peggedCurrency === "IDR" ? 0 : 2
+                    )}{" "}
+                    {selectedSourceToken.symbol}
+                  </span>
+                ) : null}
+              </div>
+              <div className="relative mt-1.5">
+                {selectedSourceToken ? (
+                  <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2">
+                    <TokenIcon symbol={selectedSourceToken.symbol} size={18} />
+                  </span>
+                ) : null}
+                <Select
+                  id="checkout-source-token"
+                  value={fromTokenAddress}
+                  onChange={(e) => {
+                    userPickedSourceTokenRef.current = true;
+                    setFromTokenAddress(e.target.value);
+                  }}
+                  className="pl-9"
+                >
+                  {availableSourceTokens.map((token) => (
+                    <option key={token.address} value={token.address}>
+                      {formatTokenOptionLabel(token)}
+                    </option>
+                  ))}
+                </Select>
+              </div>
             </div>
           </div>
 
@@ -1203,21 +1415,48 @@ function CheckoutInner({ slug }: { slug: string }) {
                   <dl className="space-y-2 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <dt className="text-[var(--hira-ink-secondary)]">You pay</dt>
-                      <dd className="tabular-money text-sm font-semibold text-[var(--hira-ink)]">
+                      <dd className="tabular-money inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--hira-ink)]">
+                        <TokenIcon symbol={quote.fromToken.symbol} size={16} />
                         {formatTokenAmount(
                           quote.fromAmountUnits,
                           quote.fromToken.decimals,
-                          6
+                          quote.fromToken.peggedCurrency === "IDR" ? 0 : 6
                         )}{" "}
                         {quote.fromToken.symbol}
                       </dd>
                     </div>
+                    {formatQuotedExchangeRate(
+                      quote.fromToken,
+                      quote.fromAmountUnits,
+                      quote.toToken,
+                      quote.toAmountUnits
+                    ) ? (
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="text-[var(--hira-ink-secondary)]">
+                          Conversion rate
+                        </dt>
+                        <dd className="tabular-money text-[var(--hira-ink)]">
+                          {formatQuotedExchangeRate(
+                            quote.fromToken,
+                            quote.fromAmountUnits,
+                            quote.toToken,
+                            quote.toAmountUnits
+                          )}
+                        </dd>
+                      </div>
+                    ) : null}
                     <div className="flex items-center justify-between gap-2">
                       <dt className="text-[var(--hira-ink-secondary)]">
-                        Hira fee (0.30%)
+                        {quote.platformFeeBps > 0
+                          ? `Hira fee (${(quote.platformFeeBps / 100).toFixed(2)}%)`
+                          : "Routing fee"}
                       </dt>
                       <dd className="tabular-money text-[var(--hira-ink)]">
-                        Included in route
+                        {quote.tool === "direct"
+                          ? "Direct transfer (0%)"
+                          : quote.platformFeeBps > 0
+                            ? "Included in route"
+                            : "0.00% (standard swap/bridge)"}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-2">
@@ -1234,21 +1473,24 @@ function CheckoutInner({ slug }: { slug: string }) {
                       <dt className="text-[var(--hira-ink-secondary)]">
                         Minimum received
                       </dt>
-                      <dd className="tabular-money text-[var(--hira-ink)]">
+                      <dd className="tabular-money inline-flex items-center gap-1.5 text-[var(--hira-ink)]">
+                        <TokenIcon symbol={quote.toToken.symbol} size={16} />
                         {formatTokenAmount(
                           quote.minAmountOutUnits,
                           quote.toToken.decimals,
-                          6
+                          quote.toToken.peggedCurrency === "IDR" ? 0 : 6
                         )}{" "}
                         {quote.toToken.symbol}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <dt className="text-[var(--hira-ink-secondary)]">
-                        Route & ETA
+                        Route &amp; ETA
                       </dt>
                       <dd className="tabular-money text-[var(--hira-ink)]">
-                        {quote.tool} (~{quote.executionDurationSeconds}s)
+                        {quote.tool === "direct"
+                          ? `Direct transfer (~${quote.executionDurationSeconds}s)`
+                          : `${quote.tool} (~${quote.executionDurationSeconds}s)`}
                       </dd>
                     </div>
                   </dl>

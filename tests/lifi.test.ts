@@ -470,4 +470,112 @@ describe("LI.FI wrapper & liquidity gate (T-08)", () => {
       expect(BigInt(succeeded.minAmountOutUnits)).toBeGreaterThanOrEqual(500_000_000n);
     }
   });
+
+  it("returns direct ERC-20 transfer route for same-chain same-token without calling LI.FI", async () => {
+    const getQuote = vi.fn();
+    const result = await getHiraQuote(
+      {
+        fromChainId: 8453,
+        fromTokenAddress: BASE_USDC,
+        fromAddress: SENDER,
+        toChainId: 8453,
+        toTokenAddress: BASE_USDC,
+        toAddress: RECIPIENT,
+        toAmountUnits: "25000000",
+      },
+      { getQuote, now: () => 1_700_000_000_000 }
+    );
+
+    expect(getQuote).not.toHaveBeenCalled();
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.tool).toBe("direct");
+      expect(result.routeKind).toBe("SAME_CHAIN");
+      expect(result.fromAmountUnits).toBe("25000000");
+      expect(result.minAmountOutUnits).toBe("25000000");
+      expect(result.approvalAddress).toBe("0x0000000000000000000000000000000000000000");
+      expect(result.transactionRequest?.to).toBe(BASE_USDC);
+      expect(result.transactionRequest?.data).toMatch(/^0xa9059cbb/);
+    }
+  });
+
+  it("retries without integrator fee when LI.FI integrator fee wallet is unconfigured", async () => {
+    const getQuote = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          'Integrator "hira-workspace" is not configured for collecting fees. Please sign up on https://portal.li.fi/'
+        )
+      )
+      .mockResolvedValueOnce(
+        makeMockStep({
+          tool: "across",
+          fromAmount: "500500000",
+          fromAmountUSD: "500.50",
+          toAmount: "500000000",
+          toAmountMin: "500000000",
+          toAmountUSD: "500.00",
+        })
+      );
+
+    const result = await getHiraQuote(
+      {
+        fromChainId: 42161,
+        fromTokenAddress: ARB_USDT,
+        fromAddress: SENDER,
+        toChainId: 8453,
+        toTokenAddress: BASE_USDC,
+        toAddress: RECIPIENT,
+        fromAmountUnits: "500500000",
+      },
+      { getQuote }
+    );
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.platformFeeBps).toBe(0);
+    }
+    expect(getQuote).toHaveBeenCalledTimes(2);
+    expect(getQuote.mock.calls[1]?.[0]).not.toHaveProperty("fee");
+  });
+
+  it("supports cross-currency exact-output fallback (USDC -> IDRX) using live token pricing", async () => {
+    const getQuote = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("toAmount unsupported"))
+      .mockResolvedValueOnce(
+        makeMockStep({
+          tool: "sushiswap",
+          fromAmount: "56000000",
+          fromAmountUSD: "56.00",
+          toAmount: "101500000",
+          toAmountMin: "100500000",
+          toAmountUSD: "55.60",
+        })
+      );
+    const getToken = vi.fn(async (_chainId: number, addr: string) => ({
+      priceUSD:
+        addr.toLowerCase() === BASE_IDRX.toLowerCase() ? "0.000055" : "1.00",
+    }));
+
+    const result = await getHiraQuote(
+      {
+        fromChainId: 8453,
+        fromTokenAddress: BASE_USDC,
+        fromAddress: SENDER,
+        toChainId: 8453,
+        toTokenAddress: BASE_IDRX,
+        toAddress: RECIPIENT,
+        toAmountUnits: "100000000", // 1,000,000.00 IDRX
+      },
+      { getQuote, getToken }
+    );
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.quoteMode).toBe("EXACT_INPUT_FALLBACK");
+      expect(BigInt(result.minAmountOutUnits)).toBeGreaterThanOrEqual(100_000_000n);
+    }
+    expect(getToken).toHaveBeenCalledTimes(2);
+  });
 });

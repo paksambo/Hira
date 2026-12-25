@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as dbModule from "@/db";
 import {
+  buildMainMenuKeyboard,
+  configureTelegramBot,
   extractStartToken,
   linkTelegramChatByToken,
   sendTelegramMessage,
@@ -89,8 +91,107 @@ describe("Telegram bot helper & webhook (T-09)", () => {
     });
     expect(sendSpy).toHaveBeenCalledWith(
       "987654321",
-      expect.stringContaining("Connected to Hira")
+      expect.stringContaining("Connected to Hira"),
+      expect.objectContaining({
+        replyMarkup: expect.objectContaining({
+          inline_keyboard: expect.any(Array),
+        }),
+      })
     );
+  });
+
+  it("responds to bare /start and callback_query with interactive menu buttons and Mini App", async () => {
+    vi.spyOn(telegramLib, "findLinkedUserByChatId").mockResolvedValue(null);
+    const sendSpy = vi
+      .spyOn(telegramLib, "sendTelegramMessage")
+      .mockResolvedValue({ ok: true });
+    const answerSpy = vi
+      .spyOn(telegramLib, "answerTelegramCallbackQuery")
+      .mockResolvedValue({ ok: true });
+
+    const startReq = new Request("https://hira.work/api/webhooks/telegram", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-telegram-bot-api-secret-token": "hira-tg-webhook-secret-123",
+      },
+      body: JSON.stringify({
+        update_id: 2,
+        message: {
+          chat: { id: 112233 },
+          from: { first_name: "Raka" },
+          text: "/start",
+        },
+      }),
+    });
+
+    const startRes = await POST(startReq);
+    expect(startRes.status).toBe(200);
+    expect(sendSpy).toHaveBeenCalledWith(
+      "112233",
+      expect.stringContaining("Hi Raka, welcome to Hira"),
+      expect.objectContaining({
+        replyMarkup: expect.objectContaining({
+          inline_keyboard: expect.arrayContaining([
+            expect.arrayContaining([
+              expect.objectContaining({
+                text: "Open Hira Mini App",
+                web_app: { url: expect.stringContaining("/tg") },
+              }),
+            ]),
+          ]),
+        }),
+      })
+    );
+
+    const callbackReq = new Request("https://hira.work/api/webhooks/telegram", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-telegram-bot-api-secret-token": "hira-tg-webhook-secret-123",
+      },
+      body: JSON.stringify({
+        update_id: 3,
+        callback_query: {
+          id: "cb_123",
+          data: "menu:help",
+          from: { first_name: "Raka" },
+          message: { chat: { id: 112233 } },
+        },
+      }),
+    });
+
+    const cbRes = await POST(callbackReq);
+    expect(cbRes.status).toBe(200);
+    expect(answerSpy).toHaveBeenCalledWith("cb_123");
+    expect(sendSpy).toHaveBeenCalledWith(
+      "112233",
+      expect.stringContaining("Hira Bot Commands"),
+      expect.any(Object)
+    );
+  });
+
+  it("configures Telegram webhook, slash commands, and Mini App menu button", async () => {
+    const menu = buildMainMenuKeyboard("https://app.hira.work");
+    expect(menu.inline_keyboard[0]?.[0]).toEqual({
+      text: "Open Hira Mini App",
+      web_app: { url: "https://app.hira.work/tg" },
+    });
+
+    const fetcher = vi.fn(
+      async () => new Response(JSON.stringify({ ok: true }), { status: 200 })
+    );
+    const res = await configureTelegramBot({
+      appUrl: "https://app.hira.work",
+      webhookSecret: "sec_123",
+      botToken: "bot_tok",
+      fetcher: fetcher as unknown as typeof fetch,
+    });
+
+    expect(res.webhookOk).toBe(true);
+    expect(res.commandsOk).toBe(true);
+    expect(res.menuButtonOk).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
   it("sends message via Telegram Bot API and skips cleanly when token is unset", async () => {

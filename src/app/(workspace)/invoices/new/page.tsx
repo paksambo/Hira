@@ -22,11 +22,20 @@ import { HiraLogo } from "@/components/ui/hira-logo";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { TokenIcon } from "@/components/ui/token-icon";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { CLOUD_DOMAIN_ALLOWLIST, validateCloudAllowlistUrl } from "@/config/allowlist";
 import { CHAIN_LIST, getChainConfig, type SupportedChainId } from "@/config/chains";
-import { getTokenBySymbol, getTokensForChain, type SupportedTokenSymbol } from "@/config/tokens";
+import {
+  formatTokenOptionLabel,
+  getTokenBySymbol,
+  getTokensForChain,
+  isRegionalToken,
+  type SupportedTokenSymbol,
+} from "@/config/tokens";
 import type { PaymentType } from "@/db/schema";
+import { useIdrxRate } from "@/hooks/use-idrx-rate";
+import { formatUsdApproxFromIdrxUnits } from "@/lib/fx";
 import {
   applyFeeBps,
   formatTokenAmount,
@@ -131,6 +140,10 @@ export default function NewInvoicePage() {
   );
 
   const selectedChain = getChainConfig(targetChainId);
+  const isRegionalSelected = Boolean(
+    selectedToken && isRegionalToken(selectedToken)
+  );
+  const { idrxPerUsd } = useIdrxRate(isRegionalSelected);
 
   const parsedPreview = useMemo(() => {
     const decimals = selectedToken?.decimals ?? 6;
@@ -526,12 +539,12 @@ export default function NewInvoicePage() {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Left Column: Invoice Builder Form */}
         <form
           onSubmit={handleSubmit}
           noValidate
-          className="space-y-6 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:col-span-7"
+          className="space-y-6 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-7"
         >
           {error ? (
             <div
@@ -751,21 +764,29 @@ export default function NewInvoicePage() {
                 >
                   Settlement Asset
                 </label>
-                <Select
-                  id="target-token"
-                  name="targetTokenSymbol"
-                  value={selectedToken?.symbol ?? targetTokenSymbol}
-                  onChange={(e) =>
-                    setTargetTokenSymbol(e.target.value as SupportedTokenSymbol)
-                  }
-                  className="mt-1.5 min-h-12"
-                >
-                  {availableTokens.map((token) => (
-                    <option key={token.symbol} value={token.symbol}>
-                      {token.symbol}
-                    </option>
-                  ))}
-                </Select>
+                <div className="relative mt-1.5">
+                  <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2">
+                    <TokenIcon
+                      symbol={selectedToken?.symbol ?? targetTokenSymbol}
+                      size={18}
+                    />
+                  </span>
+                  <Select
+                    id="target-token"
+                    name="targetTokenSymbol"
+                    value={selectedToken?.symbol ?? targetTokenSymbol}
+                    onChange={(e) =>
+                      setTargetTokenSymbol(e.target.value as SupportedTokenSymbol)
+                    }
+                    className="min-h-12 pl-9"
+                  >
+                    {availableTokens.map((token) => (
+                      <option key={token.symbol} value={token.symbol}>
+                        {formatTokenOptionLabel(token)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
               </div>
 
               <div>
@@ -790,6 +811,14 @@ export default function NewInvoicePage() {
                 </Select>
               </div>
             </div>
+
+            {isRegionalSelected ? (
+              <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--hira-status-paid-fg)]">
+                IDRX is pegged to Indonesian Rupiah (IDR). International clients
+                will see the approximate USD value on checkout and can still pay
+                in USDC, USDT, or DAI with automatic conversion to IDRX.
+              </div>
+            ) : null}
           </div>
 
           {paymentType === "FULL" ? (
@@ -1135,8 +1164,8 @@ export default function NewInvoicePage() {
         </form>
 
         {/* Right Column: Live /pay/[slug] Preview Panel */}
-        <aside className="lg:col-span-5">
-          <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 lg:sticky lg:top-8">
+        <aside className="xl:col-span-5">
+          <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:sticky xl:top-8">
             <div className="flex items-center justify-between border-b border-[var(--hira-border)] pb-4">
               <div className="flex items-center gap-2.5">
                 <HiraLogo size={24} />
@@ -1166,14 +1195,31 @@ export default function NewInvoicePage() {
                   <span className="text-xs text-[var(--hira-ink-secondary)]">
                     Settlement Total
                   </span>
-                  <span className="tabular-money text-2xl font-bold text-[var(--hira-ink)]">
-                    {formatTokenAmount(
-                      parsedPreview.totalUnits,
-                      selectedToken?.decimals ?? 6,
-                      2
-                    )}{" "}
-                    {selectedToken?.symbol ?? "USDC"}
-                  </span>
+                  <div className="text-right">
+                    <span className="tabular-money inline-flex items-center gap-2 text-2xl font-bold text-[var(--hira-ink)]">
+                      <TokenIcon
+                        symbol={selectedToken?.symbol ?? "USDC"}
+                        size={22}
+                      />
+                      {formatTokenAmount(
+                        parsedPreview.totalUnits,
+                        selectedToken?.decimals ?? 6,
+                        isRegionalSelected ? 0 : 2
+                      )}{" "}
+                      {selectedToken?.symbol ?? "USDC"}
+                    </span>
+                    {isRegionalSelected && parsedPreview.totalUnits > 0n ? (
+                      <span className="tabular-money block text-xs font-medium text-[var(--hira-accent-text)]">
+                        Approx.{" "}
+                        {formatUsdApproxFromIdrxUnits(
+                          parsedPreview.totalUnits,
+                          selectedToken?.decimals ?? 2,
+                          idrxPerUsd
+                        ) ?? "$0.00"}{" "}
+                        USD
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
                 <div className="mt-2 flex items-center justify-between text-xs text-[var(--hira-ink-muted)]">
                   <span>Destination</span>

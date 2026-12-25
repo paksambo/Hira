@@ -525,6 +525,51 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
     expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
   });
 
+  it("verifies direct same-chain same-token ERC-20 transfers on-chain without calling LI.FI getTransferStatus", async () => {
+    const fakeDb = createStatefulFakeDb({ twoMilestones: false });
+    fakeDb.store.paymentAttempts.push({
+      id: "att_direct",
+      milestoneId: "ms_1",
+      senderAddress: SENDER,
+      sourceChainId: 8453,
+      sourceTokenAddress: BASE_USDC,
+      sourceAmountUnits: "200000000",
+      minAmountOutUnits: "200000000",
+      platformFeeBps: 0,
+      lifiTool: "direct",
+      sourceTxHash: TX_HASH,
+      destTxHash: null,
+      status: "SUBMITTED",
+      failureReason: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    fakeDb.store.milestones[0]!.status = "PROCESSING";
+    mocks.getDb.mockReturnValue(fakeDb);
+
+    mocks.getPublicClient.mockReturnValue({
+      getTransactionReceipt: async () => ({
+        status: "success",
+        from: SENDER,
+        to: BASE_USDC,
+        blockNumber: 120n,
+        logs: [makeTransferLog(BASE_USDC, SENDER, RECIPIENT, 200_000_000n)],
+      }),
+    });
+
+    const res = await getPaymentStatus(
+      new Request("http://localhost/api/payments/att_direct/status?slug=inv_slug_1"),
+      { params: Promise.resolve({ attemptId: "att_direct" }) }
+    );
+
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.attempt.status).toBe("COMPLETED");
+    expect(json.attempt.destTxHash).toBe(TX_HASH);
+    expect(json.invoice.status).toBe("COMPLETED");
+    expect(mocks.getTransferStatus).not.toHaveBeenCalled();
+  });
+
   it("OFF-01 / F-02 regression: rejects fabricated sourceTxHash, unauthenticated tracking, and dust amounts without locking milestone", async () => {
     const fakeDb = createStatefulFakeDb({ twoMilestones: true });
     mocks.getDb.mockReturnValue(fakeDb);
