@@ -55,11 +55,11 @@ function buildWelcomeText(firstName?: string, linked?: boolean): string {
   const greeting = firstName ? `Hi ${firstName}, welcome to Hira.` : "Welcome to Hira.";
   const statusLine = linked
     ? "Your workspace alerts are active in this chat."
-    : "Launch the Hira Mini App below or connect your account in Settings for instant payment alerts.";
+    : "Launch the Hira Mini App below or connect your account in Settings for automatic settlement alerts.";
   return [
     greeting,
     "",
-    "Manage remote opportunities, create 0.3% cross-border payment links, and settle stablecoins directly from Telegram.",
+    "Manage remote opportunities, create cross-border payment links, and settle stablecoins directly from Telegram.",
     "",
     statusLine,
   ].join("\n");
@@ -193,7 +193,7 @@ export async function POST(request: Request) {
     if (result.linked) {
       await sendTelegramMessage(
         chatId,
-        "Connected to Hira. You will now receive payment updates and project alerts here.",
+        "Connected to Hira. You will receive settlement alerts for your invoices and milestones here.",
         {
           replyMarkup: buildMainMenuKeyboard(appUrl, { linked: true }),
         }
@@ -245,7 +245,7 @@ export async function POST(request: Request) {
   if (commandName === "opportunities") {
     await sendTelegramMessage(
       chatId,
-      "Browse verified bounties, milestone contracts, and curated global remote roles on Hira.",
+      "Browse Hira bounties, milestone contracts, and remote roles from partner job boards.",
       {
         replyMarkup: buildQuickActionKeyboard(
           appUrl,

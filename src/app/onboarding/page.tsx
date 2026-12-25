@@ -581,12 +581,18 @@ export default function OnboardingPage() {
           Set up your Hira workspace
         </h1>
         <p className="mt-2 text-sm text-[var(--hira-ink-secondary)]">
-          Configure Privy credentials in{" "}
-          <code className="font-mono text-xs">.env.local</code> and sign in via{" "}
-          <Link href="/auth" className="underline">
-            /auth
-          </Link>{" "}
-          first.
+          {process.env.NODE_ENV === "production" ? (
+            "Workspace setup is temporarily unavailable. Refresh the page or try signing in again shortly."
+          ) : (
+            <>
+              Configure Privy credentials in{" "}
+              <code className="font-mono text-xs">.env.local</code> and sign in via{" "}
+              <Link href="/auth" className="underline">
+                /auth
+              </Link>{" "}
+              first.
+            </>
+          )}
         </p>
       </OnboardingShell>
     );

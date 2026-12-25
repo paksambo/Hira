@@ -433,8 +433,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           className="flex flex-1 items-center justify-center px-4"
         >
           <div className="hira-card max-w-md rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-sm text-[var(--hira-ink-secondary)]">
-            Sign in requires Privy credentials in{" "}
-            <code className="font-mono text-xs">.env.local</code>.
+            {process.env.NODE_ENV === "production" ? (
+              "Workspace sign-in is temporarily unavailable. Refresh the page or try again shortly."
+            ) : (
+              <>
+                Sign in requires Privy credentials in{" "}
+                <code className="font-mono text-xs">.env.local</code>.
+              </>
+            )}
           </div>
         </main>
         <PublicFooter maxWidth="6xl" />

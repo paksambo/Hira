@@ -40,7 +40,11 @@ import {
   CLOUD_DOMAIN_ALLOWLIST,
   validateCloudAllowlistUrl,
 } from "@/config/allowlist";
-import { CHAIN_LIST, type SupportedChainId } from "@/config/chains";
+import {
+  CHAIN_LIST,
+  isSupportedChainId,
+  type SupportedChainId,
+} from "@/config/chains";
 import {
   formatTokenOptionLabel,
   getTokensForChain,
@@ -54,7 +58,10 @@ import type {
   SubmissionStatus,
 } from "@/db/schema";
 import { formatTokenAmount, parseTokenAmount } from "@/lib/money";
-import { getOpportunityEntityStatusMeta } from "@/lib/status";
+import {
+  formatJobTypeLabel,
+  getOpportunityEntityStatusMeta,
+} from "@/lib/status";
 import { cn } from "@/lib/utils";
 import {
   WATERMARK_TEXT,
@@ -320,6 +327,20 @@ function OpportunityDetailInner({
         throw new Error(json.error ?? "Failed to load opportunity.");
       }
       setData(json);
+      const loadedOpp = json.opportunity;
+      if (loadedOpp.budgetChainId && isSupportedChainId(loadedOpp.budgetChainId)) {
+        const matchedChainId = loadedOpp.budgetChainId;
+        setProposalChainId(matchedChainId);
+        const chainTokens = getTokensForChain(matchedChainId);
+        const matchedToken = chainTokens.find(
+          (t) => t.symbol === loadedOpp.budgetTokenSymbol
+        );
+        if (matchedToken) {
+          setProposalTokenSymbol(matchedToken.symbol);
+        } else if (chainTokens[0]) {
+          setProposalTokenSymbol(chainTokens[0].symbol);
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load opportunity.");
     } finally {
@@ -902,7 +923,7 @@ function OpportunityDetailInner({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-subtle)] px-3 py-1 text-xs font-medium text-[var(--hira-ink)]">
-                    {opp.jobType}
+                    {formatJobTypeLabel(opp.jobType)}
                   </span>
                   <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] px-3 py-1 text-xs font-medium text-[var(--hira-ink-secondary)]">
                     {opp.category === "TECH" ? "Tech" : "Non-Tech"}
@@ -1288,7 +1309,10 @@ function OpportunityDetailInner({
                               {prop.isMine ? " (You)" : ""}
                             </p>
                             <p className="tabular-money mt-0.5 text-xs text-[var(--hira-ink-muted)]">
-                              Proposed budget: ${formatUnitsSmart(prop.proposedBudgetUnits)}
+                              Proposed budget:{" "}
+                              {opp.budgetTokenSymbol
+                                ? `${formatUnitsSmart(prop.proposedBudgetUnits, opp.budgetDecimals)} ${opp.budgetTokenSymbol}`
+                                : `${formatUnitsSmart(prop.proposedBudgetUnits)} USD`}
                             </p>
                           </div>
                           <StatusBadge status={prop.status} />

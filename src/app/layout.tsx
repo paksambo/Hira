@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     template: "%s | Hira",
   },
   description:
-    "Find global remote work, ship deliverables safely with payment-gated handover, and settle cross-border invoices at a flat 0.3% fee.",
+    "Find global remote work, ship deliverables safely with payment-gated handover, and settle cross-border stablecoin invoices with 0% direct transfer fees and 0.3% cross-chain swaps.",
 };
 
 export const viewport: Viewport = {

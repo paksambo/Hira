@@ -716,7 +716,7 @@ function NewOpportunityInner() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hira-border)] pt-5">
             <p className="flex items-center gap-1.5 text-xs text-[var(--hira-ink-muted)]">
               <ShieldCheck className="h-4 w-4 text-[var(--hira-accent)]" aria-hidden="true" />
-              Direct non-custodial payouts settle at a flat 0.3% fee.
+              Non-custodial payouts settle with 0% Hira fee on direct transfers and 0.3% on cross-chain swaps.
             </p>
             <Button type="submit" variant="primary" size="lg" disabled={submitting}>
               {submitting ? (
@@ -741,8 +741,14 @@ export default function NewOpportunityPage() {
     return (
       <NewOpportunityShell>
         <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-sm text-[var(--hira-ink-secondary)]">
-          Configure Privy credentials in{" "}
-          <code className="font-mono text-xs">.env.local</code> to post opportunities.
+          {process.env.NODE_ENV === "production" ? (
+            "Posting opportunities is temporarily unavailable. Refresh the page or try again shortly."
+          ) : (
+            <>
+              Configure Privy credentials in{" "}
+              <code className="font-mono text-xs">.env.local</code> to post opportunities.
+            </>
+          )}
         </div>
       </NewOpportunityShell>
     );

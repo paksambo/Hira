@@ -63,7 +63,7 @@ const TAB_ITEMS: ReadonlyArray<{
 const SCOPE_LABELS: Record<AgentScope, string> = {
   "opportunities:read": "opportunities:read (search active roles)",
   "invoices:read": "invoices:read (read invoice status)",
-  "invoices:write": "invoices:write (draft /pay links)",
+  "invoices:write": "invoices:write (draft payment links)",
   "proposals:write": "proposals:write (submit contract proposals)",
 };
 
@@ -593,7 +593,7 @@ function SettingsInner() {
         </h1>
         <p className="max-w-2xl text-sm text-[var(--hira-ink-secondary)]">
           Manage your profile defaults, wallet security, Telegram notifications,
-          and read-only assistant credentials.
+          and read-and-draft AI agent keys.
         </p>
       </header>
 
@@ -1194,8 +1194,7 @@ function SettingsInner() {
                 Telegram Bot Notifications
               </h2>
               <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
-                Receive instant alerts when invoices settle, milestones unlock,
-                or contract hires occur.
+                Receive a Telegram alert whenever an invoice or milestone settles on-chain.
               </p>
             </div>
 
@@ -1326,7 +1325,7 @@ function SettingsInner() {
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]" aria-hidden="true" />
-                <span>Sequential milestone unlocks, bounty winner selections, and native contract hires.</span>
+                <span>Automatic alerts for completed full payments and sequential milestone settlements.</span>
               </li>
             </ul>
           </aside>
@@ -1355,7 +1354,7 @@ function SettingsInner() {
                 </div>
                 <p className="max-w-2xl text-sm text-[var(--hira-ink-secondary)]">
                   Give your personal AI assistant scoped access to search
-                  opportunities, monitor invoices, and draft /pay links or
+                  opportunities, monitor invoices, and draft payment links or
                   proposals. Funds never move without human review and signing.
                 </p>
               </div>

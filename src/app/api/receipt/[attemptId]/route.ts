@@ -91,7 +91,7 @@ export async function GET(
       return NextResponse.json(
         {
           error:
-            "PDF receipt is only available after settlement reaches COMPLETED.",
+            "PDF receipt is only available after settlement completes.",
           status: record.attempt.status,
         },
         { status: 409, headers: PRIVATE_RECEIPT_HEADERS }

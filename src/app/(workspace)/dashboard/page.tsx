@@ -39,7 +39,7 @@ import type {
 } from "@/db/schema";
 import { formatTokenAmount, toBigIntUnits } from "@/lib/money";
 import { formatShortWallet } from "@/lib/privy-wallet";
-import { getInvoiceStatusMeta } from "@/lib/status";
+import { formatJobTypeLabel, getInvoiceStatusMeta } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 interface DashboardMilestone {
@@ -322,7 +322,7 @@ export default function DashboardPage() {
           <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
             {activeMode === "COMPANY"
               ? "Publish global bounties or contracts, fund payouts, and download receipts."
-              : "Manage your Hira wallet, payment links, milestones, and curated remote work."}
+              : "Manage your Hira Wallet, payment links, milestones, and active remote work."}
           </p>
         </div>
 
@@ -523,7 +523,7 @@ export default function DashboardPage() {
                     Earnings Summary
                   </h2>
                   <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
-                    Flat 0.3% settlement fee across 5 networks
+                    0% direct transfers · 0.3% cross-chain swaps across 5 networks
                   </p>
                 </div>
                 <Link
@@ -680,7 +680,7 @@ export default function DashboardPage() {
           >
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-                Curated Global Opportunities
+                Active opportunities
               </h2>
               <Link
                 href="/opportunities"
@@ -723,7 +723,7 @@ export default function DashboardPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2 py-0.5 text-[11px] font-medium text-[var(--hira-ink-secondary)]">
-                            {opp.jobType}
+                            {formatJobTypeLabel(opp.jobType)}
                           </span>
                           {opp.fundsVerified ? (
                             <span className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--hira-status-paid-fg)]">
@@ -892,7 +892,7 @@ export default function DashboardPage() {
                     30-Day Disbursements
                   </h2>
                   <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
-                    Non-custodial payouts at a flat 0.3% fee
+                    Non-custodial payouts: 0% direct, 0.3% on cross-chain swaps
                   </p>
                 </div>
                 <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-ink-secondary)]">
@@ -1067,7 +1067,7 @@ export default function DashboardPage() {
                         {opp.title}
                       </p>
                       <span className="mt-1 inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2 py-0.5 text-[11px] font-medium text-[var(--hira-ink-secondary)]">
-                        {opp.jobType}
+                        {formatJobTypeLabel(opp.jobType)}
                       </span>
                     </div>
 

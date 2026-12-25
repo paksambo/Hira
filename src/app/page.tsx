@@ -47,13 +47,13 @@ export default function HomePage() {
         <div className="grid w-full gap-10 lg:grid-cols-12 lg:items-center lg:gap-12">
           <section className="hira-bento-item lg:col-span-7" style={{ "--stagger-index": 0 } as React.CSSProperties}>
             <h1 className="font-display text-[clamp(2.25rem,1.6rem+2.3vw,3.35rem)] font-bold leading-[1.08] tracking-tight text-[var(--hira-ink)]">
-              Global remote work and instant cross-border payouts.
+              Global remote work and non-custodial cross-border payouts.
             </h1>
 
             <p className="mt-5 max-w-[58ch] text-base leading-relaxed text-[var(--hira-ink-secondary)] sm:text-lg">
-              Discover curated remote roles, protect unpaid previews until
-              settlement clears, and manage, deposit, or send stablecoins at a
-              flat 0.3% fee.
+              Find remote roles and bounties, keep deliverables locked until
+              payment settles, and transfer stablecoins with 0% direct fees or
+              0.3% cross-chain swaps.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
@@ -78,7 +78,7 @@ export default function HomePage() {
                   Platform fee
                 </dt>
                 <dd className="tabular-money mt-1 font-display text-lg font-bold text-[var(--hira-accent-text)]">
-                  0.3% flat
+                  0% direct · 0.3% swaps
                 </dd>
               </div>
               <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-4">
@@ -118,13 +118,14 @@ export default function HomePage() {
                   className="h-1.5 w-1.5 rounded-full bg-[var(--hira-promo-accent)]"
                   aria-hidden="true"
                 />
-                0.3% flat
+                0% direct · 0.3% swaps
               </span>
             </div>
 
             <p className="mt-4 text-xs leading-relaxed text-[var(--hira-vault-muted)]">
-              Illustrative $1,000.00 cross-border invoice settled on Hira.
-              Network gas is quoted live before signing.
+              Example cross-chain $1,000.00 invoice breakdown. Same-network
+              direct transfers carry a 0% Hira fee; network gas is quoted live
+              before you sign.
             </p>
 
             <dl className="mt-4 divide-y divide-[var(--hira-vault-border)] text-sm">
@@ -138,10 +139,18 @@ export default function HomePage() {
               </div>
               <div className="flex items-center justify-between py-3">
                 <dt className="font-medium text-[var(--hira-vault-fg)]">
-                  Hira flat fee (0.3%)
+                  Hira swap/bridge fee (0.3%)
                 </dt>
                 <dd className="tabular-money font-semibold text-[var(--hira-promo-accent)]">
                   $3.00
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-3">
+                <dt className="text-[var(--hira-vault-muted)]">
+                  Payer sends
+                </dt>
+                <dd className="tabular-money font-medium text-[var(--hira-vault-fg)]">
+                  $1,003.00
                 </dd>
               </div>
               <div className="flex items-center justify-between py-3">

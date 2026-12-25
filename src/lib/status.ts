@@ -1,6 +1,7 @@
 import type {
   InvoiceStatus,
   MilestoneStatus,
+  OpportunityJobType,
   OpportunityStatus,
   PaymentAttemptStatus,
   ProposalStatus,
@@ -103,3 +104,44 @@ export function getOpportunityEntityStatusMeta(
       };
   }
 }
+
+export function formatJobTypeLabel(jobType: OpportunityJobType): string {
+  switch (jobType) {
+    case "BOUNTY":
+      return "Bounty";
+    case "CONTRACT":
+      return "Contract";
+    case "FREELANCE":
+      return "Freelance";
+    case "REMOTE":
+      return "Remote";
+  }
+}
+
+export function formatFeePercentage(bps: number): string {
+  if (!Number.isFinite(bps) || bps <= 0) return "0%";
+  const pct = bps / 100;
+  return `${Number.isInteger(pct) ? pct : Number(pct.toFixed(2))}%`;
+}
+
+export function formatRouteFeeText(
+  platformFeeBps: number,
+  lifiTool?: string | null
+): string {
+  const provider =
+    lifiTool && lifiTool.trim().length > 0 && lifiTool.toLowerCase() !== "direct"
+      ? lifiTool
+      : "Direct";
+  return `${provider} (${formatFeePercentage(platformFeeBps)} fee)`;
+}
+
+export function pluralize(
+  count: number,
+  singular: string,
+  plural = `${singular}s`
+): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+export const NON_CUSTODIAL_SETTLEMENT_NOTE =
+  "Non-custodial on-chain settlement. Transfers go directly to the recipient and cannot be reversed.";

@@ -18,7 +18,7 @@ Hira's agent endpoints are strictly **Read & Draft Only**.
 
 ## Authentication
 
-All requests to `/api/agent/*` require a scoped Bearer token generated from **Settings > Connect Your Agent** inside Hira:
+All requests to `/api/agent/*` require a scoped Bearer token generated from **Settings > AI Agent** inside Hira:
 
 ```http
 Authorization: Bearer hira_sk_your_generated_key
@@ -45,7 +45,7 @@ Tokens are hashed with `SHA-256` at rest and can be revoked anytime from Setting
   - `8453` (Base)
   - `137` (Polygon)
 - **Assets (`targetTokenSymbol`)**: `USDC`, `USDT`, `DAI`, `IDRX` (IDRX is supported on BSC `56`, Base `8453`, and Polygon `137`).
-- **Platform Fee**: `0.3%` flat integrator fee collected on settlement.
+- **Platform Fee**: `0%` on direct same-network transfers; `0.3%` on cross-chain or cross-asset swaps via LI.FI.
 
 ## Endpoints
 
@@ -71,7 +71,7 @@ Example response (`200 OK`):
       "sourceName": "Hira",
       "sourceUrl": null,
       "title": "Design System Audit",
-      "companyName": "Northstar Studio",
+      "companyName": "Example Organization",
       "category": "TECH",
       "jobType": "CONTRACT",
       "tags": ["typescript", "ui"],
@@ -197,7 +197,7 @@ Request body:
 ```json
 {
   "opportunityId": "opp_123",
-  "pitch": "Shipped three production TypeScript design systems this year. Available to start immediately.",
+  "pitch": "Shipped three production TypeScript design systems this year. Available to start this week.",
   "portfolioUrl": "https://github.com/your-handle",
   "proposedBudgetUnits": "1500000000",
   "chainId": 8453,

@@ -1109,7 +1109,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                           <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           <span>
                             Deliverable link is encrypted and unlocks
-                            automatically when this payment reaches COMPLETED.
+                            automatically once this payment settles.
                           </span>
                         </div>
                       )}
@@ -1448,7 +1448,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                     <div className="flex items-center justify-between gap-2">
                       <dt className="text-[var(--hira-ink-secondary)]">
                         {quote.platformFeeBps > 0
-                          ? `Hira fee (${(quote.platformFeeBps / 100).toFixed(2)}%)`
+                          ? `Hira fee (${Number((quote.platformFeeBps / 100).toFixed(2))}%)`
                           : "Routing fee"}
                       </dt>
                       <dd className="tabular-money text-[var(--hira-ink)]">
@@ -1456,7 +1456,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                           ? "Direct transfer (0%)"
                           : quote.platformFeeBps > 0
                             ? "Included in route"
-                            : "0.00% (standard swap/bridge)"}
+                            : "0% (swap/bridge)"}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-2">
@@ -1617,9 +1617,15 @@ export default function PaySlugPage() {
           Hira Checkout
         </h1>
         <p className="mt-2 text-sm text-[var(--hira-ink-secondary)]">
-          Configure Privy credentials in{" "}
-          <code className="font-mono text-xs">.env.local</code> to enable wallet
-          connections and settlement signing.
+          {process.env.NODE_ENV === "production" ? (
+            "Wallet checkout is temporarily unavailable. Refresh the page or try again shortly."
+          ) : (
+            <>
+              Configure Privy credentials in{" "}
+              <code className="font-mono text-xs">.env.local</code> to enable wallet
+              connections and settlement signing.
+            </>
+          )}
         </p>
       </CheckoutShell>
     );

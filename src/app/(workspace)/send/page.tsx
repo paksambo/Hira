@@ -66,6 +66,7 @@ import { formatTokenAmount, parseTokenAmount } from "@/lib/money";
 import { buildPaymentTrackingMessage } from "@/lib/payment-verification";
 import { summarizePortfolio } from "@/lib/portfolio";
 import { formatShortWallet, getNativeGasSymbol } from "@/lib/privy-wallet";
+import { formatFeePercentage } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 interface QuotePayload {
@@ -80,6 +81,7 @@ interface QuotePayload {
   approvalAddress: string;
   executionDurationSeconds: number;
   priceImpactPct: number;
+  platformFeeBps?: number;
   gasCosts?: Array<{ amountUSD?: string }>;
   transactionRequest?: {
     to?: string;
@@ -719,7 +721,7 @@ export default function ManageAssetsPage() {
           </h1>
           <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
             Track balances across 5 EVM networks, top up or deposit funds, and
-            send or withdraw assets at a flat 0.3% Hira fee.
+            send or withdraw assets (0% direct, 0.3% on cross-chain swaps).
           </p>
         </div>
 
@@ -1142,7 +1144,7 @@ export default function ManageAssetsPage() {
                 Send &amp; Withdraw
               </h2>
               <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
-                Direct non-custodial transfer with 0.3% flat fee
+                Non-custodial transfer: 0% direct, 0.3% on cross-chain swaps
               </p>
             </div>
             <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-status-paid-fg)]">
@@ -1577,14 +1579,16 @@ export default function ManageAssetsPage() {
                       ) : null}
                       <div className="flex items-center justify-between">
                         <dt className="text-[var(--hira-ink-secondary)]">
-                          {quote.tool === "direct"
-                            ? "Routing fee"
-                            : "Hira fee (0.30%)"}
+                          {(quote.platformFeeBps ?? 0) > 0
+                            ? `Hira fee (${formatFeePercentage(quote.platformFeeBps ?? 0)})`
+                            : "Routing fee"}
                         </dt>
                         <dd className="text-[var(--hira-accent-text)] font-medium">
                           {quote.tool === "direct"
                             ? "Direct transfer (0%)"
-                            : "Included in route"}
+                            : (quote.platformFeeBps ?? 0) > 0
+                              ? "Included in route"
+                              : "0% (swap/bridge)"}
                         </dd>
                       </div>
                       <div className="flex items-center justify-between">

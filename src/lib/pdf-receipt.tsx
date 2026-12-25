@@ -14,7 +14,9 @@ import {
 } from "@react-pdf/renderer";
 import { getChainConfig } from "@/config/chains";
 import { getTokenByAddress } from "@/config/tokens";
+import type { PaymentAttemptStatus } from "@/db/schema";
 import { applyFeeBps, formatTokenAmount } from "@/lib/money";
+import { getAttemptStatusMeta } from "@/lib/status";
 
 export interface ReceiptData {
   readonly attemptId: string;
@@ -268,6 +270,15 @@ export function HiraReceiptDocument({ data }: { data: ReceiptData }) {
         ? `Milestone ${data.milestoneOrder} of ${data.totalMilestones}: ${data.milestoneTitle}`
         : `Full Payment: ${data.milestoneTitle}`;
 
+  const statusLabel =
+    data.status === "COMPLETED" ||
+    data.status === "SUBMITTED" ||
+    data.status === "BRIDGING" ||
+    data.status === "FAILED" ||
+    data.status === "REFUNDED"
+      ? getAttemptStatusMeta(data.status as PaymentAttemptStatus).label
+      : data.status;
+
   return h(
     Document,
     {
@@ -297,7 +308,7 @@ export function HiraReceiptDocument({ data }: { data: ReceiptData }) {
           h(
             View,
             { style: styles.statusBadge },
-            h(Text, { style: styles.statusText }, data.status)
+            h(Text, { style: styles.statusText }, statusLabel)
           )
         ),
         h(

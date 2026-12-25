@@ -946,7 +946,7 @@ export default function NewInvoicePage() {
                     Sequential Milestones ({milestones.length}/5)
                   </h2>
                   <p className="text-xs text-[var(--hira-ink-secondary)]">
-                    Stage N stays locked until Stage N-1 is completed.
+                    Each milestone unlocks automatically after the previous one settles.
                   </p>
                 </div>
                 <Button
@@ -1174,7 +1174,7 @@ export default function NewInvoicePage() {
                 </span>
               </div>
               <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-ink-secondary)]">
-                /pay/[slug]
+                Hosted checkout
               </span>
             </div>
 
@@ -1228,16 +1228,21 @@ export default function NewInvoicePage() {
                   </span>
                 </div>
                 {feeEstimate ? (
-                  <div className="mt-1.5 flex items-center justify-between text-xs text-[var(--hira-ink-muted)]">
-                    <span>Hira platform fee (0.3%)</span>
-                    <span className="tabular-money">
-                      {formatTokenAmount(
-                        feeEstimate.feeUnits,
-                        selectedToken?.decimals ?? 6,
-                        4
-                      )}{" "}
-                      {selectedToken?.symbol ?? "USDC"}
-                    </span>
+                  <div className="mt-1.5 space-y-0.5 text-xs text-[var(--hira-ink-muted)]">
+                    <div className="flex items-center justify-between">
+                      <span>Estimated swap/bridge fee (0.3%)</span>
+                      <span className="tabular-money">
+                        {formatTokenAmount(
+                          feeEstimate.feeUnits,
+                          selectedToken?.decimals ?? 6,
+                          4
+                        )}{" "}
+                        {selectedToken?.symbol ?? "USDC"}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--hira-ink-muted)]">
+                      0% if paid in the same asset and network.
+                    </p>
                   </div>
                 ) : null}
               </div>

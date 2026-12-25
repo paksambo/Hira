@@ -31,6 +31,7 @@ import type {
 } from "@/db/schema";
 import { computeBentoSpans } from "@/lib/bento-layout";
 import { formatTokenAmount } from "@/lib/money";
+import { formatJobTypeLabel } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 interface OpportunityFeedItem {
@@ -72,7 +73,7 @@ interface DarkActionCardSpec {
 const DARK_ACTION_CARDS: readonly DarkActionCardSpec[] = [
   {
     id: "dark-invoice",
-    title: "Create a 0.3% Cross-Border Invoice",
+    title: "Create a cross-border invoice",
     description:
       "Bill global clients with sequential milestones and payment-gated deliverable handover.",
     ctaLabel: "New Invoice",
@@ -81,9 +82,9 @@ const DARK_ACTION_CARDS: readonly DarkActionCardSpec[] = [
   },
   {
     id: "dark-telegram",
-    title: "Connect Instant Telegram Alerts",
+    title: "Connect Telegram settlement alerts",
     description:
-      "Get notified immediately when client settlements clear or new bounties match your stack.",
+      "Get a Telegram message as soon as an invoice or milestone settles.",
     ctaLabel: "Connect Telegram",
     href: "/settings?tab=telegram",
     icon: "telegram",
@@ -136,19 +137,6 @@ function formatCompensation(item: OpportunityFeedItem): string {
       : `$${formatted}`;
   }
   return "Open rate";
-}
-
-function formatJobTypeLabel(jobType: OpportunityJobType): string {
-  switch (jobType) {
-    case "BOUNTY":
-      return "Bounty";
-    case "CONTRACT":
-      return "Contract";
-    case "FREELANCE":
-      return "Freelance";
-    case "REMOTE":
-      return "Remote";
-  }
 }
 
 function HeaderSessionLinks({
@@ -424,7 +412,7 @@ export default function OpportunitiesPage() {
                 Opportunities
               </Link>
               <Link
-                href="/invoices/new"
+                href="/invoices"
                 className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
               >
                 Invoices
@@ -484,7 +472,7 @@ export default function OpportunitiesPage() {
               </li>
               <li>
                 <Link
-                  href="/invoices/new"
+                  href="/invoices"
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-transparent px-3 text-sm font-medium text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)]/70 hover:text-[var(--hira-ink)]"
                 >
@@ -531,7 +519,7 @@ export default function OpportunitiesPage() {
                 Global Opportunities
               </h1>
               <p className="mt-1.5 max-w-[65ch] text-sm text-[var(--hira-ink-secondary)] sm:text-base">
-                Verified bounties, milestone contracts, and curated global remote roles with flat 0.3% cross-border settlement.
+                Bounties with optional proof of funds, milestone contracts settled on Hira, and remote roles aggregated from RemoteOK, Remotive, and WeWorkRemotely.
               </p>
             </div>
             <p className="tabular-money text-xs font-medium text-[var(--hira-ink-muted)]">

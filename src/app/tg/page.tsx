@@ -116,8 +116,8 @@ function TelegramMiniAppInner() {
             {tgFirstName ? `Hi ${tgFirstName}, ready to settle?` : "Hira Workspace"}
           </h1>
           <p className="mt-1.5 text-xs leading-relaxed text-[var(--hira-vault-muted)]">
-            Create cross-border payment links, browse curated remote roles, and
-            manage stablecoin payouts at a flat 0.3% fee.
+            Create payment links, browse remote roles and bounties, and settle
+            stablecoin payouts (0% direct, 0.3% on cross-chain swaps).
           </p>
 
           <Link
@@ -143,7 +143,7 @@ function TelegramMiniAppInner() {
                 New Invoice
               </p>
               <p className="mt-0.5 text-xs text-[var(--hira-ink-secondary)]">
-                Create /pay link
+                Create payment link
               </p>
             </div>
           </Link>

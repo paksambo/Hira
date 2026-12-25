@@ -119,7 +119,7 @@ function AuthInner() {
         Sign in to Hira
       </h1>
       <p className="mt-2 text-sm text-[var(--hira-ink-secondary)]">
-        One workspace for global remote work and instant cross-border payouts.
+        One workspace for global remote work and non-custodial stablecoin payouts.
       </p>
 
       {error ? (
@@ -196,9 +196,15 @@ function UnconfiguredNotice() {
       >
         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         <span>
-          Set <code className="font-mono text-xs">NEXT_PUBLIC_PRIVY_APP_ID</code>{" "}
-          and <code className="font-mono text-xs">PRIVY_APP_SECRET</code> in{" "}
-          <code className="font-mono text-xs">.env.local</code> to enable sign-in.
+          {process.env.NODE_ENV === "production" ? (
+            "Wallet sign-in is temporarily unavailable. Refresh the page or try again shortly."
+          ) : (
+            <>
+              Set <code className="font-mono text-xs">NEXT_PUBLIC_PRIVY_APP_ID</code>{" "}
+              and <code className="font-mono text-xs">PRIVY_APP_SECRET</code> in{" "}
+              <code className="font-mono text-xs">.env.local</code> to enable sign-in.
+            </>
+          )}
         </span>
       </div>
     </AuthShell>

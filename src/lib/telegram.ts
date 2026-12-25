@@ -430,7 +430,7 @@ export function formatLinkedAccountSummary(
     return [
       "Your Telegram chat is not linked to a Hira workspace yet.",
       "",
-      "To receive instant payment and hiring alerts:",
+      "To receive automatic settlement alerts:",
       "1. Open Hira Mini App -> Settings -> Telegram Alerts",
       "2. Tap Generate Telegram Link and open the link.",
     ].join("\n");

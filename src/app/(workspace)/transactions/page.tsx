@@ -20,7 +20,7 @@ import { useWorkspace } from "@/components/workspace/workspace-context";
 import { getChainConfig } from "@/config/chains";
 import type { InvoiceMode, MilestoneStatus, PaymentAttemptStatus, PaymentType } from "@/db/schema";
 import { formatTokenAmount } from "@/lib/money";
-import { getAttemptStatusMeta } from "@/lib/status";
+import { formatRouteFeeText, getAttemptStatusMeta } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 interface TransactionRecord {
@@ -404,7 +404,7 @@ export default function TransactionsPage() {
                         {targetChain?.shortName ?? tx.invoice.targetChainId}
                       </span>
                       <p className="text-[var(--hira-ink-muted)]">
-                        {tx.lifiTool ?? "Direct"} (0.3% fee)
+                        {formatRouteFeeText(tx.platformFeeBps, tx.lifiTool)}
                       </p>
                     </td>
 

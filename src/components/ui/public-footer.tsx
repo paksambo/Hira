@@ -30,7 +30,7 @@ export function PublicFooter({ maxWidth = "5xl" }: PublicFooterProps) {
             <HiraLogo size={24} />
           </Link>
           <p className="text-xs text-[var(--hira-ink-muted)]">
-            Non-custodial cross-border settlement at a flat 0.3% fee.
+            Non-custodial settlement: 0% direct, 0.3% on cross-chain swaps.
           </p>
         </div>
 
