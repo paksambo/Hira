@@ -54,9 +54,9 @@ const TAB_ITEMS: ReadonlyArray<{
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: "profile", label: "Profile & Payout", icon: UserIcon },
-  { id: "wallet", label: "Wallet & Security", icon: Wallet },
-  { id: "telegram", label: "Telegram Alerts", icon: MessageSquare },
+  { id: "profile", label: "Profile & payout", icon: UserIcon },
+  { id: "wallet", label: "Wallet & security", icon: Wallet },
+  { id: "telegram", label: "Telegram alerts", icon: MessageSquare },
   { id: "agent", label: "AI agent", icon: Bot },
 ];
 
@@ -591,7 +591,7 @@ function SettingsInner() {
     <div className="space-y-6">
       <header className="space-y-1.5">
         <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)] sm:text-3xl">
-          Workspace Settings
+          Workspace settings
         </h1>
         <p className="max-w-2xl text-sm text-[var(--hira-ink-secondary)]">
           Manage your profile defaults, wallet security, Telegram notifications,
@@ -645,7 +645,7 @@ function SettingsInner() {
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 xl:items-start">
           <div className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-8">
           <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
-            Profile & Default Payout
+            Profile &amp; default payout
           </h2>
           <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
             These defaults pre-fill new invoices and set your starting workspace
@@ -938,7 +938,7 @@ function SettingsInner() {
                     Saving changes...
                   </>
                 ) : (
-                  "Save Profile Settings"
+                  "Save profile settings"
                 )}
               </Button>
             </div>
@@ -960,7 +960,7 @@ function SettingsInner() {
 
             <section className="hira-vault rounded-[var(--hira-radius-card)] border p-6">
               <h3 className="font-display text-base font-semibold text-[var(--hira-vault-fg)]">
-                Workspace Defaults
+                Workspace defaults
               </h3>
               <dl className="mt-4 divide-y divide-[var(--hira-vault-border)] text-xs">
                 <div className="flex items-center justify-between py-2.5">
@@ -1030,7 +1030,7 @@ function SettingsInner() {
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
                     >
-                      View on {explorerChain?.shortName ?? "Explorer"}
+                      View on {explorerChain?.shortName ?? "explorer"}
                       <ExternalLink className="h-3 w-3" aria-hidden="true" />
                     </a>
                   ) : null}
@@ -1086,7 +1086,7 @@ function SettingsInner() {
                 ) : (
                   <CreditCard className="h-4 w-4" aria-hidden="true" />
                 )}
-                Top Up
+                Top up
               </Button>
               <Link
                 href="/send"
@@ -1106,7 +1106,7 @@ function SettingsInner() {
                   aria-hidden="true"
                 />
                 <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
-                  Private Key Backup
+                  Private key backup
                 </h2>
               </div>
 
@@ -1193,7 +1193,7 @@ function SettingsInner() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
-                Telegram Bot Notifications
+                Telegram bot notifications
               </h2>
               <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
                 Receive a Telegram alert whenever an invoice or milestone settles on-chain.
@@ -1250,9 +1250,9 @@ function SettingsInner() {
                   Generating link...
                 </>
               ) : user.telegramConnected ? (
-                "Generate New Link"
+                "Generate new link"
               ) : (
-                "Generate Telegram Link"
+                "Generate Telegram link"
               )}
             </Button>
           </div>
@@ -1298,7 +1298,7 @@ function SettingsInner() {
                     ) : (
                       <>
                         <Copy className="h-4 w-4" aria-hidden="true" />
-                        Copy Command
+                        Copy command
                       </>
                     )}
                   </Button>
@@ -1310,7 +1310,7 @@ function SettingsInner() {
 
           <aside className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-5">
             <h3 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-              Bot Menu, Mini App &amp; Alerts
+              Bot menu, Mini App &amp; alerts
             </h3>
             <p className="mt-1 text-xs text-[var(--hira-ink-secondary)]">
               Press /start or /menu in the Hira bot anytime to open interactive
@@ -1351,7 +1351,7 @@ function SettingsInner() {
                   </h2>
                   <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-3 py-1 text-xs font-medium text-[var(--hira-status-paid-fg)]">
                     <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                    Read &amp; Draft Only · Zero Autonomous Transfers
+                    Read &amp; draft only · zero autonomous transfers
                   </span>
                 </div>
                 <p className="max-w-2xl text-sm text-[var(--hira-ink-secondary)]">
@@ -1397,7 +1397,7 @@ function SettingsInner() {
           {/* Generate New API Key Panel */}
           <section className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
             <h3 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-              Create Scoped Agent Key
+              Create scoped agent key
             </h3>
             <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
               Keys are hashed with SHA-256 on our servers and revealed only once
@@ -1512,7 +1512,7 @@ function SettingsInner() {
                 ) : (
                   <>
                     <KeyRound className="h-4 w-4" aria-hidden="true" />
-                    Generate API Key
+                    Generate API key
                   </>
                 )}
               </Button>
@@ -1522,7 +1522,7 @@ function SettingsInner() {
           {/* Existing Agent API Keys */}
           <section className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6">
             <h3 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-              Active &amp; Revoked Keys
+              Active &amp; revoked keys
             </h3>
 
             {keysLoading ? (
@@ -1708,12 +1708,12 @@ function SettingsInner() {
                 {secretCopied ? (
                   <>
                     <Check className="h-4 w-4" aria-hidden="true" />
-                    Copied Key
+                    Copied key
                   </>
                 ) : (
                   <>
                     <Copy className="h-4 w-4" aria-hidden="true" />
-                    Copy API Key
+                    Copy API key
                   </>
                 )}
               </Button>

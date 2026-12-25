@@ -166,7 +166,7 @@ export default function TransactionsPage() {
             id="tx-table-title"
             className="font-display text-2xl font-bold text-[var(--hira-ink)]"
           >
-            Transactions & Receipts
+            Transactions &amp; receipts
           </h1>
           <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
             {activeMode === "COMPANY"
@@ -226,9 +226,9 @@ export default function TransactionsPage() {
               )}
             >
               {st === "ALL"
-                ? "Any Status"
+                ? "Any status"
                 : st === "ACTIVE"
-                  ? "In Progress"
+                  ? "In progress"
                   : st.charAt(0) + st.slice(1).toLowerCase()}
             </button>
           ))}
@@ -310,7 +310,7 @@ export default function TransactionsPage() {
                   Status
                 </th>
                 <th scope="col" className="px-4 py-3.5 text-right">
-                  Audit & Receipt
+                  Audit &amp; receipt
                 </th>
               </tr>
             </thead>

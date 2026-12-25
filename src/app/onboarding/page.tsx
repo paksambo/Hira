@@ -310,7 +310,7 @@ function OnboardingInner() {
                   Talent
                 </span>
                 <span className="mt-0.5 block text-xs text-[var(--hira-ink-secondary)]">
-                  Find global roles and send 0.3% invoices.
+                  Find global roles and send stablecoin invoices.
                 </span>
               </span>
             </label>
@@ -561,7 +561,7 @@ function OnboardingInner() {
             </>
           ) : (
             <>
-              Continue to Dashboard
+              Continue to dashboard
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </>
           )}

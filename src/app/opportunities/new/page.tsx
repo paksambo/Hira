@@ -58,7 +58,7 @@ function NewOpportunityShell({ children }: { children: React.ReactNode }) {
               className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] px-2 text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              Back to Opportunities
+              Back to opportunities
             </Link>
           </div>
         </div>
@@ -310,7 +310,7 @@ function NewOpportunityInner() {
           Post an opportunity
         </h1>
         <p className="mt-1.5 text-sm text-[var(--hira-ink-secondary)]">
-          Launch a Bounty for preview-protected submissions or a Contract for proposals and sequential milestones.
+          Launch a bounty for preview-protected submissions or a contract for proposals and sequential milestones.
         </p>
 
         {userMode === "TALENT" ? (
@@ -707,7 +707,7 @@ function NewOpportunityInner() {
                   Verify funds (read-only balance check)
                 </span>
                 <span className="mt-1 block text-xs leading-relaxed text-[var(--hira-status-paid-fg)]">
-                  Verifies your connected wallet holds at least the reward amount on {CHAIN_LIST.find((c) => c.id === chainId)?.name} to earn the Funds Verified badge. Zero funds are moved or locked.
+                  Verifies your connected wallet holds at least the reward amount on {CHAIN_LIST.find((c) => c.id === chainId)?.name} to earn the Funds verified badge. Zero funds are moved or locked.
                 </span>
               </span>
             </label>

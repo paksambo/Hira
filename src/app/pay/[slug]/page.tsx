@@ -63,7 +63,10 @@ import {
 } from "@/lib/fx";
 import { formatTokenAmount } from "@/lib/money";
 import { buildPaymentTrackingMessage } from "@/lib/payment-verification";
-import { getInvoiceStatusMeta } from "@/lib/status";
+import {
+  NON_CUSTODIAL_SETTLEMENT_NOTE,
+  getInvoiceStatusMeta,
+} from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 interface HandoverPayload {
@@ -225,7 +228,7 @@ function CheckoutShell({
             ) : onConnectWallet ? (
               <Button variant="outline" size="sm" onClick={onConnectWallet}>
                 <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
-                Connect Wallet
+                Connect wallet
               </Button>
             ) : null}
           </div>
@@ -242,8 +245,7 @@ function CheckoutShell({
         </main>
 
         <p className="mt-4 px-1 text-center text-xs leading-relaxed text-[var(--hira-ink-muted)]">
-          Non-custodial on-chain settlement. Funds move directly to recipient
-          and are final.
+          {NON_CUSTODIAL_SETTLEMENT_NOTE}
         </p>
       </div>
 
@@ -889,12 +891,12 @@ function CheckoutInner({ slug }: { slug: string }) {
               {invoiceStatusMeta.label}
             </StatusBadge>
             <span className="text-xs text-[var(--hira-ink-muted)]">
-              {invoice.mode === "DIRECT_SEND" ? "Direct Send" : "Invoice"}
+              {invoice.mode === "DIRECT_SEND" ? "Direct send" : "Invoice"}
             </span>
             {isRegionalInvoice ? (
               <span className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2 py-0.5 text-[11px] font-medium text-[var(--hira-ink-secondary)]">
                 <Globe className="h-3 w-3 text-[var(--hira-accent)]" aria-hidden="true" />
-                IDR Regional
+                IDR regional
               </span>
             ) : null}
           </div>
@@ -948,8 +950,8 @@ function CheckoutInner({ slug }: { slug: string }) {
           <div className="mb-2.5 flex items-center justify-between">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--hira-ink-secondary)]">
               {invoice.paymentType === "MILESTONE"
-                ? "Sequential Milestones"
-                : "Payment Stage"}
+                ? "Sequential milestones"
+                : "Payment stage"}
             </h2>
             <span className="tabular-money text-xs text-[var(--hira-ink-muted)]">
               {
@@ -1057,7 +1059,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                           <div className="flex items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--hira-status-paid-fg)]">
                               <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
-                              Deliverable Unlocked
+                              Deliverable unlocked
                             </span>
                             <a
                               href={ms.handover.url}
@@ -1125,7 +1127,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                         className="inline-flex min-h-11 items-center gap-1.5 font-medium text-[var(--hira-status-paid-fg)] hover:underline"
                       >
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        Download PDF Receipt
+                        Download PDF receipt
                       </a>
                       {isSupportedChainId(ms.latestAttempt.sourceChainId) ? (
                         <a
@@ -1240,7 +1242,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                         >
                           <TokenIcon symbol={sym} size={15} />
                           Pay with {sym}
-                          {sym === "USDC" ? " (Auto-convert)" : ""}
+                          {sym === "USDC" ? " (auto-convert)" : ""}
                         </button>
                       );
                     })}
@@ -1337,7 +1339,7 @@ function CheckoutInner({ slug }: { slug: string }) {
               onClick={handleConnect}
             >
               <Wallet className="h-4 w-4" aria-hidden="true" />
-              Connect Wallet to Quote & Pay
+              Connect wallet to quote &amp; pay
             </Button>
           ) : (
             <>
@@ -1367,7 +1369,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                       onClick={() => void fetchQuote()}
                     >
                       <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                      Retry Quote
+                      Retry quote
                     </Button>
                   </div>
                 </div>
@@ -1394,7 +1396,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                       className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] px-2 text-xs font-medium text-[var(--hira-ink)] hover:underline cursor-pointer"
                     >
                       <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                      Refresh Quote
+                      Refresh quote
                     </button>
                   </div>
 
@@ -1516,7 +1518,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                   onClick={() => void fetchQuote()}
                 >
                   <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                  Refresh Quote
+                  Refresh quote
                 </Button>
               ) : null}
 
@@ -1536,7 +1538,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                       </>
                     ) : (
                       <>
-                        Approve Exact{" "}
+                        Approve exact{" "}
                         <span className="tabular-money">
                           {formatTokenAmount(
                             quote.fromAmountUnits,
@@ -1615,7 +1617,7 @@ export default function PaySlugPage() {
     return (
       <CheckoutShell>
         <h1 className="font-display text-xl font-bold text-[var(--hira-ink)]">
-          Hira Checkout
+          Hira checkout
         </h1>
         <p className="mt-2 text-sm text-[var(--hira-ink-secondary)]">
           {process.env.NODE_ENV === "production" ? (

@@ -20,9 +20,9 @@ export function getInvoiceStatusMeta(status: InvoiceStatus): StatusDescriptor {
     case "COMPLETED":
       return { label: "Completed", tone: "paid" };
     case "IN_PROGRESS":
-      return { label: "In Progress", tone: "pending" };
+      return { label: "In progress", tone: "pending" };
     case "AWAITING_PAYMENT":
-      return { label: "Awaiting Payment", tone: "pending" };
+      return { label: "Awaiting payment", tone: "pending" };
     case "EXPIRED":
       return { label: "Expired", tone: "error" };
     case "CANCELLED":
@@ -58,7 +58,7 @@ export function getMilestoneStatusMeta(
     case "PROCESSING":
       return { label: "Processing", tone: "pending" };
     case "AWAITING_PAYMENT":
-      return { label: "Awaiting Payment", tone: "pending" };
+      return { label: "Awaiting payment", tone: "pending" };
     case "FAILED":
       return { label: "Failed", tone: "error" };
     case "REFUNDED":
@@ -83,7 +83,7 @@ export function getOpportunityEntityStatusMeta(
     case "HIRED":
       return { label: "Hired", tone: "paid" };
     case "WINNER_SELECTED":
-      return { label: "Winner Selected", tone: "paid" };
+      return { label: "Winner selected", tone: "paid" };
     case "SUBMITTED":
       return { label: "Submitted", tone: "pending" };
     case "PENDING":
@@ -99,7 +99,7 @@ export function getOpportunityEntityStatusMeta(
         label: status
           .toLowerCase()
           .replace(/_/g, " ")
-          .replace(/\b\w/g, (ch) => ch.toUpperCase()),
+          .replace(/^[a-z]/, (ch) => ch.toUpperCase()),
         tone: "neutral",
       };
   }

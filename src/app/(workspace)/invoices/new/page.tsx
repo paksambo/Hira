@@ -42,6 +42,7 @@ import {
   parseTokenAmount,
   sumMilestoneUnits,
 } from "@/lib/money";
+import { NON_CUSTODIAL_SETTLEMENT_NOTE } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 interface MilestoneDraft {
@@ -478,7 +479,7 @@ export default function NewInvoicePage() {
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            Back to Invoices
+            Back to invoices
           </Link>
           <h1 className="mt-2 font-display text-2xl font-bold text-[var(--hira-ink)] sm:text-3xl">
             Create invoice
@@ -519,12 +520,12 @@ export default function NewInvoicePage() {
                 {copiedUrl ? (
                   <>
                     <Check className="h-3.5 w-3.5 text-[var(--hira-accent)]" aria-hidden="true" />
-                    Copied Link
+                    Copied link
                   </>
                 ) : (
                   <>
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    Copy Payment Link
+                    Copy payment link
                   </>
                 )}
               </Button>
@@ -532,7 +533,7 @@ export default function NewInvoicePage() {
                 href={`/pay/${createdResult.slug}`}
                 className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
               >
-                Open Checkout
+                Open checkout
               </Link>
             </div>
           </div>
@@ -560,7 +561,7 @@ export default function NewInvoicePage() {
 
           <fieldset>
             <legend className="text-sm font-medium text-[var(--hira-ink)]">
-              Payment Structure
+              Payment structure
             </legend>
             <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label
@@ -583,7 +584,7 @@ export default function NewInvoicePage() {
                 />
                 <span>
                   <span className="block text-sm font-semibold text-[var(--hira-ink)]">
-                    Full Payment
+                    Full payment
                   </span>
                   <span className="mt-0.5 block text-xs text-[var(--hira-ink-secondary)]">
                     Single lump-sum payout with optional file unlock.
@@ -611,7 +612,7 @@ export default function NewInvoicePage() {
                 />
                 <span>
                   <span className="block text-sm font-semibold text-[var(--hira-ink)]">
-                    Sequential Milestones
+                    Sequential milestones
                   </span>
                   <span className="mt-0.5 block text-xs text-[var(--hira-ink-secondary)]">
                     2 to 5 stages settled strictly in order.
@@ -627,7 +628,7 @@ export default function NewInvoicePage() {
                 htmlFor="invoice-title"
                 className="block text-sm font-medium text-[var(--hira-ink)]"
               >
-                Invoice Title <span className="text-[var(--hira-danger-text)]">*</span>
+                Invoice title <span className="text-[var(--hira-danger-text)]">*</span>
               </label>
               <Input
                 ref={titleInputRef}
@@ -665,7 +666,7 @@ export default function NewInvoicePage() {
                 htmlFor="invoice-description"
                 className="block text-sm font-medium text-[var(--hira-ink)]"
               >
-                Scope / Notes{" "}
+                Scope / notes{" "}
                 <span className="font-normal text-[var(--hira-ink-muted)]">
                   (optional)
                 </span>
@@ -687,7 +688,7 @@ export default function NewInvoicePage() {
                 htmlFor="recipient-address"
                 className="block text-sm font-medium text-[var(--hira-ink)]"
               >
-                Recipient Payout Address <span className="text-[var(--hira-danger-text)]">*</span>
+                Recipient payout address <span className="text-[var(--hira-danger-text)]">*</span>
               </label>
               <Input
                 ref={recipientInputRef}
@@ -733,7 +734,7 @@ export default function NewInvoicePage() {
                   htmlFor="target-chain"
                   className="block text-sm font-medium text-[var(--hira-ink)]"
                 >
-                  Target Network
+                  Target network
                 </label>
                 <Select
                   id="target-chain"
@@ -762,7 +763,7 @@ export default function NewInvoicePage() {
                   htmlFor="target-token"
                   className="block text-sm font-medium text-[var(--hira-ink)]"
                 >
-                  Settlement Asset
+                  Settlement asset
                 </label>
                 <div className="relative mt-1.5">
                   <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2">
@@ -794,7 +795,7 @@ export default function NewInvoicePage() {
                   htmlFor="expiry-days"
                   className="block text-sm font-medium text-[var(--hira-ink)]"
                 >
-                  Link Expiry
+                  Link expiry
                 </label>
                 <Select
                   id="expiry-days"
@@ -924,7 +925,7 @@ export default function NewInvoicePage() {
                     htmlFor="full-handover-note"
                     className="block text-xs font-medium text-[var(--hira-ink)]"
                   >
-                    Access Password / Note
+                    Access password / note
                   </label>
                   <Input
                     id="full-handover-note"
@@ -943,7 +944,7 @@ export default function NewInvoicePage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-semibold text-[var(--hira-ink)]">
-                    Sequential Milestones ({milestones.length}/5)
+                    Sequential milestones ({milestones.length}/5)
                   </h2>
                   <p className="text-xs text-[var(--hira-ink-secondary)]">
                     Each milestone unlocks automatically after the previous one settles.
@@ -957,7 +958,7 @@ export default function NewInvoicePage() {
                   onClick={handleAddMilestone}
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  Add Milestone
+                  Add milestone
                 </Button>
               </div>
 
@@ -974,7 +975,7 @@ export default function NewInvoicePage() {
                         </span>
                         {index === 0
                           ? "Payable first"
-                          : `Unlocks after Milestone ${index}`}
+                          : `Unlocks after milestone ${index}`}
                       </span>
 
                       {milestones.length > 2 ? (
@@ -996,7 +997,7 @@ export default function NewInvoicePage() {
                           htmlFor={`ms-title-${ms.id}`}
                           className="block text-xs font-medium text-[var(--hira-ink)]"
                         >
-                          Milestone Title
+                          Milestone title
                         </label>
                         <Input
                           id={`ms-title-${ms.id}`}
@@ -1115,7 +1116,7 @@ export default function NewInvoicePage() {
                           htmlFor={`ms-note-${ms.id}`}
                           className="block text-xs font-medium text-[var(--hira-ink)]"
                         >
-                          Access Note / Password
+                          Access note / password
                         </label>
                         <Input
                           id={`ms-note-${ms.id}`}
@@ -1154,7 +1155,7 @@ export default function NewInvoicePage() {
               {submitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  Creating Link...
+                  Creating link...
                 </>
               ) : (
                 "Create invoice"
@@ -1170,7 +1171,7 @@ export default function NewInvoicePage() {
               <div className="flex items-center gap-2.5">
                 <HiraLogo size={24} />
                 <span className="text-xs text-[var(--hira-ink-muted)]">
-                  Checkout Preview
+                  Checkout preview
                 </span>
               </div>
               <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-ink-secondary)]">
@@ -1181,7 +1182,7 @@ export default function NewInvoicePage() {
             <div className="mt-5 space-y-4">
               <div>
                 <h2 className="font-display text-lg font-bold text-[var(--hira-ink)]">
-                  {title.trim() || "Untitled Invoice"}
+                  {title.trim() || "Untitled invoice"}
                 </h2>
                 {description.trim() ? (
                   <p className="mt-1 text-xs leading-relaxed text-[var(--hira-ink-secondary)]">
@@ -1193,7 +1194,7 @@ export default function NewInvoicePage() {
               <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-xs text-[var(--hira-ink-secondary)]">
-                    Settlement Total
+                    Settlement total
                   </span>
                   <div className="text-right">
                     <span className="tabular-money inline-flex items-center gap-2 text-2xl font-bold text-[var(--hira-ink)]">
@@ -1250,8 +1251,8 @@ export default function NewInvoicePage() {
               <div>
                 <h3 className="text-xs font-semibold text-[var(--hira-ink-secondary)]">
                   {paymentType === "MILESTONE"
-                    ? "Sequential Milestone Stepper"
-                    : "Payment Stage"}
+                    ? "Sequential milestones"
+                    : "Payment stage"}
                 </h3>
                 <ol className="mt-2 space-y-2">
                   {parsedPreview.steps.map((step, idx) => (
@@ -1318,8 +1319,7 @@ export default function NewInvoicePage() {
               </div>
 
               <p className="border-t border-[var(--hira-border)] pt-3 text-[11px] leading-relaxed text-[var(--hira-ink-muted)]">
-                Non-custodial on-chain settlement. Funds move directly to
-                recipient and are final.
+                {NON_CUSTODIAL_SETTLEMENT_NOTE}
               </p>
             </div>
           </div>

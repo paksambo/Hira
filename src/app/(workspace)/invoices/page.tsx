@@ -220,7 +220,7 @@ function InvoicesInner() {
                 : "border-transparent text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
             )}
           >
-            Created by Me ({created.length})
+            Created by me ({created.length})
           </button>
           <button
             ref={(el) => {
@@ -343,12 +343,12 @@ function InvoicesInner() {
                         {inv.paymentType === "MILESTONE" ? (
                           <>
                             <Lock className="h-3 w-3" aria-hidden="true" />
-                            {settledSteps}/{totalSteps} Milestones
+                            {settledSteps}/{totalSteps} milestones
                           </>
                         ) : inv.mode === "DIRECT_SEND" ? (
-                          "Direct Send"
+                          "Direct send"
                         ) : (
-                          "Full Payment"
+                          "Full payment"
                         )}
                       </span>
                     </div>
@@ -398,7 +398,7 @@ function InvoicesInner() {
                         ) : (
                           <>
                             <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                            Copy Link
+                            Copy link
                           </>
                         )}
                       </Button>

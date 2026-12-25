@@ -16,7 +16,10 @@ import { getChainConfig } from "@/config/chains";
 import { getTokenByAddress } from "@/config/tokens";
 import type { PaymentAttemptStatus } from "@/db/schema";
 import { applyFeeBps, formatTokenAmount } from "@/lib/money";
-import { getAttemptStatusMeta } from "@/lib/status";
+import {
+  NON_CUSTODIAL_SETTLEMENT_NOTE,
+  getAttemptStatusMeta,
+} from "@/lib/status";
 
 export interface ReceiptData {
   readonly attemptId: string;
@@ -265,10 +268,10 @@ export function HiraReceiptDocument({ data }: { data: ReceiptData }) {
 
   const milestoneLabel =
     data.invoiceMode === "DIRECT_SEND"
-      ? "Direct Send"
+      ? "Direct send"
       : data.totalMilestones > 1
         ? `Milestone ${data.milestoneOrder} of ${data.totalMilestones}: ${data.milestoneTitle}`
-        : `Full Payment: ${data.milestoneTitle}`;
+        : `Full payment: ${data.milestoneTitle}`;
 
   const statusLabel =
     data.status === "COMPLETED" ||
@@ -314,7 +317,7 @@ export function HiraReceiptDocument({ data }: { data: ReceiptData }) {
         h(
           View,
           { style: styles.titleBlock },
-          h(Text, { style: styles.docTitle }, "Settlement Receipt"),
+          h(Text, { style: styles.docTitle }, "Settlement receipt"),
           h(
             Text,
             { style: styles.docMeta },
@@ -324,40 +327,40 @@ export function HiraReceiptDocument({ data }: { data: ReceiptData }) {
         h(
           View,
           { style: styles.section },
-          h(Text, { style: styles.sectionTitle }, "Payment Summary"),
+          h(Text, { style: styles.sectionTitle }, "Payment summary"),
           receiptRow("Reference", data.invoiceTitle),
           receiptRow("Stage", milestoneLabel, { divider: true }),
-          receiptRow("Settled At (UTC)", data.settledAt, {
+          receiptRow("Settled at (UTC)", data.settledAt, {
             divider: true,
             mono: true,
           }),
           receiptRow(
-            "Routing Provider",
-            data.lifiTool ?? "Direct On-Chain Settlement",
+            "Routing provider",
+            data.lifiTool ?? "Direct on-chain settlement",
             { divider: true }
           )
         ),
         h(
           View,
           { style: styles.section },
-          h(Text, { style: styles.sectionTitle }, "Amount & Fee Breakdown"),
+          h(Text, { style: styles.sectionTitle }, "Amount & fee breakdown"),
           receiptRow(
-            "Paid by Sender",
+            "Paid by sender",
             `${formattedSourceAmount} ${sourceSymbol} (${sourceChain?.name ?? `Chain ${data.sourceChainId}`})`,
             { mono: true }
           ),
           receiptRow(
-            `Hira Workspace Fee (${formatFeePct(data.platformFeeBps)})`,
+            `Hira fee (${formatFeePct(data.platformFeeBps)})`,
             `${formattedFeeAmount} ${sourceSymbol}`,
             { divider: true, mono: true }
           ),
           receiptRow(
-            "Minimum Received Output",
+            "Minimum received output",
             `${formattedMinOut} ${data.targetTokenSymbol}`,
             { divider: true, mono: true }
           ),
           receiptRow(
-            "Settled to Recipient",
+            "Settled to recipient",
             `${formattedTargetAmount} ${data.targetTokenSymbol} (${targetChain?.name ?? `Chain ${data.targetChainId}`})`,
             { divider: true, highlight: true }
           )
@@ -365,18 +368,18 @@ export function HiraReceiptDocument({ data }: { data: ReceiptData }) {
         h(
           View,
           { style: styles.section },
-          h(Text, { style: styles.sectionTitle }, "Counterparties & Audit Hashes"),
-          receiptRow("Sender Account", data.senderAddress, { mono: true }),
-          receiptRow("Recipient Account", data.recipientAddress, {
+          h(Text, { style: styles.sectionTitle }, "Counterparties & audit hashes"),
+          receiptRow("Sender account", data.senderAddress, { mono: true }),
+          receiptRow("Recipient account", data.recipientAddress, {
             divider: true,
             mono: true,
           }),
-          receiptRow("Source Tx Hash", data.sourceTxHash, {
+          receiptRow("Source tx hash", data.sourceTxHash, {
             divider: true,
             mono: true,
           }),
           receiptRow(
-            "Destination Tx Hash",
+            "Destination tx hash",
             data.destTxHash ?? "Same-network settlement (see source hash)",
             { divider: true, mono: true }
           )
@@ -387,7 +390,7 @@ export function HiraReceiptDocument({ data }: { data: ReceiptData }) {
           h(
             Text,
             { style: styles.footerText },
-            "Non-custodial on-chain settlement. Funds move directly to recipient and are final. Hira never holds user funds or private keys."
+            `${NON_CUSTODIAL_SETTLEMENT_NOTE} Hira never holds user funds or private keys.`
           )
         )
       )

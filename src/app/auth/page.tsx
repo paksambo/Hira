@@ -148,7 +148,7 @@ function AuthInner() {
           ) : (
             <Wallet className="h-4 w-4" aria-hidden="true" />
           )}
-          {routing ? "Opening your workspace..." : "Continue with Wallet"}
+          {routing ? "Opening your workspace..." : "Continue with wallet"}
         </Button>
 
         <Button
@@ -162,7 +162,7 @@ function AuthInner() {
           }}
         >
           <Mail className="h-4 w-4" aria-hidden="true" />
-          Continue with Google / Email
+          Continue with Google or email
         </Button>
       </div>
 

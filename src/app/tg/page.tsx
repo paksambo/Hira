@@ -110,10 +110,10 @@ function TelegramMiniAppInner() {
       <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-5 px-4 py-5">
         <section className="hira-vault rounded-[var(--hira-radius-card)] border p-5">
           <p className="text-xs font-medium text-[var(--hira-promo-accent)]">
-            {inTelegram ? "Telegram Mini App Connected" : "Hira Mobile Hub"}
+            {inTelegram ? "Telegram Mini App connected" : "Hira mobile hub"}
           </p>
           <h1 className="mt-1 font-display text-xl font-bold text-[var(--hira-vault-fg)]">
-            {tgFirstName ? `Welcome back, ${tgFirstName}` : "Hira Workspace"}
+            {tgFirstName ? `Welcome back, ${tgFirstName}` : "Hira workspace"}
           </h1>
           <p className="mt-1.5 text-xs leading-relaxed text-[var(--hira-vault-muted)]">
             Create payment links, browse remote roles and bounties, and settle

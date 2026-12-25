@@ -61,6 +61,7 @@ import { formatTokenAmount, parseTokenAmount } from "@/lib/money";
 import {
   formatJobTypeLabel,
   getOpportunityEntityStatusMeta,
+  pluralize,
 } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import {
@@ -850,7 +851,7 @@ function OpportunityDetailInner({
               className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] px-2 text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              All Opportunities
+              All opportunities
             </Link>
             {authenticated ? (
               <Link
@@ -884,7 +885,7 @@ function OpportunityDetailInner({
           >
             <p className="font-semibold">{error ?? "Opportunity not found."}</p>
             <Link href="/opportunities" className="mt-3 inline-block underline">
-              Return to Opportunities
+              Return to opportunities
             </Link>
           </div>
         ) : (
@@ -903,7 +904,7 @@ function OpportunityDetailInner({
                     href={actionBanner.paymentUrl}
                     className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-4 py-2 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
                   >
-                    Open Checkout
+                    Open checkout
                   </Link>
                 ) : null}
               </div>
@@ -945,7 +946,7 @@ function OpportunityDetailInner({
                       className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-3 py-1 text-xs font-medium text-[var(--hira-status-paid-fg)]"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      Funds Verified
+                      Funds verified
                       {opp.fundsVerifiedAt
                         ? ` (${new Date(opp.fundsVerifiedAt).toLocaleDateString()})`
                         : ""}
@@ -977,7 +978,7 @@ function OpportunityDetailInner({
 
                 <div className="shrink-0 sm:text-right">
                   <p className="text-xs font-medium text-[var(--hira-ink-muted)]">
-                    {opp.jobType === "BOUNTY" ? "Bounty Reward" : "Budget / Rate"}
+                    {opp.jobType === "BOUNTY" ? "Bounty reward" : "Budget / rate"}
                   </p>
                   <p
                     className={cn(
@@ -1041,10 +1042,10 @@ function OpportunityDetailInner({
                       >
                         <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                         {verifyingFunds
-                          ? "Checking Balance..."
+                          ? "Checking balance..."
                           : opp.fundsVerified
-                            ? "Re-verify Funds"
-                            : "Verify Funds"}
+                            ? "Re-verify funds"
+                            : "Verify funds"}
                       </Button>
                     ) : null}
                   </div>
@@ -1062,8 +1063,8 @@ function OpportunityDetailInner({
                     className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-5 py-2.5 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
                   >
                     {opp.jobType === "BOUNTY"
-                      ? "Sign in to Submit Work"
-                      : "Sign in to Send Proposal"}
+                      ? "Sign in to submit work"
+                      : "Sign in to send proposal"}
                   </Link>
                 ) : opp.jobType === "BOUNTY" ? (
                   <Button
@@ -1091,15 +1092,15 @@ function OpportunityDetailInner({
                     }}
                   >
                     <Send className="h-4 w-4" aria-hidden="true" />
-                    Send Proposal
+                    Send proposal
                   </Button>
                 )}
 
                 {opp.origin === "NATIVE" ? (
                   <p className="tabular-money text-xs text-[var(--hira-ink-muted)]">
                     {opp.jobType === "BOUNTY"
-                      ? `${data?.counts.submissions ?? 0} submissions`
-                      : `${data?.counts.proposals ?? 0} proposals`}
+                      ? pluralize(data?.counts.submissions ?? 0, "submission")
+                      : pluralize(data?.counts.proposals ?? 0, "proposal")}
                   </p>
                 ) : null}
               </div>
@@ -1111,7 +1112,7 @@ function OpportunityDetailInner({
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div>
                     <h2 className="font-display text-xl font-bold text-[var(--hira-ink)]">
-                      {viewer?.isCreator ? "Review Submissions" : "Bounty Submissions"}
+                      {viewer?.isCreator ? "Review submissions" : "Bounty submissions"}
                     </h2>
                     <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
                       Public previews are watermarked with a timestamped SHA-256 authorship proof. Master links unlock automatically when the winner invoice settles.
@@ -1213,7 +1214,7 @@ function OpportunityDetailInner({
                                 rel="noopener noreferrer"
                                 className="mt-3 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-[var(--hira-ink)] underline"
                               >
-                                <span>Open Preview Link</span>
+                                <span>Open preview link</span>
                                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                               </a>
                             )}
@@ -1249,8 +1250,8 @@ function OpportunityDetailInner({
                                 className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
                               >
                                 {sub.status === "PAID"
-                                  ? "View Unlocked Handover"
-                                  : "Pay Winner Invoice"}
+                                  ? "View unlocked handover"
+                                  : "Pay winner invoice"}
                               </Link>
                             ) : viewer?.isCreator &&
                               opp.status === "ACTIVE" &&
@@ -1264,12 +1265,12 @@ function OpportunityDetailInner({
                                 {selectingWinnerId === sub.id ? (
                                   <>
                                     <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                                    Creating Invoice...
+                                    Creating invoice...
                                   </>
                                 ) : (
                                   <>
                                     <Award className="h-3.5 w-3.5" aria-hidden="true" />
-                                    Select Winner & Pay
+                                    Select winner &amp; pay
                                   </>
                                 )}
                               </Button>
@@ -1287,7 +1288,7 @@ function OpportunityDetailInner({
             {opp.origin === "NATIVE" && opp.jobType === "CONTRACT" ? (
               <section className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 sm:p-8">
                 <h2 className="font-display text-xl font-bold text-[var(--hira-ink)]">
-                  {viewer?.isCreator ? "Candidate Proposals" : "Your Proposals"}
+                  {viewer?.isCreator ? "Candidate proposals" : "Your proposals"}
                 </h2>
                 <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
                   Hiring creates a sequential milestone invoice and reveals direct contact handles for both parties.
@@ -1333,7 +1334,7 @@ function OpportunityDetailInner({
                             rel="noopener noreferrer"
                             className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium text-[var(--hira-ink)] underline"
                           >
-                            <span>View Portfolio</span>
+                            <span>View portfolio</span>
                             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                           </a>
                         </div>
@@ -1342,13 +1343,13 @@ function OpportunityDetailInner({
                           <div className="mt-4 rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4">
                             <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--hira-status-paid-fg)]">
                               <UserCheck className="h-4 w-4" aria-hidden="true" />
-                              Direct Contact Unlocked
+                              Direct contact unlocked
                             </p>
                             <dl className="mt-2 grid grid-cols-1 gap-2 text-xs text-[var(--hira-status-paid-fg)] sm:grid-cols-3">
                               <div>
                                 <dt className="font-medium opacity-80">Name</dt>
                                 <dd className="font-semibold">
-                                  {prop.contact.displayName ?? "Workspace Member"}
+                                  {prop.contact.displayName ?? "Workspace member"}
                                 </dd>
                               </div>
                               <div>
@@ -1375,7 +1376,7 @@ function OpportunityDetailInner({
                               href={`/pay/${prop.invoiceSlug}`}
                               className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-4 py-2 text-xs font-medium text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
                             >
-                              Open Milestone Checkout
+                              Open milestone checkout
                             </Link>
                           ) : viewer?.isCreator &&
                             opp.status === "ACTIVE" &&
@@ -1385,7 +1386,7 @@ function OpportunityDetailInner({
                               size="sm"
                               onClick={() => openHireModal(prop)}
                             >
-                              Hire & Set Milestones
+                              Hire &amp; set milestones
                             </Button>
                           ) : null}
                         </div>
@@ -1450,7 +1451,7 @@ function OpportunityDetailInner({
           <section className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-[var(--hira-ink)]">
-                1. Public Preview (Auto-Watermarked)
+                1. Public preview (auto-watermarked)
               </h3>
               <div className="inline-flex gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-1">
                 <button
@@ -1464,7 +1465,7 @@ function OpportunityDetailInner({
                       : "text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
                   )}
                 >
-                  Upload Image
+                  Upload image
                 </button>
                 <button
                   type="button"
@@ -1477,7 +1478,7 @@ function OpportunityDetailInner({
                       : "text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
                   )}
                 >
-                  View-Only URL
+                  View-only URL
                 </button>
               </div>
             </div>
@@ -1619,7 +1620,7 @@ function OpportunityDetailInner({
           <section className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
             <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[var(--hira-ink)]">
               <Lock className="h-4 w-4 text-[var(--hira-ink)]" aria-hidden="true" />
-              2. Locked Master Deliverable (Encrypted Until Paid)
+              2. Locked master deliverable (encrypted until paid)
             </h3>
             <p className="mt-1 text-xs text-[var(--hira-ink-muted)]">
               Supported file hosts: {CLOUD_DOMAIN_ALLOWLIST.join(", ")}
@@ -1706,10 +1707,10 @@ function OpportunityDetailInner({
               {submittingWork ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  Encrypting & Submitting...
+                  Encrypting &amp; submitting...
                 </>
               ) : (
-                "Submit Protected Work"
+                "Submit protected work"
               )}
             </Button>
           </div>
@@ -1734,7 +1735,7 @@ function OpportunityDetailInner({
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="send-proposal-title" className="font-display text-xl font-bold">
-              Send Proposal
+              Send proposal
             </h2>
             <p className="mt-1 text-xs text-[var(--hira-ink-secondary)]">
               Share your approach, portfolio link, and proposed rate.
@@ -1850,7 +1851,7 @@ function OpportunityDetailInner({
                 htmlFor="proposal-budget"
                 className="block text-xs font-medium text-[var(--hira-ink)]"
               >
-                Proposed Budget
+                Proposed budget
               </label>
               <Input
                 ref={proposedBudgetRef}
@@ -1956,7 +1957,7 @@ function OpportunityDetailInner({
                   Sending...
                 </>
               ) : (
-                "Send Proposal"
+                "Send proposal"
               )}
             </Button>
           </div>
@@ -1981,7 +1982,7 @@ function OpportunityDetailInner({
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="hire-milestones-title" className="font-display text-xl font-bold">
-              Hire & Set Sequential Milestones
+              Hire &amp; set sequential milestones
             </h2>
             <p className="mt-1 text-xs text-[var(--hira-ink-secondary)]">
               Hiring{" "}
@@ -2021,7 +2022,7 @@ function OpportunityDetailInner({
                 htmlFor="hire-chain"
                 className="block text-xs font-medium text-[var(--hira-ink)]"
               >
-                Settlement Network
+                Settlement network
               </label>
               <Select
                 id="hire-chain"
@@ -2050,7 +2051,7 @@ function OpportunityDetailInner({
                 htmlFor="hire-token"
                 className="block text-xs font-medium text-[var(--hira-ink)]"
               >
-                Settlement Asset
+                Settlement asset
               </label>
               <Select
                 id="hire-token"
@@ -2072,7 +2073,7 @@ function OpportunityDetailInner({
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[var(--hira-ink)]">
-                Sequential Milestones (2 to 5)
+                Sequential milestones (2 to 5)
               </span>
               {hireMilestones.length < 5 ? (
                 <button
@@ -2161,10 +2162,10 @@ function OpportunityDetailInner({
               {hiringSubmitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  Hiring & Creating Invoice...
+                  Hiring &amp; creating invoice...
                 </>
               ) : (
-                "Confirm Hire & Create Milestones"
+                "Confirm hire & create milestones"
               )}
             </Button>
           </div>

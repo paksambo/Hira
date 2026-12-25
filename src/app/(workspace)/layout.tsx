@@ -539,7 +539,7 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
                 href="/settings?tab=wallet"
                 className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
               >
-                Wallet &amp; Security
+                Wallet &amp; security
               </Link>
               <a
                 href="/skill.md"

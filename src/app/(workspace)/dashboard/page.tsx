@@ -417,7 +417,7 @@ export default function DashboardPage() {
               ) : (
                 <CreditCard className="h-4 w-4 text-[var(--hira-promo-accent)]" aria-hidden="true" />
               )}
-              Top Up
+              Top up
             </button>
 
             <Link
@@ -522,7 +522,7 @@ export default function DashboardPage() {
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-                    Earnings Summary
+                    Earnings summary
                   </h2>
                   <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
                     0% direct transfers · 0.3% cross-chain swaps across 5 networks
@@ -539,7 +539,7 @@ export default function DashboardPage() {
               <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4">
                   <span className="block text-xs font-medium text-[var(--hira-status-paid-fg)]">
-                    Total Settled
+                    Total settled
                   </span>
                   <span className="tabular-money mt-1.5 block text-2xl font-semibold text-[var(--hira-ink)] sm:text-3xl">
                     ${formatTokenAmount(talentMetrics.settledUsd6, 6, 2)}
@@ -569,7 +569,7 @@ export default function DashboardPage() {
                 href="/transactions"
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
               >
-                View Receipts
+                View receipts
               </Link>
             </div>
           </section>
@@ -580,7 +580,7 @@ export default function DashboardPage() {
           >
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-                Active Invoices &amp; Milestones
+                Active invoices &amp; milestones
               </h2>
               <Link
                 href="/invoices"
@@ -663,7 +663,7 @@ export default function DashboardPage() {
                             ) : (
                               <>
                                 <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                                Copy Link
+                                Copy link
                               </>
                             )}
                           </button>
@@ -730,7 +730,7 @@ export default function DashboardPage() {
                           {opp.fundsVerified ? (
                             <span className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--hira-status-paid-fg)]">
                               <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                              Funds Verified
+                              Funds verified
                             </span>
                           ) : null}
                         </div>
@@ -814,7 +814,7 @@ export default function DashboardPage() {
                       )}
                       aria-hidden="true"
                     />
-                    Telegram Alerts
+                    Telegram alerts
                   </span>
                   <span className="text-[var(--hira-ink-secondary)]">
                     {user.telegramConnected ? "Connected" : "Set up"}
@@ -837,7 +837,7 @@ export default function DashboardPage() {
             <div className="mt-5 border-t border-[var(--hira-border)] pt-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-semibold text-[var(--hira-ink-secondary)]">
-                  Recent Settlements
+                  Recent settlements
                 </h3>
                 <Link
                   href="/transactions"
@@ -891,7 +891,7 @@ export default function DashboardPage() {
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-                    30-Day Disbursements
+                    30-day disbursements
                   </h2>
                   <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
                     Non-custodial payouts: 0% direct, 0.3% on cross-chain swaps
@@ -914,7 +914,7 @@ export default function DashboardPage() {
 
                 <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
                   <span className="block text-xs font-medium text-[var(--hira-ink-secondary)]">
-                    Pending Payables
+                    Pending payables
                   </span>
                   <span className="tabular-money mt-1.5 block text-2xl font-semibold text-[var(--hira-ink)] sm:text-3xl">
                     ${formatTokenAmount(companyMetrics.pendingUsd6, 6, 2)}
@@ -929,7 +929,7 @@ export default function DashboardPage() {
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
               >
                 <Receipt className="h-3.5 w-3.5" aria-hidden="true" />
-                Audit Trail &amp; PDF Receipts
+                Audit trail &amp; PDF receipts
               </Link>
             </div>
           </section>
@@ -940,7 +940,7 @@ export default function DashboardPage() {
           >
             <div>
               <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-                Payout &amp; Hiring Shortcuts
+                Payout &amp; hiring shortcuts
               </h2>
               <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
                 Fund your wallet, pay contractors, or publish a verified role.
@@ -968,7 +968,7 @@ export default function DashboardPage() {
                   className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-4 py-3 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                 >
                   <FileText className="h-4 w-4" aria-hidden="true" />
-                  Open Payables
+                  Open payables
                 </Link>
 
                 <button
@@ -977,7 +977,7 @@ export default function DashboardPage() {
                   className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-4 py-3 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                 >
                   <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
-                  Deposit Funds
+                  Deposit funds
                 </button>
               </div>
             </div>
@@ -993,7 +993,7 @@ export default function DashboardPage() {
           >
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-                Pending Payables &amp; Active Roles
+                Pending payables &amp; active roles
               </h2>
               <Link
                 href="/invoices?tab=payables"
@@ -1053,7 +1053,7 @@ export default function DashboardPage() {
                           href={`/pay/${inv.slug}`}
                           className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-1.5 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
                         >
-                          Review &amp; Pay
+                          Review &amp; pay
                         </Link>
                       </div>
                     </li>
@@ -1099,7 +1099,7 @@ export default function DashboardPage() {
             <div>
               <div className="flex items-center justify-between gap-3">
                 <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-                  Receipts &amp; Deliverables
+                  Receipts &amp; deliverables
                 </h2>
                 <Link
                   href="/transactions"

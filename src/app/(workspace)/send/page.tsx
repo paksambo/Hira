@@ -750,7 +750,7 @@ export default function ManageAssetsPage() {
             )}
             aria-hidden="true"
           />
-          Refresh Balances
+          Refresh balances
         </Button>
       </div>
 
@@ -805,7 +805,7 @@ export default function ManageAssetsPage() {
 
             <div>
               <p className="text-xs font-medium text-[var(--hira-vault-muted)]">
-                Total Stablecoin Balance (USD Equivalent)
+                Total stablecoin balance (USD equivalent)
               </p>
               <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
                 <p className="tabular-money font-display text-3xl font-bold tracking-tight text-[var(--hira-vault-fg)] sm:text-4xl">
@@ -864,7 +864,7 @@ export default function ManageAssetsPage() {
               ) : (
                 <CreditCard className="h-4 w-4 text-[var(--hira-promo-accent)]" aria-hidden="true" />
               )}
-              Top Up
+              Top up
             </button>
 
             <button
@@ -879,7 +879,7 @@ export default function ManageAssetsPage() {
               className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-vault-fg)] transition-[background-color,border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985]"
             >
               <Send className="h-4 w-4" aria-hidden="true" />
-              Send / Withdraw
+              Send / withdraw
             </button>
 
             {isEmbeddedWallet ? (
@@ -902,7 +902,7 @@ export default function ManageAssetsPage() {
                 className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-vault-fg)] transition-[background-color,border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985]"
               >
                 <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                Wallet Security
+                Wallet security
               </Link>
             )}
           </div>
@@ -938,7 +938,7 @@ export default function ManageAssetsPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
-                Your Assets
+                Your assets
               </h2>
               <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
                 Whitelisted stablecoins across supported networks
@@ -976,7 +976,7 @@ export default function ManageAssetsPage() {
                   : "border-[var(--hira-border)] bg-[var(--hira-canvas)] text-[var(--hira-ink-secondary)] hover:border-[var(--hira-border-hover)] hover:text-[var(--hira-ink)]"
               )}
             >
-              All Networks
+              All networks
             </button>
             {CHAIN_LIST.map((chain) => {
               const active = chainFilter === chain.id;
@@ -1002,7 +1002,7 @@ export default function ManageAssetsPage() {
           <div className="mt-4 flex items-center justify-between gap-3 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-4 py-3 text-xs">
             <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
               <Fuel className="h-4 w-4 text-[var(--hira-accent)]" aria-hidden="true" />
-              Native Gas ({activeGasChain?.name ?? "Base"})
+              Native gas ({activeGasChain?.name ?? "Base"})
             </span>
             <span className="tabular-money font-semibold text-[var(--hira-ink)]">
               {nativeBalanceLoading
@@ -1049,7 +1049,7 @@ export default function ManageAssetsPage() {
                     size="sm"
                     onClick={() => setHideZeroBalances(false)}
                   >
-                    Show All Assets
+                    Show all assets
                   </Button>
                 ) : null}
               </div>
@@ -1153,7 +1153,7 @@ export default function ManageAssetsPage() {
           <div className="flex items-center justify-between gap-2 border-b border-[var(--hira-border)] pb-4">
             <div>
               <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
-                Send &amp; Withdraw
+                Send &amp; withdraw
               </h2>
               <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
                 Non-custodial transfer: 0% direct, 0.3% on cross-chain swaps
@@ -1199,17 +1199,17 @@ export default function ManageAssetsPage() {
                     className="inline-flex min-h-11 items-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-4 py-2.5 text-sm font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
                   >
                     <Download className="h-4 w-4" aria-hidden="true" />
-                    PDF Receipt
+                    PDF receipt
                   </a>
                 ) : null}
                 <Link
                   href="/transactions"
                   className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
                 >
-                  Audit Trail
+                  Audit trail
                 </Link>
                 <Button variant="ghost" size="sm" onClick={resetTransfer}>
-                  Send Another
+                  Send another
                 </Button>
               </div>
             </div>
@@ -1519,7 +1519,7 @@ export default function ManageAssetsPage() {
                   ) : (
                     <>
                       <Send className="h-4 w-4" aria-hidden="true" />
-                      Preview Transfer Quote
+                      Preview transfer quote
                     </>
                   )}
                 </Button>
@@ -1665,7 +1665,7 @@ export default function ManageAssetsPage() {
                       onClick={() => void fetchDirectQuote()}
                     >
                       <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                      Refresh Quote
+                      Refresh quote
                     </Button>
                   ) : null}
 
@@ -1684,7 +1684,7 @@ export default function ManageAssetsPage() {
                         </>
                       ) : (
                         <>
-                          Approve Exact{" "}
+                          Approve exact{" "}
                           <span className="tabular-money">
                             {formatTokenAmount(
                               quote.fromAmountUnits,

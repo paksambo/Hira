@@ -31,7 +31,7 @@ import type {
 } from "@/db/schema";
 import { computeBentoSpans } from "@/lib/bento-layout";
 import { formatTokenAmount } from "@/lib/money";
-import { formatJobTypeLabel } from "@/lib/status";
+import { formatJobTypeLabel, pluralize } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 interface OpportunityFeedItem {
@@ -516,7 +516,7 @@ export default function OpportunitiesPage() {
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--hira-ink)] sm:text-4xl">
-                Global Opportunities
+                Global opportunities
               </h1>
               <p className="mt-1.5 max-w-[65ch] text-sm text-[var(--hira-ink-secondary)] sm:text-base">
                 Bounties with optional proof of funds, milestone contracts settled on Hira, and remote roles aggregated from RemoteOK, Remotive, and WeWorkRemotely.
@@ -527,7 +527,7 @@ export default function OpportunitiesPage() {
                 ? "Loading feed..."
                 : hasMore
                   ? `Showing ${opportunities.length}+ active listings`
-                  : `${opportunities.length} active listings`}
+                  : pluralize(opportunities.length, "active listing")}
             </p>
           </div>
         </section>
@@ -834,7 +834,7 @@ export default function OpportunitiesPage() {
                         {item.fundsVerified ? (
                           <span className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-status-paid-fg)]">
                             <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            Funds Verified
+                            Funds verified
                           </span>
                         ) : null}
                       </div>

@@ -157,12 +157,12 @@ export function DepositDialog() {
         <div className="flex items-center gap-2.5">
           <HiraLogo size={24} variant="icon" />
           <div>
-            <h1
+            <h2
               id="deposit-dialog-title"
               className="font-display text-base font-bold text-[var(--hira-ink)]"
             >
               Deposit to Hira Wallet
-            </h1>
+            </h2>
             <p className="text-xs text-[var(--hira-ink-muted)]">
               {isEmbeddedWallet ? "Built-in wallet" : "External wallet"}
             </p>
@@ -259,7 +259,7 @@ export function DepositDialog() {
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
               >
-                View on {selectedChain?.shortName ?? "Explorer"}
+                View on {selectedChain?.shortName ?? "explorer"}
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
               </a>
             ) : null}
@@ -336,7 +336,7 @@ export function DepositDialog() {
               className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] px-3 text-xs font-medium text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
             >
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              Wallet Security
+              Wallet security
             </Link>
           )}
         </div>
