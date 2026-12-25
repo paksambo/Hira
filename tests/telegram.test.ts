@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as dbModule from "@/db";
 import {
+  DEFAULT_TELEGRAM_APP_URL,
   buildMainMenuKeyboard,
   configureTelegramBot,
   extractStartToken,
+  getTelegramWebhookInfo,
   linkTelegramChatByToken,
+  resolveTelegramAppUrl,
   sendTelegramMessage,
   verifyTelegramWebhookSecret,
 } from "@/lib/telegram";
@@ -205,6 +208,75 @@ describe("Telegram bot helper & webhook (T-09)", () => {
     });
     expect(sent).toEqual({ ok: true });
     expect(fetcher).toHaveBeenCalledTimes(1);
+
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failFetcher = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ ok: false, description: "Bad Request: chat not found" }), {
+          status: 400,
+        })
+    );
+    const failed = await sendTelegramMessage("123", "Hello", {
+      botToken: "bot-token-1",
+      fetcher: failFetcher as unknown as typeof fetch,
+    });
+    expect(failed.ok).toBe(false);
+    expect(failed.status).toBe(400);
+    expect(errSpy).toHaveBeenCalled();
+  });
+
+  it("resolves production app URL without falling back to external hira.work domain and reads webhook info", async () => {
+    const prevNextPublic = process.env.NEXT_PUBLIC_APP_URL;
+    const prevAppUrl = process.env.APP_URL;
+    const prevVercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    const prevVercel = process.env.VERCEL_URL;
+
+    try {
+      delete process.env.NEXT_PUBLIC_APP_URL;
+      delete process.env.APP_URL;
+      delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+      delete process.env.VERCEL_URL;
+
+      expect(resolveTelegramAppUrl()).toBe(DEFAULT_TELEGRAM_APP_URL);
+      expect(resolveTelegramAppUrl()).toBe("https://gethira.vercel.app");
+
+      process.env.NEXT_PUBLIC_APP_URL = "https://gethira.vercel.app/settings";
+      expect(resolveTelegramAppUrl()).toBe("https://gethira.vercel.app");
+    } finally {
+      if (prevNextPublic === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+      else process.env.NEXT_PUBLIC_APP_URL = prevNextPublic;
+      if (prevAppUrl === undefined) delete process.env.APP_URL;
+      else process.env.APP_URL = prevAppUrl;
+      if (prevVercelProd === undefined) delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+      else process.env.VERCEL_PROJECT_PRODUCTION_URL = prevVercelProd;
+      if (prevVercel === undefined) delete process.env.VERCEL_URL;
+      else process.env.VERCEL_URL = prevVercel;
+    }
+
+    const infoFetcher = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            result: {
+              url: "https://gethira.vercel.app/api/webhooks/telegram",
+              pending_update_count: 2,
+              last_error_message: "",
+            },
+          }),
+          { status: 200 }
+        )
+    );
+    const info = await getTelegramWebhookInfo({
+      botToken: "bot-token-1",
+      fetcher: infoFetcher as unknown as typeof fetch,
+    });
+    expect(info).toEqual({
+      ok: true,
+      url: "https://gethira.vercel.app/api/webhooks/telegram",
+      pendingUpdateCount: 2,
+      lastErrorMessage: "",
+    });
   });
 
   it("rejects and clears expired telegramLinkToken (OUT-04)", async () => {

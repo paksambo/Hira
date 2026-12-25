@@ -91,6 +91,7 @@ export async function POST(request: Request) {
   }
 
   if (!process.env.TELEGRAM_WEBHOOK_SECRET?.trim()) {
+    console.warn("[telegram-webhook] Rejected request: TELEGRAM_WEBHOOK_SECRET is not configured.");
     return NextResponse.json(
       { error: "Telegram webhook is not configured." },
       { status: 503 }
@@ -99,6 +100,9 @@ export async function POST(request: Request) {
 
   const secretHeader = request.headers.get("x-telegram-bot-api-secret-token");
   if (!verifyTelegramWebhookSecret(secretHeader)) {
+    console.warn(
+      "[telegram-webhook] Unauthorized request: invalid or missing x-telegram-bot-api-secret-token header."
+    );
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 

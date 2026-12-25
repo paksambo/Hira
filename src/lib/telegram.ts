@@ -9,6 +9,7 @@ const START_TOKEN_REGEX = /^\/start(?:@[A-Za-z0-9_]+)?\s+([A-Za-z0-9_-]{8,128})$
 const COMMAND_REGEX = /^\/([a-z0-9_]+)(?:@[A-Za-z0-9_]+)?(?:\s+([\s\S]*))?$/i;
 
 export const TELEGRAM_LINK_TOKEN_TTL_MS = 15 * 60 * 1000;
+export const DEFAULT_TELEGRAM_APP_URL = "https://gethira.vercel.app";
 
 export interface TelegramInlineKeyboardButton {
   readonly text: string;
@@ -105,7 +106,7 @@ export function resolveTelegramAppUrl(requestUrl?: string): string {
     }
   }
 
-  return "https://hira.work";
+  return DEFAULT_TELEGRAM_APP_URL;
 }
 
 function makeAppButton(
@@ -177,9 +178,10 @@ export async function sendTelegramMessage(
   chatId: string | number,
   text: string,
   options: SendTelegramOptions = {}
-): Promise<{ ok: boolean; skipped?: boolean }> {
+): Promise<{ ok: boolean; skipped?: boolean; status?: number; description?: string }> {
   const token = (options.botToken ?? process.env.TELEGRAM_BOT_TOKEN ?? "").trim();
   if (!token) {
+    console.warn("[telegram] sendMessage skipped: TELEGRAM_BOT_TOKEN is not configured.");
     return { ok: false, skipped: true };
   }
 
@@ -206,8 +208,20 @@ export async function sendTelegramMessage(
         signal: AbortSignal.timeout(8_000),
       }
     );
-    return { ok: response.ok };
-  } catch {
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => "");
+      console.error(
+        `[telegram] sendMessage failed (HTTP ${response.status}):`,
+        errBody.slice(0, 300)
+      );
+      return { ok: false, status: response.status, description: errBody.slice(0, 300) };
+    }
+    return { ok: true };
+  } catch (error) {
+    console.error(
+      "[telegram] sendMessage network error:",
+      error instanceof Error ? error.message : String(error)
+    );
     return { ok: false };
   }
 }
@@ -219,6 +233,7 @@ export async function answerTelegramCallbackQuery(
 ): Promise<{ ok: boolean; skipped?: boolean }> {
   const token = (options.botToken ?? process.env.TELEGRAM_BOT_TOKEN ?? "").trim();
   if (!token) {
+    console.warn("[telegram] answerCallbackQuery skipped: TELEGRAM_BOT_TOKEN is not configured.");
     return { ok: false, skipped: true };
   }
 
@@ -236,9 +251,68 @@ export async function answerTelegramCallbackQuery(
         signal: AbortSignal.timeout(8_000),
       }
     );
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => "");
+      console.error(
+        `[telegram] answerCallbackQuery failed (HTTP ${response.status}):`,
+        errBody.slice(0, 300)
+      );
+    }
     return { ok: response.ok };
-  } catch {
+  } catch (error) {
+    console.error(
+      "[telegram] answerCallbackQuery network error:",
+      error instanceof Error ? error.message : String(error)
+    );
     return { ok: false };
+  }
+}
+
+export interface TelegramWebhookInfo {
+  readonly ok: boolean;
+  readonly url: string | null;
+  readonly pendingUpdateCount: number;
+  readonly lastErrorMessage: string | null;
+}
+
+export async function getTelegramWebhookInfo(
+  options: Pick<SendTelegramOptions, "botToken" | "fetcher"> = {}
+): Promise<TelegramWebhookInfo> {
+  const token = (options.botToken ?? process.env.TELEGRAM_BOT_TOKEN ?? "").trim();
+  if (!token) {
+    return { ok: false, url: null, pendingUpdateCount: 0, lastErrorMessage: "TELEGRAM_BOT_TOKEN not set" };
+  }
+
+  const fetcher = options.fetcher ?? fetch;
+  try {
+    const response = await fetcher(
+      `https://api.telegram.org/bot${encodeURIComponent(token)}/getWebhookInfo`,
+      {
+        method: "GET",
+        signal: AbortSignal.timeout(8_000),
+      }
+    );
+    const json = (await response.json().catch(() => ({}))) as {
+      ok?: boolean;
+      result?: {
+        url?: string;
+        pending_update_count?: number;
+        last_error_message?: string;
+      };
+    };
+    return {
+      ok: response.ok && Boolean(json.ok),
+      url: json.result?.url ?? null,
+      pendingUpdateCount: json.result?.pending_update_count ?? 0,
+      lastErrorMessage: json.result?.last_error_message ?? null,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      url: null,
+      pendingUpdateCount: 0,
+      lastErrorMessage: error instanceof Error ? error.message : String(error),
+    };
   }
 }
 
