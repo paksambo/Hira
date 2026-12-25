@@ -1,7 +1,8 @@
-# Tests and GitHub Actions cron script (not used in Vercel runtime/build)
+# Tests and GitHub Actions cron scripts (not used in Vercel runtime/build)
 tests/
 vitest.config.mts
-scripts/
+scripts/*
+!scripts/setup-telegram-bot.ts
 .github/
 
 # Local artifacts and env secrets
