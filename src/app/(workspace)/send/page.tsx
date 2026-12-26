@@ -13,7 +13,6 @@ import {
   Download,
   ExternalLink,
   Fuel,
-  KeyRound,
   Loader2,
   RefreshCw,
   Send,
@@ -61,12 +60,13 @@ import {
   formatQuotedExchangeRate,
   formatUsdApproxFromIdrxUnits,
 } from "@/lib/fx-format";
-import { formatTokenAmount, parseTokenAmount } from "@/lib/money";
+import { applyFeeBps, formatTokenAmount, parseTokenAmount } from "@/lib/money";
 import { buildPaymentTrackingMessage } from "@/lib/payment-verification";
 import { summarizePortfolio } from "@/lib/portfolio";
 import { formatShortWallet, getNativeGasSymbol } from "@/lib/privy-wallet";
 import { formatFeePercentage } from "@/lib/status";
 import { cn } from "@/lib/utils";
+import { formatWalletError } from "@/lib/wallet-errors";
 
 interface QuotePayload {
   tool: string;
@@ -100,8 +100,6 @@ export default function ManageAssetsPage() {
     openDeposit,
     openTopUp,
     toppingUp,
-    exportPrivateKey,
-    exportingKey,
     walletActionError,
     clearWalletActionError,
   } = useWorkspace();
@@ -269,7 +267,7 @@ export default function ManageAssetsPage() {
     amountInput?: string;
   }>({});
   const [txStage, setTxStage] = useState<
-    "IDLE" | "APPROVING" | "CREATING" | "PAYING" | "TRACKING"
+    "IDLE" | "APPROVING" | "CREATING" | "PAYING" | "SIGNING" | "TRACKING"
   >("IDLE");
   const [txError, setTxError] = useState<string | null>(null);
 
@@ -494,12 +492,25 @@ export default function ManageAssetsPage() {
     }
   );
 
+  const requiredInputUnits = quote ? BigInt(quote.fromAmountUnits) : 0n;
+  const hasInsufficientBalance = Boolean(
+    isConnected &&
+      quote &&
+      !portfolioLoading &&
+      multiBalanceResults &&
+      selectedSourceHolding &&
+      selectedSourceHolding.balanceUnits < requiredInputUnits
+  );
+  const needsSignatureForTracking = Boolean(
+    isConnected &&
+      address &&
+      user.walletAddress.toLowerCase() !== address.toLowerCase()
+  );
   const needsApproval = Boolean(
     quote &&
       approvalSpender &&
       approvalSpender !== "0x0000000000000000000000000000000000000000" &&
-      (currentAllowance === undefined ||
-        currentAllowance < BigInt(quote.fromAmountUnits))
+      (currentAllowance === undefined || currentAllowance < requiredInputUnits)
   );
 
   function handleConnect() {
@@ -515,7 +526,7 @@ export default function ManageAssetsPage() {
   }
 
   async function handleApproveExact() {
-    if (!quote || !approvalSpender || secondsLeft <= 0) return;
+    if (!quote || !approvalSpender || secondsLeft <= 0 || hasInsufficientBalance) return;
     setTxError(null);
     setTxStage("APPROVING");
     try {
@@ -552,11 +563,7 @@ export default function ManageAssetsPage() {
       }
       await refetchAllowance();
     } catch (err) {
-      setTxError(
-        err instanceof Error
-          ? err.message
-          : "Token approval did not go through. Approve the exact amount in your wallet to continue."
-      );
+      setTxError(formatWalletError(err, "approve"));
     } finally {
       setTxStage("IDLE");
     }
@@ -570,7 +577,8 @@ export default function ManageAssetsPage() {
       !parsedTargetUnits ||
       secondsLeft <= 0 ||
       quoteError ||
-      needsApproval
+      needsApproval ||
+      hasInsufficientBalance
     ) {
       return;
     }
@@ -583,6 +591,7 @@ export default function ManageAssetsPage() {
 
     setTxError(null);
     setTxStage("PAYING");
+    let currentContext: "pay" | "sign" | "switch_chain" = "switch_chain";
     try {
       const token = await getAccessToken();
       if (!token) {
@@ -594,6 +603,7 @@ export default function ManageAssetsPage() {
       ) as SupportedChainId;
       await ensureActiveChain(targetChain);
 
+      currentContext = "pay";
       // Broadcast transaction before creating the DIRECT_SEND record so rejected signatures leave zero orphan records.
       const sourceTxHash = await sendTransactionAsync({
         to: txReq.to as `0x${string}`,
@@ -698,9 +708,12 @@ export default function ManageAssetsPage() {
 
       let senderSignature: string | undefined;
       if (user.walletAddress.toLowerCase() !== address.toLowerCase()) {
+        currentContext = "sign";
+        setTxStage("SIGNING");
         senderSignature = await signMessageAsync({
           message: buildPaymentTrackingMessage(milestoneId, sourceTxHash),
         });
+        setTxStage("TRACKING");
       }
 
       const trackRes = await fetch("/api/payments/track", {
@@ -740,7 +753,7 @@ export default function ManageAssetsPage() {
       setAttemptStatus(trackData.attempt.status);
       setTxHashes({ sourceTxHash, destTxHash: null });
     } catch (err) {
-      setTxError(err instanceof Error ? err.message : "Transfer failed.");
+      setTxError(formatWalletError(err, currentContext));
     } finally {
       setTxStage("IDLE");
     }
@@ -801,6 +814,17 @@ export default function ManageAssetsPage() {
   const activeGasSymbol = getNativeGasSymbol(activeGasChainId);
   const fromChainConfig = getChainConfig(fromChainId);
   const toChainConfig = getChainConfig(toChainId);
+  const formattedFeeAmount =
+    quote && (quote.platformFeeBps ?? 0) > 0
+      ? formatTokenAmount(
+          applyFeeBps(quote.fromAmountUnits, quote.platformFeeBps ?? 0).feeUnits,
+          quote.fromToken.decimals,
+          isRegionalToken(quote.fromToken) ? 0 : 4
+        )
+      : null;
+  const lowTimeForApproval = Boolean(
+    needsApproval && !quoteExpired && secondsLeft > 0 && secondsLeft < 15
+  );
 
   return (
     <div className="space-y-6">
@@ -963,29 +987,13 @@ export default function ManageAssetsPage() {
               Send / withdraw
             </button>
 
-            {isActiveWalletEmbedded ? (
-              <button
-                type="button"
-                disabled={exportingKey}
-                onClick={() => void exportPrivateKey()}
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-vault-fg)] transition-[background-color,border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985] disabled:opacity-50"
-              >
-                {exportingKey ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <KeyRound className="h-4 w-4" aria-hidden="true" />
-                )}
-                Export key
-              </button>
-            ) : (
-              <Link
-                href="/settings?tab=wallet"
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-vault-fg)] transition-[background-color,border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985]"
-              >
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                Wallet security
-              </Link>
-            )}
+            <Link
+              href="/settings?tab=wallet"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-vault-fg)] transition-[background-color,border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985]"
+            >
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              Wallet security
+            </Link>
           </div>
         </div>
 
@@ -1707,12 +1715,12 @@ export default function ManageAssetsPage() {
                             ? `Hira fee (${formatFeePercentage(quote.platformFeeBps ?? 0)})`
                             : "Routing fee"}
                         </dt>
-                        <dd className="text-[var(--hira-accent-text)] font-medium">
+                        <dd className="tabular-money font-medium text-[var(--hira-ink)]">
                           {quote.tool === "direct"
-                            ? "Direct transfer (0%)"
-                            : (quote.platformFeeBps ?? 0) > 0
-                              ? "Included in route"
-                              : "0% (swap/bridge)"}
+                            ? `0 ${quote.fromToken.symbol} (0% direct transfer)`
+                            : formattedFeeAmount
+                              ? `${formattedFeeAmount} ${quote.fromToken.symbol} (${formatFeePercentage(quote.platformFeeBps ?? 0)})`
+                              : `0 ${quote.fromToken.symbol} (0% swap/bridge)`}
                         </dd>
                       </div>
                       <div className="flex items-center justify-between">
@@ -1741,6 +1749,109 @@ export default function ManageAssetsPage() {
                       </div>
                     </dl>
                   </div>
+
+                  {hasInsufficientBalance && selectedSourceHolding ? (
+                    <div
+                      role="alert"
+                      className="flex flex-wrap items-start justify-between gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
+                    >
+                      <div className="flex flex-1 items-start gap-2">
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          Insufficient {quote.fromToken.symbol} on{" "}
+                          {fromChainConfig?.name ?? `Chain ${fromChainId}`} (need{" "}
+                          <span className="tabular-money font-semibold">
+                            {formatTokenAmount(
+                              quote.fromAmountUnits,
+                              quote.fromToken.decimals,
+                              isRegionalToken(quote.fromToken) ? 0 : 4
+                            )}{" "}
+                            {quote.fromToken.symbol}
+                          </span>
+                          , have{" "}
+                          <span className="tabular-money font-semibold">
+                            {formatTokenAmount(
+                              selectedSourceHolding.balanceUnits,
+                              quote.fromToken.decimals,
+                              isRegionalToken(quote.fromToken) ? 0 : 4
+                            )}{" "}
+                            {quote.fromToken.symbol}
+                          </span>
+                          ). Switch network/asset or deposit funds first.
+                        </span>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openDeposit(fromChainId, displayAddress)}
+                      >
+                        Deposit
+                      </Button>
+                    </div>
+                  ) : null}
+
+                  {lowTimeForApproval ? (
+                    <div
+                      role="status"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-pending-border)] bg-[var(--hira-status-pending-bg)] p-3 text-xs text-[var(--hira-status-pending-fg)]"
+                    >
+                      <span>
+                        Only {secondsLeft}s left on this quote. Refresh before approving so it does not expire before sending.
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void fetchDirectQuote()}
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                        Refresh quote
+                      </Button>
+                    </div>
+                  ) : null}
+
+                  {!quoteExpired && !hasInsufficientBalance && !isTrackingLive ? (
+                    <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-3 text-xs">
+                      <p className="font-medium text-[var(--hira-ink)]">
+                        Wallet prompts for this transfer
+                      </p>
+                      <ol
+                        aria-label="Wallet signing steps"
+                        className="mt-1.5 space-y-1 text-[var(--hira-ink-secondary)]"
+                      >
+                        {needsApproval ? (
+                          <li>
+                            <span className="tabular-money font-semibold text-[var(--hira-ink)]">
+                              1.
+                            </span>{" "}
+                            Approve exact{" "}
+                            <span className="tabular-money font-medium text-[var(--hira-ink)]">
+                              {formatTokenAmount(
+                                quote.fromAmountUnits,
+                                quote.fromToken.decimals,
+                                isRegionalToken(quote.fromToken) ? 0 : 4
+                              )}{" "}
+                              {quote.fromToken.symbol}
+                            </span>
+                            .
+                          </li>
+                        ) : null}
+                        <li>
+                          <span className="tabular-money font-semibold text-[var(--hira-ink)]">
+                            {needsApproval ? "2." : "1."}
+                          </span>{" "}
+                          Confirm transfer in your wallet.
+                        </li>
+                        {needsSignatureForTracking ? (
+                          <li>
+                            <span className="tabular-money font-semibold text-[var(--hira-ink)]">
+                              {needsApproval ? "3." : "2."}
+                            </span>{" "}
+                            Sign a free verification message (no gas) to link this external wallet transfer to your receipt.
+                          </li>
+                        ) : null}
+                      </ol>
+                    </div>
+                  ) : null}
 
                   {isTrackingLive ? (
                     <div
@@ -1783,7 +1894,12 @@ export default function ManageAssetsPage() {
                       variant="outline"
                       size="lg"
                       className="w-full"
-                      disabled={txStage !== "IDLE" || quoteExpired || isTrackingLive}
+                      disabled={
+                        txStage !== "IDLE" ||
+                        quoteExpired ||
+                        isTrackingLive ||
+                        hasInsufficientBalance
+                      }
                       onClick={() => void handleApproveExact()}
                     >
                       {txStage === "APPROVING" ? (
@@ -1815,6 +1931,7 @@ export default function ManageAssetsPage() {
                       quoteExpired ||
                       Boolean(quoteError) ||
                       needsApproval ||
+                      hasInsufficientBalance ||
                       txStage !== "IDLE" ||
                       isTrackingLive
                     }
@@ -1822,14 +1939,17 @@ export default function ManageAssetsPage() {
                   >
                     {txStage === "CREATING" ||
                     txStage === "PAYING" ||
+                    txStage === "SIGNING" ||
                     txStage === "TRACKING" ? (
                       <>
                         <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                         {txStage === "CREATING"
-                          ? "Preparing transfer..."
+                          ? "Preparing receipt..."
                           : txStage === "PAYING"
                             ? "Confirm in wallet..."
-                            : "Recording settlement..."}
+                            : txStage === "SIGNING"
+                              ? "Sign verification message (no gas)..."
+                              : "Recording settlement..."}
                       </>
                     ) : (
                       <>

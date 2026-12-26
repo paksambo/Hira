@@ -6,15 +6,20 @@ import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowUpRight,
+  Ban,
+  CheckCircle2,
   FileText,
+  Loader2,
   Lock,
   Plus,
   RefreshCw,
   Search,
+  X,
 } from "lucide-react";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
+import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { TokenIcon } from "@/components/ui/token-icon";
 import { useWorkspace } from "@/components/workspace/workspace-context";
@@ -80,6 +85,10 @@ function InvoicesInner() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<InvoiceListItem | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
   const tabRefs = useRef<Record<InvoiceTab, HTMLButtonElement | null>>({
     created: null,
     payables: null,
@@ -146,6 +155,59 @@ function InvoicesInner() {
   useEffect(() => {
     void fetchInvoices();
   }, [fetchInvoices]);
+
+  function closeCancelDialog() {
+    if (cancelling) return;
+    setCancelTarget(null);
+    setCancelError(null);
+  }
+
+  async function handleConfirmCancelInvoice() {
+    if (!cancelTarget) return;
+    setCancelError(null);
+    setCancelling(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        setCancelError("Session expired. Please sign in again.");
+        return;
+      }
+
+      const res = await fetch(
+        `/api/invoices/${encodeURIComponent(cancelTarget.slug)}`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ action: "CANCEL" }),
+        }
+      );
+
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setCancelError(data.error ?? "Unable to cancel invoice.");
+        return;
+      }
+
+      const cancelledTitle = cancelTarget.title;
+      const cancelledId = cancelTarget.id;
+      setCreated((prev) =>
+        prev.map((item) =>
+          item.id === cancelledId ? { ...item, status: "CANCELLED" } : item
+        )
+      );
+      setStatusNotice(
+        `Invoice "${cancelledTitle}" has been cancelled and its payment link is now disabled.`
+      );
+      setCancelTarget(null);
+    } catch {
+      setCancelError("Network error while cancelling invoice.");
+    } finally {
+      setCancelling(false);
+    }
+  }
 
   const activeList = tab === "created" ? created : payables;
 
@@ -249,6 +311,26 @@ function InvoicesInner() {
         </search>
       </div>
 
+      {statusNotice ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--hira-radius-card)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-4 py-3 text-sm text-[var(--hira-status-paid-fg)]"
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {statusNotice}
+          </span>
+          <button
+            type="button"
+            aria-label="Dismiss status message"
+            onClick={() => setStatusNotice(null)}
+            className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-[var(--hira-radius-control)] hover:bg-[var(--hira-subtle)]"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+
       {error ? (
         <div
           role="alert"
@@ -313,6 +395,17 @@ function InvoicesInner() {
             const totalSteps = inv.milestones?.length ?? 1;
             const settledSteps =
               inv.milestones?.filter((m) => m.status === "COMPLETED").length ?? 0;
+            const hasProcessingStep =
+              inv.milestones?.some((m) => m.status === "PROCESSING") ?? false;
+            const isExpiredUnpaid =
+              inv.status === "AWAITING_PAYMENT" &&
+              new Date(inv.expiresAt).getTime() <= Date.now();
+            const canCancel =
+              tab === "created" &&
+              inv.status === "AWAITING_PAYMENT" &&
+              !isExpiredUnpaid &&
+              settledSteps === 0 &&
+              !hasProcessingStep;
 
             return (
               <li
@@ -367,7 +460,22 @@ function InvoicesInner() {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canCancel ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setCancelError(null);
+                            setCancelTarget(inv);
+                          }}
+                          className="text-[var(--hira-danger-text)] hover:border-[var(--hira-status-error-border)] hover:bg-[var(--hira-status-error-bg)]"
+                        >
+                          <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                          Cancel
+                        </Button>
+                      ) : null}
+
                       <CopyButton
                         variant="outline"
                         size="sm"
@@ -397,6 +505,76 @@ function InvoicesInner() {
         </ul>
       )}
       </div>
+
+      <Dialog
+        open={cancelTarget !== null}
+        onClose={closeCancelDialog}
+        ariaLabelledBy="cancel-invoice-title"
+        className="w-[min(94vw,460px)] p-6"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2
+              id="cancel-invoice-title"
+              className="font-display text-lg font-bold text-[var(--hira-ink)]"
+            >
+              Cancel unpaid invoice?
+            </h2>
+            <p className="mt-1 text-xs text-[var(--hira-ink-secondary)]">
+              Cancelling{" "}
+              <span className="font-semibold text-[var(--hira-ink)]">
+                {cancelTarget?.title}
+              </span>{" "}
+              immediately disables{" "}
+              <code className="font-mono">/pay/{cancelTarget?.slug}</code> so no payment can be submitted against it. This cannot be undone.
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close cancel confirmation"
+            onClick={closeCancelDialog}
+            disabled={cancelling}
+            className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {cancelError ? (
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{cancelError}</span>
+          </div>
+        ) : null}
+
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-2.5 border-t border-[var(--hira-border)] pt-4">
+          <Button
+            variant="outline"
+            autoFocus
+            onClick={closeCancelDialog}
+            disabled={cancelling}
+          >
+            Keep invoice
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={cancelling}
+            onClick={() => void handleConfirmCancelInvoice()}
+          >
+            {cancelling ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Cancelling...
+              </>
+            ) : (
+              "Cancel invoice"
+            )}
+          </Button>
+        </div>
+      </Dialog>
     </div>
   );
 }

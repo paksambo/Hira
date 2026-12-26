@@ -25,16 +25,15 @@ import {
   X,
 } from "lucide-react";
 import { usePrivySession } from "@/app/providers";
+import { OpportunitiesHeader } from "@/components/opportunities/opportunities-header";
 import { StatusBadge as BaseStatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { HiraLogo } from "@/components/ui/hira-logo";
 import { Input } from "@/components/ui/input";
 import { PublicFooter } from "@/components/ui/public-footer";
 import { Select } from "@/components/ui/select";
 import { SkipLink } from "@/components/ui/skip-link";
 import { Textarea } from "@/components/ui/textarea";
-import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { TokenIcon } from "@/components/ui/token-icon";
 import {
   CLOUD_DOMAIN_ALLOWLIST,
@@ -285,6 +284,9 @@ function OpportunityDetailInner({
   const masterUrlRef = useRef<HTMLInputElement>(null);
 
   // Company Select Winner state
+  const [winnerTargetSubmission, setWinnerTargetSubmission] =
+    useState<SubmissionItem | null>(null);
+  const [winnerModalError, setWinnerModalError] = useState<string | null>(null);
   const [winnerChainId, setWinnerChainId] = useState<SupportedChainId>(8453);
   const [winnerTokenSymbol, setWinnerTokenSymbol] =
     useState<SupportedTokenSymbol>("USDC");
@@ -400,6 +402,28 @@ function OpportunityDetailInner({
 
   function closeHireModal() {
     setHireTargetProposal(null);
+  }
+
+  function openWinnerModal(sub: SubmissionItem) {
+    setWinnerModalError(null);
+    const loadedOpp = data?.opportunity;
+    const initialChain: SupportedChainId =
+      loadedOpp?.budgetChainId && isSupportedChainId(loadedOpp.budgetChainId)
+        ? loadedOpp.budgetChainId
+        : 8453;
+    const chainTokens = getTokensForChain(initialChain);
+    const matchedToken = loadedOpp?.budgetTokenSymbol
+      ? chainTokens.find((t) => t.symbol === loadedOpp.budgetTokenSymbol)
+      : undefined;
+    setWinnerChainId(initialChain);
+    setWinnerTokenSymbol(matchedToken?.symbol ?? chainTokens[0]?.symbol ?? "USDC");
+    setWinnerTargetSubmission(sub);
+  }
+
+  function closeWinnerModal() {
+    if (selectingWinnerId) return;
+    setWinnerTargetSubmission(null);
+    setWinnerModalError(null);
   }
 
   // Compute live SHA-256 Proof-of-Authorship whenever preview + master URL are ready
@@ -575,6 +599,7 @@ function OpportunityDetailInner({
   async function handleSelectWinner(submissionId: string) {
     setActionError(null);
     setActionBanner(null);
+    setWinnerModalError(null);
     setSelectingWinnerId(submissionId);
     try {
       const token = await getAccessToken();
@@ -606,10 +631,11 @@ function OpportunityDetailInner({
       };
 
       if (!res.ok || !json.paymentUrl) {
-        setActionError(json.error ?? "Failed to select winner.");
+        setWinnerModalError(json.error ?? "Failed to select winner.");
         return;
       }
 
+      setWinnerTargetSubmission(null);
       setActionBanner({
         message:
           "Winner selected and checkout invoice created. Complete payment to unlock the master deliverable.",
@@ -617,7 +643,7 @@ function OpportunityDetailInner({
       });
       await loadDetail();
     } catch {
-      setActionError("Network error while creating winner invoice.");
+      setWinnerModalError("Network error while creating winner invoice.");
     } finally {
       setSelectingWinnerId(null);
     }
@@ -861,45 +887,21 @@ function OpportunityDetailInner({
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
-      <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-          <Link
-            href="/"
-            aria-label="Hira home"
-            className="inline-flex min-h-11 items-center"
-          >
-            <HiraLogo size={28} priority />
-          </Link>
-
-          <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 sm:gap-3">
-            <ThemeToggle variant="compact" />
-            <Link
-              href="/opportunities"
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] px-2 text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              All opportunities
-            </Link>
-            {authenticated ? (
-              <Link
-                href="/dashboard"
-                className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
-              >
-                Dashboard
-              </Link>
-            ) : (
-              <Link
-                href={`/auth?returnTo=/opportunities/${opportunityId}`}
-                className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
-              >
-                Sign in
-              </Link>
-            )}
-          </nav>
-        </div>
-      </header>
+      <OpportunitiesHeader
+        activeRoute="detail"
+        returnTo={`/opportunities/${opportunityId}`}
+      />
 
       <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
+        <div className="mb-4">
+          <Link
+            href="/opportunities"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            All opportunities
+          </Link>
+        </div>
         {loading ? (
           <div className="flex items-center gap-2 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-8 text-sm text-[var(--hira-ink-secondary)]">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -1143,52 +1145,6 @@ function OpportunityDetailInner({
                       Public previews are watermarked with a timestamped SHA-256 authorship proof. Master links unlock automatically when the winner invoice settles.
                     </p>
                   </div>
-
-                  {viewer?.isCreator && opp.status === "ACTIVE" ? (
-                    <div className="flex flex-wrap items-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-2">
-                      <span className="px-1 text-xs font-medium text-[var(--hira-ink-secondary)]">
-                        Payout asset:
-                      </span>
-                      <Select
-                        aria-label="Winner payout network"
-                        value={winnerChainId}
-                        onChange={(e) => {
-                          const nextChain = Number(e.target.value) as SupportedChainId;
-                          setWinnerChainId(nextChain);
-                          const tokens = getTokensForChain(nextChain);
-                          if (!tokens.some((t) => t.symbol === winnerTokenSymbol)) {
-                            setWinnerTokenSymbol(tokens[0]?.symbol ?? "USDC");
-                          }
-                        }}
-                        className="w-auto min-h-11 rounded-[6px] px-2.5 py-1.5 text-base md:text-xs"
-                      >
-                        {CHAIN_LIST.map((chain) => (
-                          <option key={chain.id} value={chain.id}>
-                            {chain.shortName}
-                          </option>
-                        ))}
-                      </Select>
-                      <div className="relative">
-                        <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2">
-                          <TokenIcon symbol={winnerTokenSymbol} size={15} />
-                        </span>
-                        <Select
-                          aria-label="Winner payout asset"
-                          value={winnerTokenSymbol}
-                          onChange={(e) =>
-                            setWinnerTokenSymbol(e.target.value as SupportedTokenSymbol)
-                          }
-                          className="w-auto min-h-11 rounded-[6px] py-1.5 pr-2.5 pl-8 text-base md:text-xs"
-                        >
-                          {winnerAvailableTokens.map((t) => (
-                            <option key={t.symbol} value={t.symbol}>
-                              {formatTokenOptionLabel(t)}
-                            </option>
-                          ))}
-                        </Select>
-                      </div>
-                    </div>
-                  ) : null}
                 </div>
 
                 {submissions.length === 0 ? (
@@ -1284,20 +1240,11 @@ function OpportunityDetailInner({
                               <Button
                                 variant="primary"
                                 size="sm"
-                                disabled={selectingWinnerId === sub.id}
-                                onClick={() => void handleSelectWinner(sub.id)}
+                                disabled={selectingWinnerId !== null}
+                                onClick={() => openWinnerModal(sub)}
                               >
-                                {selectingWinnerId === sub.id ? (
-                                  <>
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                                    Creating invoice...
-                                  </>
-                                ) : (
-                                  <>
-                                    <Award className="h-3.5 w-3.5" aria-hidden="true" />
-                                    Select winner &amp; pay
-                                  </>
-                                )}
+                                <Award className="h-3.5 w-3.5" aria-hidden="true" />
+                                Select winner &amp; pay
                               </Button>
                             ) : null}
                           </div>
@@ -2077,6 +2024,103 @@ function OpportunityDetailInner({
             </div>
           </div>
 
+          {(() => {
+            const hireTokenConfig = hireAvailableTokens.find(
+              (t) => t.symbol === hireTokenSymbol
+            );
+            const hireDecimals = hireTokenConfig?.decimals ?? 6;
+            const oppProposalDecimals = resolveOpportunityDecimals(data?.opportunity);
+            const oppProposalSymbol =
+              data?.opportunity.budgetTokenSymbol ?? hireTokenSymbol;
+
+            let milestonesTotalUnits = 0n;
+            let hasInvalidMilestoneAmount = false;
+            for (const m of hireMilestones) {
+              const trimmed = m.amount.trim();
+              if (!trimmed) {
+                hasInvalidMilestoneAmount = true;
+                continue;
+              }
+              try {
+                const parsed = parseTokenAmount(trimmed, hireDecimals);
+                if (parsed <= 0n) {
+                  hasInvalidMilestoneAmount = true;
+                } else {
+                  milestonesTotalUnits += parsed;
+                }
+              } catch {
+                hasInvalidMilestoneAmount = true;
+              }
+            }
+
+            const proposedUnits = hireTargetProposal?.proposedBudgetUnits
+              ? BigInt(hireTargetProposal.proposedBudgetUnits)
+              : null;
+            const proposedFormatted =
+              proposedUnits !== null
+                ? formatUnitsSmart(proposedUnits.toString(), oppProposalDecimals)
+                : null;
+            const totalFormatted = formatUnitsSmart(
+              milestonesTotalUnits.toString(),
+              hireDecimals
+            );
+            const sameAssetComparison =
+              proposedUnits !== null &&
+              oppProposalSymbol === hireTokenSymbol &&
+              oppProposalDecimals === hireDecimals;
+            const diffUnits = sameAssetComparison
+              ? milestonesTotalUnits - proposedUnits
+              : null;
+
+            return (
+              <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[var(--hira-ink-secondary)]">
+                    Candidate proposed:{" "}
+                    <strong className="tabular-money font-semibold text-[var(--hira-ink)]">
+                      {proposedFormatted
+                        ? `${proposedFormatted} ${oppProposalSymbol}`
+                        : "Not specified"}
+                    </strong>
+                  </span>
+                  <span className="text-[var(--hira-ink-secondary)]">
+                    Milestones total:{" "}
+                    <strong className="tabular-money font-semibold text-[var(--hira-ink)]">
+                      {totalFormatted} {hireTokenSymbol}
+                    </strong>
+                  </span>
+                </div>
+                {hasInvalidMilestoneAmount ? (
+                  <p className="mt-1 text-[var(--hira-status-pending-fg)]">
+                    Enter a valid amount for every milestone to verify the total.
+                  </p>
+                ) : sameAssetComparison && diffUnits === 0n ? (
+                  <p className="mt-1 font-medium text-[var(--hira-accent-text)]">
+                    Matches candidate proposed budget.
+                  </p>
+                ) : sameAssetComparison && diffUnits !== null ? (
+                  <p className="mt-1 text-[var(--hira-status-pending-fg)]">
+                    Differs from proposal by{" "}
+                    <span className="tabular-money font-semibold">
+                      {diffUnits > 0n ? "+" : "-"}
+                      {formatUnitsSmart(
+                        (diffUnits > 0n ? diffUnits : -diffUnits).toString(),
+                        hireDecimals
+                      )}{" "}
+                      {hireTokenSymbol}
+                    </span>
+                    .
+                  </p>
+                ) : proposedFormatted ? (
+                  <p className="mt-1 text-[var(--hira-ink-muted)]">
+                    Settling in {hireTokenSymbol} (proposal was quoted in{" "}
+                    {oppProposalSymbol}).
+                  </p>
+                ) : null}
+              </div>
+            );
+          })()}
+
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[var(--hira-ink)]">
@@ -2177,6 +2221,194 @@ function OpportunityDetailInner({
             </Button>
           </div>
         </form>
+      </Dialog>
+
+      {/* Native <dialog>: Confirm Bounty Winner & Payout Asset */}
+      <Dialog
+        open={winnerTargetSubmission !== null}
+        onClose={closeWinnerModal}
+        ariaLabelledBy="confirm-winner-title"
+        className="w-[min(94vw,540px)] p-6"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2
+              id="confirm-winner-title"
+              className="font-display text-xl font-bold text-[var(--hira-ink)]"
+            >
+              Confirm bounty winner
+            </h2>
+            <p className="mt-1 text-xs text-[var(--hira-ink-secondary)]">
+              Selecting a winner closes this bounty to other submissions and creates a payment invoice. The encrypted master deliverable unlocks automatically when payment settles.
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close winner confirmation"
+            onClick={closeWinnerModal}
+            disabled={selectingWinnerId !== null}
+            className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {winnerTargetSubmission ? (
+          <div className="mt-4 space-y-4">
+            <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-3.5 text-xs">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-[var(--hira-ink)]">
+                    {winnerTargetSubmission.talentName ??
+                      shortAddress(winnerTargetSubmission.talentWalletAddress)}
+                  </p>
+                  <p className="tabular-money mt-0.5 text-[var(--hira-ink-muted)]">
+                    Proof SHA-256: {winnerTargetSubmission.proofSha256.slice(0, 16)}...
+                  </p>
+                </div>
+                {data?.opportunity.budgetUnits ? (
+                  <div className="shrink-0 text-right">
+                    <span className="block text-[11px] text-[var(--hira-ink-muted)]">
+                      Bounty reward
+                    </span>
+                    <span className="tabular-money inline-flex items-center gap-1 text-sm font-semibold text-[var(--hira-ink)]">
+                      {data.opportunity.budgetTokenSymbol ? (
+                        <TokenIcon
+                          symbol={data.opportunity.budgetTokenSymbol}
+                          size={15}
+                        />
+                      ) : null}
+                      {formatUnitsSmart(
+                        data.opportunity.budgetUnits,
+                        resolveOpportunityDecimals(data.opportunity)
+                      )}{" "}
+                      {data.opportunity.budgetTokenSymbol ?? ""}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+
+              {winnerTargetSubmission.previewUrl.startsWith("data:image/") ? (
+                <div className="mt-3 aspect-[16/9] w-full overflow-hidden rounded-[6px] border border-[var(--hira-border)] bg-[var(--hira-surface)]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={winnerTargetSubmission.previewUrl}
+                    alt="Selected winner preview"
+                    width={640}
+                    height={360}
+                    className="h-full w-full object-contain"
+                  />
+                </div>
+              ) : (
+                <a
+                  href={winnerTargetSubmission.previewUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-2 inline-flex min-h-11 items-center gap-1 font-medium text-[var(--hira-ink)] underline"
+                >
+                  Inspect preview link
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="winner-payout-chain"
+                  className="block text-xs font-medium text-[var(--hira-ink)]"
+                >
+                  Payout network
+                </label>
+                <Select
+                  id="winner-payout-chain"
+                  value={winnerChainId}
+                  onChange={(e) => {
+                    const nextChain = Number(e.target.value) as SupportedChainId;
+                    setWinnerChainId(nextChain);
+                    const tokens = getTokensForChain(nextChain);
+                    if (!tokens.some((t) => t.symbol === winnerTokenSymbol)) {
+                      setWinnerTokenSymbol(tokens[0]?.symbol ?? "USDC");
+                    }
+                  }}
+                  className="mt-1.5"
+                >
+                  {CHAIN_LIST.map((chain) => (
+                    <option key={chain.id} value={chain.id}>
+                      {chain.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="winner-payout-asset"
+                  className="block text-xs font-medium text-[var(--hira-ink)]"
+                >
+                  Payout asset
+                </label>
+                <div className="relative mt-1.5">
+                  <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2">
+                    <TokenIcon symbol={winnerTokenSymbol} size={16} />
+                  </span>
+                  <Select
+                    id="winner-payout-asset"
+                    value={winnerTokenSymbol}
+                    onChange={(e) =>
+                      setWinnerTokenSymbol(e.target.value as SupportedTokenSymbol)
+                    }
+                    className="pl-9"
+                  >
+                    {winnerAvailableTokens.map((t) => (
+                      <option key={t.symbol} value={t.symbol}>
+                        {formatTokenOptionLabel(t)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </div>
+            </div>
+
+            {winnerModalError ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{winnerModalError}</span>
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--hira-border)] pt-4">
+              <Button
+                variant="outline"
+                autoFocus
+                onClick={closeWinnerModal}
+                disabled={selectingWinnerId !== null}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                disabled={selectingWinnerId !== null}
+                onClick={() => void handleSelectWinner(winnerTargetSubmission.id)}
+              >
+                {selectingWinnerId === winnerTargetSubmission.id ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    Creating winner invoice...
+                  </>
+                ) : (
+                  <>
+                    <Award className="h-4 w-4" aria-hidden="true" />
+                    Confirm winner &amp; create invoice
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </Dialog>
       <PublicFooter maxWidth="6xl" />
     </div>

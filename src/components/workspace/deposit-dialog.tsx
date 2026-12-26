@@ -6,7 +6,6 @@ import {
   AlertCircle,
   CreditCard,
   ExternalLink,
-  KeyRound,
   Loader2,
   ShieldCheck,
   X,
@@ -43,8 +42,6 @@ export function DepositDialog({
     openTopUp,
     toppingUp,
     embeddedWalletAddress,
-    exportPrivateKey,
-    exportingKey,
   } = useWorkspace();
 
   const [chainId, setChainId] = useState<SupportedChainId>(depositChainId);
@@ -91,11 +88,6 @@ export function DepositDialog({
       cancelled = true;
     };
   }, [depositOpen, walletAddress]);
-
-  async function handleBackupKey() {
-    closeDeposit();
-    await exportPrivateKey();
-  }
 
   return (
     <Dialog
@@ -264,27 +256,14 @@ export function DepositDialog({
             Buy or top up
           </Button>
 
-          {isTargetEmbedded ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={exportingKey}
-              onClick={() => void handleBackupKey()}
-            >
-              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-              Export private key
-            </Button>
-          ) : (
-            <Link
-              href="/settings?tab=wallet"
-              onClick={closeDeposit}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] px-3 text-xs font-medium text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
-            >
-              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              Wallet security
-            </Link>
-          )}
+          <Link
+            href="/settings?tab=wallet"
+            onClick={closeDeposit}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] px-3 text-xs font-medium text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            Wallet security
+          </Link>
         </div>
 
         <p className="text-[11px] leading-relaxed text-[var(--hira-ink-muted)]">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -118,13 +118,46 @@ export default function NewInvoicePage() {
   const [createdResult, setCreatedResult] = useState<{
     slug: string;
     paymentUrl: string;
+    title: string;
+    totalFormatted: string;
+    tokenSymbol: string;
+    chainName: string;
+    stepCount: number;
   } | null>(null);
 
+  const successCardRef = useRef<HTMLDivElement>(null);
   const errorSummaryRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const recipientInputRef = useRef<HTMLInputElement>(null);
   const fullAmountRef = useRef<HTMLInputElement>(null);
   const fullHandoverUrlRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!createdResult) return;
+    requestAnimationFrame(() => {
+      successCardRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+      successCardRef.current?.focus();
+    });
+  }, [createdResult]);
+
+  function handleResetForAnother() {
+    setCreatedResult(null);
+    setError(null);
+    setFieldErrors({});
+    setTitle("");
+    setDescription("");
+    setFullAmount("");
+    setFullHandoverUrl("");
+    setFullHandoverNote("");
+    setMilestones([
+      { ...createMilestoneDraft(1), title: "Milestone 1: Kickoff & Setup" },
+      { ...createMilestoneDraft(2), title: "Milestone 2: Final Delivery" },
+    ]);
+    requestAnimationFrame(() => titleInputRef.current?.focus());
+  }
 
   const availableTokens = useMemo(
     () => getTokensForChain(targetChainId),
@@ -443,9 +476,19 @@ export default function NewInvoicePage() {
       }
 
       const slug = data.invoice.slug;
+      const totalFormatted = formatTokenAmount(
+        parsedPreview.totalUnits,
+        selectedToken.decimals,
+        isRegionalSelected ? 0 : 2
+      );
       setCreatedResult({
         slug,
         paymentUrl: data.paymentUrl ?? `/pay/${slug}`,
+        title: cleanTitle,
+        totalFormatted,
+        tokenSymbol: selectedToken.symbol,
+        chainName: selectedChain?.name ?? `Chain ${targetChainId}`,
+        stepCount: milestonePayload.length,
       });
     } catch {
       setError("Network error while creating invoice. Please try again.");
@@ -476,50 +519,97 @@ export default function NewInvoicePage() {
       </div>
 
       {createdResult ? (
-        <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-6">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <CheckCircle2
-                className="mt-0.5 h-5 w-5 shrink-0 text-[var(--hira-accent)]"
-                aria-hidden="true"
-              />
-              <div>
-                <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
-                  Invoice link ready
-                </h2>
-                <p className="mt-1 text-sm text-[var(--hira-status-paid-fg)]">
-                  Share this link with your client. Handover deliverables stay encrypted until settled.
-                </p>
-                <p className="tabular-money mt-2 text-xs font-medium text-[var(--hira-ink)]">
+        <section
+          ref={successCardRef}
+          tabIndex={-1}
+          aria-labelledby="invoice-ready-title"
+          className="rounded-[var(--hira-radius-card)] border border-[var(--hira-accent-border)] bg-[var(--hira-surface)] p-6 sm:p-8"
+        >
+          <div className="flex items-start gap-3.5">
+            <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--hira-accent-soft)] text-[var(--hira-accent)]">
+              <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2
+                id="invoice-ready-title"
+                className="font-display text-xl font-bold text-[var(--hira-ink)]"
+              >
+                Invoice link ready
+              </h2>
+              <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
+                Share this link with your client. Encrypted deliverables stay locked until payment settles on-chain.
+              </p>
+
+              <dl className="mt-4 grid grid-cols-1 gap-3 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4 text-xs sm:grid-cols-3">
+                <div>
+                  <dt className="text-[var(--hira-ink-muted)]">Invoice</dt>
+                  <dd className="mt-0.5 font-semibold text-[var(--hira-ink)]">
+                    {createdResult.title}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[var(--hira-ink-muted)]">Total</dt>
+                  <dd className="tabular-money mt-0.5 inline-flex items-center gap-1.5 font-semibold text-[var(--hira-ink)]">
+                    <TokenIcon symbol={createdResult.tokenSymbol} size={15} />
+                    {createdResult.totalFormatted} {createdResult.tokenSymbol}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[var(--hira-ink-muted)]">Settlement</dt>
+                  <dd className="mt-0.5 font-medium text-[var(--hira-ink)]">
+                    {createdResult.chainName} ({createdResult.stepCount}{" "}
+                    {createdResult.stepCount === 1 ? "stage" : "milestones"})
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="mt-4 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5">
+                <span className="block text-[11px] font-medium text-[var(--hira-ink-muted)]">
+                  Hosted checkout URL
+                </span>
+                <p className="tabular-money mt-0.5 break-all text-xs font-medium text-[var(--hira-ink)]">
                   {createdResult.paymentUrl}
                 </p>
               </div>
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <CopyButton
-                variant="outline"
-                size="sm"
-                getValue={() =>
-                  createdResult.paymentUrl.startsWith("http")
-                    ? createdResult.paymentUrl
-                    : `${window.location.origin}${createdResult.paymentUrl}`
-                }
-                label="Copy payment link"
-                copiedLabel="Copied link"
-                copiedAnnouncement="Payment link copied to clipboard."
-              />
-              <Link
-                href={`/pay/${createdResult.slug}`}
-                className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
-              >
-                Open checkout
-              </Link>
+              <div className="mt-5 flex flex-wrap items-center gap-2.5">
+                <CopyButton
+                  variant="primary"
+                  size="sm"
+                  getValue={() =>
+                    createdResult.paymentUrl.startsWith("http")
+                      ? createdResult.paymentUrl
+                      : `${window.location.origin}${createdResult.paymentUrl}`
+                  }
+                  label="Copy payment link"
+                  copiedLabel="Copied link"
+                  copiedAnnouncement="Payment link copied to clipboard."
+                />
+                <Link
+                  href={`/pay/${createdResult.slug}`}
+                  className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-2 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                >
+                  Open checkout
+                </Link>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetForAnother}
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Create another invoice
+                </Button>
+                <Link
+                  href="/invoices"
+                  className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] px-3 py-2 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
+                >
+                  View all invoices
+                </Link>
+              </div>
             </div>
           </div>
-        </div>
-      ) : null}
-
+        </section>
+      ) : (
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Left Column: Invoice Builder Form */}
         <form
@@ -1305,6 +1395,7 @@ export default function NewInvoicePage() {
           </div>
         </aside>
       </div>
+      )}
     </div>
   );
 }

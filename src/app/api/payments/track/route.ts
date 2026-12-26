@@ -8,6 +8,7 @@ import { isSupportedChainId } from "@/config/chains";
 import { getTokenByAddress } from "@/config/tokens";
 import { getDb } from "@/db";
 import { invoices, milestones, paymentAttempts } from "@/db/schema";
+import { tryCreateHandoverProofToken } from "@/lib/crypto";
 import { HIRA_PLATFORM_FEE_BPS } from "@/lib/lifi";
 import { scaleTokenUnits, toBigIntUnits } from "@/lib/money";
 import {
@@ -236,8 +237,18 @@ export async function POST(request: Request) {
             { status: 409 }
           );
         }
+        const handoverProof = tryCreateHandoverProofToken({
+          slug: invoice.slug,
+          milestoneId: milestone.id,
+          senderAddress: existing.senderAddress,
+          sourceTxHash: existing.sourceTxHash,
+        });
         return NextResponse.json(
-          { attempt: existing, idempotent: true },
+          {
+            attempt: existing,
+            idempotent: true,
+            ...(handoverProof ? { handoverProof } : {}),
+          },
           { status: 200 }
         );
       }
@@ -455,8 +466,19 @@ export async function POST(request: Request) {
 
       const reclaimed = reclaimedAttempts[0];
       if (reclaimed) {
+        const handoverProof = tryCreateHandoverProofToken({
+          slug: invoice.slug,
+          milestoneId: milestone.id,
+          senderAddress: reclaimed.senderAddress,
+          sourceTxHash: reclaimed.sourceTxHash,
+        });
         return NextResponse.json(
-          { attempt: reclaimed, idempotent: false, recovered: true },
+          {
+            attempt: reclaimed,
+            idempotent: false,
+            recovered: true,
+            ...(handoverProof ? { handoverProof } : {}),
+          },
           { status: 201 }
         );
       }
@@ -498,8 +520,18 @@ export async function POST(request: Request) {
 
     const created = insertedAttempts[0];
     if (created) {
+      const handoverProof = tryCreateHandoverProofToken({
+        slug: invoice.slug,
+        milestoneId: milestone.id,
+        senderAddress: created.senderAddress,
+        sourceTxHash: created.sourceTxHash,
+      });
       return NextResponse.json(
-        { attempt: created, idempotent: false },
+        {
+          attempt: created,
+          idempotent: false,
+          ...(handoverProof ? { handoverProof } : {}),
+        },
         { status: 201 }
       );
     }
@@ -531,8 +563,18 @@ export async function POST(request: Request) {
       );
     }
 
+    const handoverProof = tryCreateHandoverProofToken({
+      slug: invoice.slug,
+      milestoneId: milestone.id,
+      senderAddress: raced.senderAddress,
+      sourceTxHash: raced.sourceTxHash,
+    });
     return NextResponse.json(
-      { attempt: raced, idempotent: true },
+      {
+        attempt: raced,
+        idempotent: true,
+        ...(handoverProof ? { handoverProof } : {}),
+      },
       { status: 200 }
     );
   } catch {

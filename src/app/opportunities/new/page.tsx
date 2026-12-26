@@ -14,14 +14,13 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useWalletAuthStatus } from "@/app/providers";
+import { OpportunitiesHeader } from "@/components/opportunities/opportunities-header";
 import { Button } from "@/components/ui/button";
-import { HiraLogo } from "@/components/ui/hira-logo";
 import { Input } from "@/components/ui/input";
 import { PublicFooter } from "@/components/ui/public-footer";
 import { Select } from "@/components/ui/select";
 import { SkipLink } from "@/components/ui/skip-link";
 import { Textarea } from "@/components/ui/textarea";
-import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { TokenIcon } from "@/components/ui/token-icon";
 import { CHAIN_LIST, type SupportedChainId } from "@/config/chains";
 import {
@@ -42,28 +41,17 @@ function NewOpportunityShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
-      <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-          <Link
-            href="/"
-            aria-label="Hira home"
-            className="inline-flex min-h-11 items-center"
-          >
-            <HiraLogo size={28} priority />
-          </Link>
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            <ThemeToggle variant="compact" />
-            <Link
-              href="/opportunities"
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] px-2 text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              Back to opportunities
-            </Link>
-          </div>
-        </div>
-      </header>
+      <OpportunitiesHeader activeRoute="new" returnTo="/opportunities/new" />
       <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
+        <div className="mb-4">
+          <Link
+            href="/opportunities"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Back to opportunities
+          </Link>
+        </div>
         {children}
       </main>
       <PublicFooter maxWidth="6xl" />

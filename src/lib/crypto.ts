@@ -1,4 +1,11 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
 
 const AES_ALGORITHM = "aes-256-gcm";
 const IV_BYTE_LENGTH = 12;
@@ -309,4 +316,72 @@ export function reencryptHandover(
 
 export function sha256Hex(input: string | Uint8Array): string {
   return createHash("sha256").update(input).digest("hex");
+}
+
+export const HANDOVER_PROOF_HEADER = "x-hira-handover-proof";
+
+export interface HandoverProofClaims {
+  readonly slug: string;
+  readonly milestoneId: string;
+  readonly senderAddress: string;
+  readonly sourceTxHash: string;
+}
+
+function buildHandoverProofPayload(claims: HandoverProofClaims): string {
+  return [
+    "hira:handover-proof:v1",
+    claims.slug.trim(),
+    claims.milestoneId.trim(),
+    claims.senderAddress.trim().toLowerCase(),
+    claims.sourceTxHash.trim().toLowerCase(),
+  ].join("|");
+}
+
+export function createHandoverProofToken(
+  claims: HandoverProofClaims,
+  options?: { readonly keyHex?: string; readonly keyVersion?: string }
+): string {
+  const { key, version } = resolveEncryptKey(options);
+  const digest = createHmac("sha256", key)
+    .update(buildHandoverProofPayload(claims), "utf8")
+    .digest("hex");
+  return `${version}:${digest}`;
+}
+
+export function tryCreateHandoverProofToken(
+  claims: HandoverProofClaims,
+  options?: { readonly keyHex?: string; readonly keyVersion?: string }
+): string | undefined {
+  try {
+    return createHandoverProofToken(claims, options);
+  } catch {
+    return undefined;
+  }
+}
+
+export function verifyHandoverProofToken(
+  token: string | null | undefined,
+  claims: HandoverProofClaims,
+  options?: { readonly keyHex?: string }
+): boolean {
+  if (!token) return false;
+  const trimmed = token.trim();
+  const match = VERSIONED_CIPHERTEXT_REGEX.exec(trimmed);
+  if (!match) return false;
+
+  const version = match[1]!;
+  const providedHex = match[2]!;
+  if (providedHex.length !== 64) return false;
+
+  try {
+    const key = resolveDecryptKey(version, options?.keyHex);
+    const expected = createHmac("sha256", key)
+      .update(buildHandoverProofPayload(claims), "utf8")
+      .digest();
+    const provided = Buffer.from(providedHex, "hex");
+    if (expected.length !== provided.length) return false;
+    return timingSafeEqual(expected, provided);
+  } catch {
+    return false;
+  }
 }

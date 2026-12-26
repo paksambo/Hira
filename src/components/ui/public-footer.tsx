@@ -45,17 +45,35 @@ export function PublicFooter({ maxWidth = "5xl" }: PublicFooterProps) {
             Opportunities
           </Link>
           <Link
+            href="/help"
+            className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
+          >
+            Help
+          </Link>
+          <Link
+            href="/terms"
+            className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
+          >
+            Terms
+          </Link>
+          <Link
+            href="/privacy"
+            className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
+          >
+            Privacy
+          </Link>
+          <Link
+            href="/agent-spec"
+            className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
+          >
+            AI agent spec
+          </Link>
+          <Link
             href="/auth"
             className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
           >
             Sign in
           </Link>
-          <a
-            href="/skill.md"
-            className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
-          >
-            AI agent spec
-          </a>
         </nav>
       </div>
     </footer>

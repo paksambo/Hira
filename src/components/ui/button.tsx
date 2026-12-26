@@ -15,6 +15,8 @@ const buttonVariants = cva(
           "text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]",
         emerald:
           "bg-[var(--hira-accent-bg)] text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]",
+        destructive:
+          "bg-[var(--destructive)] text-[var(--destructive-foreground)] hover:opacity-90",
       },
       size: {
         default: "min-h-11 px-4 py-2.5",

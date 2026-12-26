@@ -11,7 +11,6 @@ import {
   CreditCard,
   FilePlus2,
   FileText,
-  KeyRound,
   Loader2,
   Plus,
   Receipt,
@@ -185,8 +184,6 @@ export default function DashboardPage() {
     openTopUp,
     toppingUp,
     isEmbeddedWallet,
-    exportPrivateKey,
-    exportingKey,
     walletActionError,
     clearWalletActionError,
   } = useWorkspace();
@@ -492,29 +489,13 @@ export default function DashboardPage() {
               Manage assets
             </Link>
 
-            {isEmbeddedWallet ? (
-              <button
-                type="button"
-                disabled={exportingKey}
-                onClick={() => void exportPrivateKey()}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-vault-fg)] transition-[border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985] disabled:opacity-50"
-              >
-                {exportingKey ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <KeyRound className="h-4 w-4" aria-hidden="true" />
-                )}
-                Export key
-              </button>
-            ) : (
-              <Link
-                href="/settings?tab=wallet"
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-vault-fg)] transition-[border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985]"
-              >
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                Wallet security
-              </Link>
-            )}
+            <Link
+              href="/settings?tab=wallet"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-vault-fg)] transition-[border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985]"
+            >
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              Wallet security
+            </Link>
 
             <Link
               href={activeMode === "COMPANY" ? "/opportunities/new" : "/invoices/new"}
@@ -845,14 +826,14 @@ export default function DashboardPage() {
                   className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs hover:bg-[var(--hira-subtle)]"
                 >
                   <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
-                    <KeyRound
+                    <ShieldCheck
                       className="h-3.5 w-3.5 text-[var(--hira-accent)]"
                       aria-hidden="true"
                     />
-                    {isEmbeddedWallet ? "Export private key" : "Wallet security"}
+                    Wallet &amp; security
                   </span>
                   <span className="text-[var(--hira-ink-secondary)]">
-                    {isEmbeddedWallet ? "Open" : "View settings"}
+                    View settings
                   </span>
                 </Link>
 
@@ -1212,14 +1193,14 @@ export default function DashboardPage() {
                 className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2 text-xs hover:bg-[var(--hira-subtle)]"
               >
                 <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
-                  <KeyRound
+                  <ShieldCheck
                     className="h-3.5 w-3.5 text-[var(--hira-accent)]"
                     aria-hidden="true"
                   />
-                  {isEmbeddedWallet ? "Export private key" : "Wallet security"}
+                  Wallet &amp; security
                 </span>
                 <span className="text-[var(--hira-ink-secondary)]">
-                  {isEmbeddedWallet ? "Open" : "View settings"}
+                  View settings
                 </span>
               </Link>
               <Link

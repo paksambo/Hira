@@ -60,13 +60,14 @@ import {
   formatQuotedExchangeRate,
   formatUsdApproxFromIdrxUnits,
 } from "@/lib/fx-format";
-import { formatTokenAmount } from "@/lib/money";
+import { applyFeeBps, formatTokenAmount } from "@/lib/money";
 import { buildPaymentTrackingMessage } from "@/lib/payment-verification";
 import {
   NON_CUSTODIAL_SETTLEMENT_NOTE,
   getInvoiceStatusMeta,
 } from "@/lib/status";
 import { cn } from "@/lib/utils";
+import { formatWalletError } from "@/lib/wallet-errors";
 
 interface HandoverPayload {
   url: string;
@@ -75,6 +76,7 @@ interface HandoverPayload {
 
 interface AttemptSummary {
   id: string;
+  senderAddress?: string;
   status: PaymentAttemptStatus;
   sourceChainId: number;
   sourceTokenAddress: string;
@@ -153,6 +155,48 @@ interface QuoteErrorState {
 function shortenAddress(address: string): string {
   if (address.length < 12) return address;
   return `${address.slice(0, 6)}...${address.slice(-4)}`;
+}
+
+function formatExpiryDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+}
+
+const HANDOVER_PROOF_HEADER_NAME = "x-hira-handover-proof";
+
+function loadStoredHandoverProofs(slug: string): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.sessionStorage.getItem(`hira-handover-proof:${slug}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((v): v is string => typeof v === "string" && v.length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistHandoverProof(slug: string, proof: string): string[] {
+  const existing = loadStoredHandoverProofs(slug);
+  const next = Array.from(new Set([...existing, proof])).slice(-10);
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage.setItem(
+        `hira-handover-proof:${slug}`,
+        JSON.stringify(next)
+      );
+    } catch {
+      // Ignore storage quota / privacy mode errors.
+    }
+  }
+  return next;
 }
 
 function CheckoutShell({
@@ -235,9 +279,18 @@ function CheckoutInner({ slug }: { slug: string }) {
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
 
   const [txStage, setTxStage] = useState<
-    "IDLE" | "APPROVING" | "PAYING" | "TRACKING"
+    "IDLE" | "APPROVING" | "PAYING" | "SIGNING" | "TRACKING"
   >("IDLE");
   const [txError, setTxError] = useState<string | null>(null);
+  const [unlockingMilestoneId, setUnlockingMilestoneId] = useState<string | null>(null);
+  const [handoverProofs, setHandoverProofs] = useState<string[]>(() =>
+    loadStoredHandoverProofs(slug)
+  );
+  const handoverProofsRef = useRef<string[]>(handoverProofs);
+  useEffect(() => {
+    handoverProofsRef.current = handoverProofs;
+  }, [handoverProofs]);
+
   const [activeAttemptId, setActiveAttemptId] = useState<string | null>(null);
   const [liveAttemptStatus, setLiveAttemptStatus] =
     useState<PaymentAttemptStatus | null>(null);
@@ -340,13 +393,17 @@ function CheckoutInner({ slug }: { slug: string }) {
     sourceBalancesByAddress,
   ]);
 
-  const fetchInvoice = useCallback(async () => {
+  const fetchInvoice = useCallback(async (proofOverride?: string[]) => {
     setInvoiceError(null);
     try {
       const headers: Record<string, string> = {};
       if (authenticated) {
         const token = await getAccessToken();
         if (token) headers.Authorization = `Bearer ${token}`;
+      }
+      const activeProofs = proofOverride ?? handoverProofsRef.current;
+      if (activeProofs.length > 0) {
+        headers[HANDOVER_PROOF_HEADER_NAME] = activeProofs.join(",");
       }
       const res = await fetch(`/api/invoices/${encodeURIComponent(slug)}`, {
         headers,
@@ -564,6 +621,10 @@ function CheckoutInner({ slug }: { slug: string }) {
           const token = await getAccessToken();
           if (token) headers.Authorization = `Bearer ${token}`;
         }
+        if (handoverProofsRef.current.length > 0) {
+          headers[HANDOVER_PROOF_HEADER_NAME] =
+            handoverProofsRef.current.join(",");
+        }
         const res = await fetch(
           `/api/payments/${encodeURIComponent(activeAttemptId!)}/status?slug=${encodeURIComponent(slug)}`,
           { headers, cache: "no-store" }
@@ -637,6 +698,20 @@ function CheckoutInner({ slug }: { slug: string }) {
   });
 
   const requiredInputUnits = quote ? BigInt(quote.fromAmountUnits) : 0n;
+  const selectedSourceBalance = selectedSourceToken
+    ? sourceBalancesByAddress.get(selectedSourceToken.address.toLowerCase())
+    : undefined;
+  const hasInsufficientBalance = Boolean(
+    isConnected &&
+      quote &&
+      selectedSourceBalance !== undefined &&
+      selectedSourceBalance < requiredInputUnits
+  );
+  const hasMatchingSession = Boolean(
+    authenticated &&
+      address &&
+      privyUser?.wallet?.address?.toLowerCase() === address.toLowerCase()
+  );
   const needsApproval = Boolean(
     quote &&
       approvalSpender &&
@@ -660,7 +735,15 @@ function CheckoutInner({ slug }: { slug: string }) {
   }
 
   async function handleApproveExact() {
-    if (!quote || !approvalSpender || !address || secondsLeft <= 0) return;
+    if (
+      !quote ||
+      !approvalSpender ||
+      !address ||
+      secondsLeft <= 0 ||
+      hasInsufficientBalance
+    ) {
+      return;
+    }
     setTxError(null);
     setTxStage("APPROVING");
     try {
@@ -699,13 +782,55 @@ function CheckoutInner({ slug }: { slug: string }) {
       }
       await refetchAllowance();
     } catch (err) {
-      setTxError(
-        err instanceof Error
-          ? err.message
-          : "Token approval did not go through. Approve the exact amount in your wallet to continue."
-      );
+      setTxError(formatWalletError(err, "approve"));
     } finally {
       setTxStage("IDLE");
+    }
+  }
+
+  async function handleUnlockWithWallet(ms: PublicMilestone) {
+    if (!invoice || !address || !ms.latestAttempt) return;
+    setTxError(null);
+    setUnlockingMilestoneId(ms.id);
+    try {
+      const senderSignature = await signMessageAsync({
+        message: buildPaymentTrackingMessage(
+          ms.id,
+          ms.latestAttempt.sourceTxHash
+        ),
+      });
+      const res = await fetch("/api/payments/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          milestoneId: ms.id,
+          invoiceSlug: invoice.slug,
+          senderAddress: address,
+          senderSignature,
+          sourceChainId: ms.latestAttempt.sourceChainId,
+          sourceTokenAddress: ms.latestAttempt.sourceTokenAddress,
+          sourceAmountUnits: ms.latestAttempt.sourceAmountUnits,
+          minAmountOutUnits: ms.latestAttempt.minAmountOutUnits,
+          sourceTxHash: ms.latestAttempt.sourceTxHash,
+        }),
+      });
+      const data = (await res.json()) as {
+        handoverProof?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.handoverProof) {
+        throw new Error(
+          data.error ?? "Could not verify wallet ownership for this deliverable."
+        );
+      }
+      const nextProofs = persistHandoverProof(invoice.slug, data.handoverProof);
+      setHandoverProofs(nextProofs);
+      handoverProofsRef.current = nextProofs;
+      await fetchInvoice(nextProofs);
+    } catch (err) {
+      setTxError(formatWalletError(err, "sign"));
+    } finally {
+      setUnlockingMilestoneId(null);
     }
   }
 
@@ -717,7 +842,8 @@ function CheckoutInner({ slug }: { slug: string }) {
       !address ||
       secondsLeft <= 0 ||
       quoteError ||
-      needsApproval
+      needsApproval ||
+      hasInsufficientBalance
     ) {
       return;
     }
@@ -730,12 +856,14 @@ function CheckoutInner({ slug }: { slug: string }) {
 
     setTxError(null);
     setTxStage("PAYING");
+    let currentContext: "pay" | "sign" | "switch_chain" = "switch_chain";
     try {
       const targetChain = Number(
         txReq.chainId ?? quote.fromChainId
       ) as SupportedChainId;
       await ensureActiveChain(targetChain);
 
+      currentContext = "pay";
       const sourceTxHash = await sendTransactionAsync({
         to: txReq.to as `0x${string}`,
         data: (txReq.data ?? "0x") as `0x${string}`,
@@ -758,21 +886,24 @@ function CheckoutInner({ slug }: { slug: string }) {
       const trackHeaders: Record<string, string> = {
         "Content-Type": "application/json",
       };
-      let hasMatchingSession = false;
+      let sessionMatchesWallet = false;
       if (authenticated) {
         const token = await getAccessToken();
         if (token) {
           trackHeaders.Authorization = `Bearer ${token}`;
-          hasMatchingSession =
+          sessionMatchesWallet =
             privyUser?.wallet?.address?.toLowerCase() === address.toLowerCase();
         }
       }
 
       let senderSignature: string | undefined;
-      if (!hasMatchingSession) {
+      if (!sessionMatchesWallet) {
+        currentContext = "sign";
+        setTxStage("SIGNING");
         senderSignature = await signMessageAsync({
           message: buildPaymentTrackingMessage(activeMilestone.id, sourceTxHash),
         });
+        setTxStage("TRACKING");
       }
 
       const trackRes = await fetch("/api/payments/track", {
@@ -794,6 +925,7 @@ function CheckoutInner({ slug }: { slug: string }) {
 
       const trackData = (await trackRes.json()) as {
         attempt?: { id: string; status: PaymentAttemptStatus };
+        handoverProof?: string;
         error?: string;
       };
 
@@ -804,13 +936,20 @@ function CheckoutInner({ slug }: { slug: string }) {
         );
       }
 
+      if (trackData.handoverProof) {
+        const nextProofs = persistHandoverProof(
+          invoice.slug,
+          trackData.handoverProof
+        );
+        setHandoverProofs(nextProofs);
+        handoverProofsRef.current = nextProofs;
+      }
+
       setActiveAttemptId(trackData.attempt.id);
       setLiveAttemptStatus(trackData.attempt.status);
       setLiveTxHashes({ sourceTxHash, destTxHash: null });
     } catch (err) {
-      setTxError(
-        err instanceof Error ? err.message : "Payment execution failed."
-      );
+      setTxError(formatWalletError(err, currentContext));
     } finally {
       setTxStage("IDLE");
     }
@@ -875,10 +1014,25 @@ function CheckoutInner({ slug }: { slug: string }) {
     quoting ||
     quoteExpired ||
     Boolean(quoteError) ||
+    hasInsufficientBalance ||
     needsApproval ||
     txStage !== "IDLE" ||
     isTrackingLive ||
     isExpired;
+
+  const fromChainConfig = getChainConfig(fromChainId);
+  const formattedFeeAmount =
+    quote && quote.platformFeeBps > 0
+      ? formatTokenAmount(
+          applyFeeBps(quote.fromAmountUnits, quote.platformFeeBps).feeUnits,
+          quote.fromToken.decimals,
+          quote.fromToken.peggedCurrency === "IDR" ? 0 : 4
+        )
+      : null;
+  const formattedExpiry = formatExpiryDate(invoice.expiresAt);
+  const lowTimeForApproval = Boolean(
+    needsApproval && !quoteExpired && secondsLeft > 0 && secondsLeft < 15
+  );
 
   return (
     <CheckoutShell
@@ -935,14 +1089,22 @@ function CheckoutInner({ slug }: { slug: string }) {
         </div>
       </div>
 
-      {/* Recipient metadata */}
+      {/* Recipient & expiry metadata */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs">
-        <span className="text-[var(--hira-ink-secondary)]">
-          Recipient{" "}
-          <span className="tabular-money font-medium text-[var(--hira-ink)]">
-            {shortenAddress(invoice.recipientAddress)}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--hira-ink-secondary)]">
+          <span>
+            Recipient{" "}
+            <span className="tabular-money font-medium text-[var(--hira-ink)]">
+              {shortenAddress(invoice.recipientAddress)}
+            </span>
           </span>
-        </span>
+          {formattedExpiry && invoice.status !== "COMPLETED" ? (
+            <span className="inline-flex items-center gap-1 text-[var(--hira-ink-muted)]">
+              <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+              {isExpired ? "Expired" : "Expires"} {formattedExpiry}
+            </span>
+          ) : null}
+        </div>
         <CopyButton
           variant="outline"
           size="sm"
@@ -1116,13 +1278,51 @@ function CheckoutInner({ slug }: { slug: string }) {
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--hira-ink-secondary)]">
                           <span className="inline-flex items-center gap-2">
                             <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                            Sign in with the creator, winner, or payer account to view this unlocked deliverable.
+                            {isConnected &&
+                            address &&
+                            ms.latestAttempt?.senderAddress &&
+                            address.toLowerCase() ===
+                              ms.latestAttempt.senderAddress.toLowerCase()
+                              ? "Verify your paying wallet with a free signature to unlock this deliverable."
+                              : "Connect the paying wallet or sign in as the creator, winner, or payer to unlock this deliverable."}
                           </span>
-                          {!authenticated ? (
-                            <Button variant="outline" size="sm" onClick={handleConnect}>
-                              Sign in
-                            </Button>
-                          ) : null}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {isConnected &&
+                            address &&
+                            ms.latestAttempt?.senderAddress &&
+                            address.toLowerCase() ===
+                              ms.latestAttempt.senderAddress.toLowerCase() ? (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={unlockingMilestoneId === ms.id}
+                                onClick={() => void handleUnlockWithWallet(ms)}
+                              >
+                                {unlockingMilestoneId === ms.id ? (
+                                  <>
+                                    <Loader2
+                                      className="h-3.5 w-3.5 animate-spin"
+                                      aria-hidden="true"
+                                    />
+                                    Verifying wallet...
+                                  </>
+                                ) : (
+                                  <>
+                                    <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Unlock with wallet
+                                  </>
+                                )}
+                              </Button>
+                            ) : !isConnected ? (
+                              <Button variant="outline" size="sm" onClick={handleConnect}>
+                                Connect wallet / Sign in
+                              </Button>
+                            ) : !authenticated ? (
+                              <Button variant="outline" size="sm" onClick={handleConnect}>
+                                Sign in
+                              </Button>
+                            ) : null}
+                          </div>
                         </div>
                       ) : (
                         <div className="flex items-center gap-2 text-[var(--hira-ink-secondary)]">
@@ -1492,10 +1692,10 @@ function CheckoutInner({ slug }: { slug: string }) {
                       </dt>
                       <dd className="tabular-money text-[var(--hira-ink)]">
                         {quote.tool === "direct"
-                          ? "Direct transfer (0%)"
-                          : quote.platformFeeBps > 0
-                            ? "Included in route"
-                            : "0% (swap/bridge)"}
+                          ? `0 ${quote.fromToken.symbol} (0% direct transfer)`
+                          : formattedFeeAmount
+                            ? `${formattedFeeAmount} ${quote.fromToken.symbol} (${Number((quote.platformFeeBps / 100).toFixed(2))}%)`
+                            : `0 ${quote.fromToken.symbol} (0% swap/bridge)`}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-2">
@@ -1536,6 +1736,106 @@ function CheckoutInner({ slug }: { slug: string }) {
                 </div>
               ) : null}
 
+              {hasInsufficientBalance && quote ? (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3 text-xs text-[var(--hira-status-error-fg)]"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    Insufficient {quote.fromToken.symbol} on{" "}
+                    {fromChainConfig?.name ?? `Chain ${fromChainId}`} (need{" "}
+                    <span className="tabular-money font-semibold">
+                      {formatTokenAmount(
+                        quote.fromAmountUnits,
+                        quote.fromToken.decimals,
+                        quote.fromToken.peggedCurrency === "IDR" ? 0 : 4
+                      )}{" "}
+                      {quote.fromToken.symbol}
+                    </span>
+                    , have{" "}
+                    <span className="tabular-money font-semibold">
+                      {formatTokenAmount(
+                        selectedSourceBalance ?? 0n,
+                        quote.fromToken.decimals,
+                        quote.fromToken.peggedCurrency === "IDR" ? 0 : 4
+                      )}{" "}
+                      {quote.fromToken.symbol}
+                    </span>
+                    ). Switch network or asset above, or fund your wallet before paying.
+                  </span>
+                </div>
+              ) : null}
+
+              {lowTimeForApproval ? (
+                <div
+                  role="status"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-pending-border)] bg-[var(--hira-status-pending-bg)] p-3 text-xs text-[var(--hira-status-pending-fg)]"
+                >
+                  <span>
+                    Only {secondsLeft}s left on this quote. Refresh the quote before approving so it does not expire mid-transaction.
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void fetchQuote()}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Refresh quote
+                  </Button>
+                </div>
+              ) : null}
+
+              {quote && !quoteExpired && !hasInsufficientBalance ? (
+                <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-3 text-xs">
+                  <p className="font-medium text-[var(--hira-ink)]">
+                    Wallet prompts for this payment
+                  </p>
+                  <ol
+                    aria-label="Wallet signing steps"
+                    className="mt-2 space-y-1.5 text-[var(--hira-ink-secondary)]"
+                  >
+                    {needsApproval ? (
+                      <li className="flex items-start gap-2">
+                        <span className="tabular-money font-semibold text-[var(--hira-ink)]">
+                          1.
+                        </span>
+                        <span>
+                          Approve exact{" "}
+                          <span className="tabular-money font-medium text-[var(--hira-ink)]">
+                            {formatTokenAmount(
+                              quote.fromAmountUnits,
+                              quote.fromToken.decimals,
+                              quote.fromToken.peggedCurrency === "IDR" ? 0 : 4
+                            )}{" "}
+                            {quote.fromToken.symbol}
+                          </span>{" "}
+                          (one-time token permission, never unlimited).
+                        </span>
+                      </li>
+                    ) : null}
+                    <li className="flex items-start gap-2">
+                      <span className="tabular-money font-semibold text-[var(--hira-ink)]">
+                        {needsApproval ? "2." : "1."}
+                      </span>
+                      <span>
+                        Confirm payment transfer in your wallet.
+                      </span>
+                    </li>
+                    {!hasMatchingSession ? (
+                      <li className="flex items-start gap-2">
+                        <span className="tabular-money font-semibold text-[var(--hira-ink)]">
+                          {needsApproval ? "3." : "2."}
+                        </span>
+                        <span>
+                          Sign a free verification message (no gas) to confirm your wallet for live tracking and instant deliverable unlock without creating a Hira account.
+                        </span>
+                      </li>
+                    ) : null}
+                  </ol>
+                </div>
+              ) : null}
+
               {txError ? (
                 <div
                   role="alert"
@@ -1564,7 +1864,12 @@ function CheckoutInner({ slug }: { slug: string }) {
                     variant="outline"
                     size="lg"
                     className="w-full"
-                    disabled={txStage !== "IDLE" || quoteExpired || Boolean(quoteError)}
+                    disabled={
+                      txStage !== "IDLE" ||
+                      quoteExpired ||
+                      Boolean(quoteError) ||
+                      hasInsufficientBalance
+                    }
                     onClick={() => void handleApproveExact()}
                   >
                     {txStage === "APPROVING" ? (
@@ -1595,12 +1900,16 @@ function CheckoutInner({ slug }: { slug: string }) {
                   disabled={payDisabled}
                   onClick={() => void handlePay()}
                 >
-                  {txStage === "PAYING" || txStage === "TRACKING" ? (
+                  {txStage === "PAYING" ||
+                  txStage === "SIGNING" ||
+                  txStage === "TRACKING" ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                       {txStage === "PAYING"
-                        ? "Confirm in wallet..."
-                        : "Recording settlement..."}
+                        ? "Confirm payment in wallet..."
+                        : txStage === "SIGNING"
+                          ? "Sign verification message (no gas)..."
+                          : "Recording settlement..."}
                     </>
                   ) : quote ? (
                     <>

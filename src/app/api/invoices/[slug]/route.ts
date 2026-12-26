@@ -1,5 +1,6 @@
-import { asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { getDb } from "@/db";
 import {
   invoices,
@@ -10,7 +11,13 @@ import {
   type PaymentAttempt,
 } from "@/db/schema";
 import { getOptionalUser } from "@/app/api/opportunities/_lib";
-import { buildMilestoneHandoverAad, decryptHandover } from "@/lib/crypto";
+import { AuthError, getOrCreateAuthenticatedUser } from "@/lib/auth";
+import {
+  buildMilestoneHandoverAad,
+  decryptHandover,
+  HANDOVER_PROOF_HEADER,
+  verifyHandoverProofToken,
+} from "@/lib/crypto";
 import {
   checkDistributedRateLimit,
   getClientIp,
@@ -157,12 +164,33 @@ export async function GET(
       ? await getOptionalUser(request)
       : null;
     const viewerWallet = viewer?.walletAddress?.toLowerCase() ?? "";
+    const handoverProofHeader = request.headers.get(HANDOVER_PROOF_HEADER);
+    const handoverProofTokens = handoverProofHeader
+      ? handoverProofHeader
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean)
+          .slice(0, 10)
+      : [];
 
     const sanitizedMilestones = invoiceMilestones.map((m) => {
       const latestAttempt = latestByMilestone.get(m.id) ?? null;
+      const hasVerifiedGuestProof = Boolean(
+        handoverProofTokens.length > 0 &&
+          latestAttempt &&
+          handoverProofTokens.some((token) =>
+            verifyHandoverProofToken(token, {
+              slug: invoice.slug,
+              milestoneId: m.id,
+              senderAddress: latestAttempt.senderAddress,
+              sourceTxHash: latestAttempt.sourceTxHash,
+            })
+          )
+      );
       const allowHandoverDecryption = !invoice.opportunityId
         ? true
-        : Boolean(
+        : hasVerifiedGuestProof ||
+          Boolean(
             viewer &&
               (viewer.id === invoice.creatorId ||
                 (viewerWallet !== "" &&
@@ -217,6 +245,136 @@ export async function GET(
     return NextResponse.json(
       { error: "Unable to load invoice details." },
       { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+}
+
+const patchInvoiceSchema = z.object({
+  action: z.literal("CANCEL"),
+});
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ slug: string }> }
+) {
+  try {
+    const user = await getOrCreateAuthenticatedUser(request);
+
+    const rate = await checkDistributedRateLimit({
+      key: `invoices-slug-patch:${user.id}`,
+      limit: 20,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
+
+    const { slug } = await context.params;
+    const cleanSlug = slug?.trim();
+    if (!cleanSlug) {
+      return NextResponse.json({ error: "Invoice not found." }, { status: 404 });
+    }
+
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON payload." },
+        { status: 400 }
+      );
+    }
+
+    const parsed = patchInvoiceSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Unsupported invoice update action." },
+        { status: 400 }
+      );
+    }
+
+    const db = getDb();
+    const [invoice] = await db
+      .select()
+      .from(invoices)
+      .where(eq(invoices.slug, cleanSlug))
+      .limit(1);
+
+    if (!invoice) {
+      return NextResponse.json({ error: "Invoice not found." }, { status: 404 });
+    }
+
+    if (invoice.creatorId !== user.id) {
+      return NextResponse.json(
+        { error: "Only the invoice creator can cancel this invoice." },
+        { status: 403 }
+      );
+    }
+
+    if (invoice.status === "CANCELLED") {
+      return NextResponse.json({ invoice, alreadyCancelled: true });
+    }
+
+    if (invoice.status !== "AWAITING_PAYMENT") {
+      return NextResponse.json(
+        {
+          error:
+            "Only unpaid invoices awaiting payment can be cancelled.",
+          code: "CANNOT_CANCEL_STATUS",
+        },
+        { status: 409 }
+      );
+    }
+
+    const invoiceMilestones = await db
+      .select({ status: milestones.status })
+      .from(milestones)
+      .where(eq(milestones.invoiceId, invoice.id));
+
+    const hasActiveOrSettledMilestone = invoiceMilestones.some(
+      (m) => m.status === "PROCESSING" || m.status === "COMPLETED"
+    );
+    if (hasActiveOrSettledMilestone) {
+      return NextResponse.json(
+        {
+          error:
+            "Cannot cancel an invoice that already has a processing or completed payment.",
+          code: "MILESTONE_IN_PROGRESS",
+        },
+        { status: 409 }
+      );
+    }
+
+    const [updated] = await db
+      .update(invoices)
+      .set({ status: "CANCELLED" })
+      .where(
+        and(
+          eq(invoices.id, invoice.id),
+          eq(invoices.creatorId, user.id),
+          eq(invoices.status, "AWAITING_PAYMENT")
+        )
+      )
+      .returning();
+
+    if (!updated) {
+      return NextResponse.json(
+        { error: "Invoice status changed while cancelling. Refresh and try again." },
+        { status: 409 }
+      );
+    }
+
+    return NextResponse.json(
+      { invoice: updated },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (err) {
+    if (err instanceof AuthError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    return NextResponse.json(
+      { error: "Unable to cancel invoice." },
+      { status: 500 }
     );
   }
 }

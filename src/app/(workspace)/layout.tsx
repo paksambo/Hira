@@ -9,9 +9,7 @@ import {
   Briefcase,
   FilePlus2,
   FileText,
-  KeyRound,
   LayoutGrid,
-  Loader2,
   LogOut,
   Menu,
   Plus,
@@ -104,8 +102,6 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
     logout,
     openDeposit,
     isEmbeddedWallet,
-    exportPrivateKey,
-    exportingKey,
   } = useWorkspace();
 
   const navGroups =
@@ -281,33 +277,14 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
               Deposit
             </button>
 
-            {isEmbeddedWallet ? (
-              <button
-                type="button"
-                disabled={exportingKey}
-                onClick={() => {
-                  onNavigate?.();
-                  void exportPrivateKey();
-                }}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2 text-xs font-medium text-[var(--hira-vault-fg)] transition-colors hover:border-[var(--hira-promo-accent)] disabled:opacity-50"
-              >
-                {exportingKey ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                Export key
-              </button>
-            ) : (
-              <Link
-                href="/settings?tab=wallet"
-                onClick={onNavigate}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2 text-xs font-medium text-[var(--hira-vault-fg)] transition-colors hover:border-[var(--hira-promo-accent)]"
-              >
-                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                Wallet
-              </Link>
-            )}
+            <Link
+              href="/settings?tab=wallet"
+              onClick={onNavigate}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2 text-xs font-medium text-[var(--hira-vault-fg)] transition-colors hover:border-[var(--hira-promo-accent)]"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              Security
+            </Link>
           </div>
         </div>
 
@@ -540,6 +517,24 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
                 className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
               >
                 Wallet &amp; security
+              </Link>
+              <Link
+                href="/help"
+                className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
+              >
+                Help
+              </Link>
+              <Link
+                href="/terms"
+                className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
+              >
+                Terms
+              </Link>
+              <Link
+                href="/privacy"
+                className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
+              >
+                Privacy
               </Link>
               <Link
                 href="/agent-spec"

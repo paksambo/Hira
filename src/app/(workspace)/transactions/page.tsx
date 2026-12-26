@@ -289,7 +289,19 @@ export default function TransactionsPage() {
               ? "Completed invoices and direct transfers will appear here with downloadable PDF receipts."
               : "Adjust your filters or search query to view other records."}
           </p>
-          <div className="mt-5 flex justify-center gap-3">
+          <div className="mt-5 flex flex-wrap justify-center gap-3">
+            {transactions.length > 0 ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setDirectionFilter("ALL");
+                  setStatusFilter("ALL");
+                  setQuery("");
+                }}
+              >
+                Clear filters
+              </Button>
+            ) : null}
             <Link
               href={activeMode === "COMPANY" ? "/send" : "/invoices/new"}
               className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
@@ -396,17 +408,32 @@ export default function TransactionsPage() {
                         </dd>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-start justify-between gap-2">
                         <dt className="font-medium text-[var(--hira-ink-muted)]">
                           Status
                         </dt>
-                        <dd>
+                        <dd className="text-right">
                           <AttemptBadge status={tx.status} />
+                          {(tx.status === "FAILED" || tx.status === "REFUNDED") &&
+                          tx.failureReason ? (
+                            <p className="mt-1 max-w-[220px] text-xs leading-snug text-[var(--hira-status-error-fg)]">
+                              {tx.failureReason}
+                            </p>
+                          ) : null}
                         </dd>
                       </div>
                     </dl>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {tx.status === "FAILED" || tx.status === "REFUNDED" ? (
+                        <Link
+                          href={`/pay/${tx.invoice.slug}`}
+                          className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-3 py-1.5 text-xs font-medium text-[var(--hira-status-error-fg)] hover:opacity-90"
+                        >
+                          Retry payment
+                          <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                        </Link>
+                      ) : null}
                       {tx.sourceExplorerUrl ? (
                         <a
                           href={tx.sourceExplorerUrl}
@@ -566,10 +593,25 @@ export default function TransactionsPage() {
 
                       <td className="px-4 py-3.5 align-top">
                         <AttemptBadge status={tx.status} />
+                        {(tx.status === "FAILED" || tx.status === "REFUNDED") &&
+                        tx.failureReason ? (
+                          <p className="mt-1.5 max-w-[240px] text-xs leading-snug text-[var(--hira-status-error-fg)]">
+                            {tx.failureReason}
+                          </p>
+                        ) : null}
                       </td>
 
                       <td className="px-4 py-3.5 align-top text-right">
                         <div className="flex flex-wrap items-center justify-end gap-2">
+                          {tx.status === "FAILED" || tx.status === "REFUNDED" ? (
+                            <Link
+                              href={`/pay/${tx.invoice.slug}`}
+                              className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] px-3 py-1.5 text-xs font-medium text-[var(--hira-status-error-fg)] hover:opacity-90"
+                            >
+                              Retry payment
+                              <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                            </Link>
+                          ) : null}
                           {tx.sourceExplorerUrl ? (
                             <a
                               href={tx.sourceExplorerUrl}

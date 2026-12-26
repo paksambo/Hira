@@ -203,16 +203,22 @@ function AuthInner() {
               disabled={busy}
               onClick={() => {
                 setError(null);
-                login({ loginMethods: ["wallet"] });
+                login({ loginMethods: ["google", "email"] });
               }}
             >
               {busy ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               ) : (
-                <Wallet className="h-4 w-4" aria-hidden="true" />
+                <Mail className="h-4 w-4" aria-hidden="true" />
               )}
-              {routing ? "Opening your workspace..." : "Continue with wallet"}
+              {routing
+                ? "Opening your workspace..."
+                : "Continue with Google or email"}
             </Button>
+
+            <p className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3 py-2 text-xs leading-relaxed text-[var(--hira-ink-secondary)]">
+              Google or email automatically creates a built-in non-custodial wallet, with no browser extension needed.
+            </p>
 
             <Button
               variant="outline"
@@ -221,27 +227,44 @@ function AuthInner() {
               disabled={busy}
               onClick={() => {
                 setError(null);
-                login({ loginMethods: ["google", "email"] });
+                login({ loginMethods: ["wallet"] });
               }}
             >
-              <Mail className="h-4 w-4" aria-hidden="true" />
-              Continue with Google or email
+              <Wallet className="h-4 w-4" aria-hidden="true" />
+              Continue with external wallet
             </Button>
           </>
         )}
       </div>
 
-      <p className="mt-6 flex items-start gap-2 border-t border-[var(--hira-border)] pt-5 text-xs leading-relaxed text-[var(--hira-ink-muted)]">
-        <ShieldCheck
-          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]"
-          aria-hidden="true"
-        />
-        <span>
-          New accounts choose a workspace mode and default payout preference
-          before opening the dashboard. Returning accounts sign straight into
-          their workspace.
-        </span>
-      </p>
+      <div className="mt-6 space-y-2 border-t border-[var(--hira-border)] pt-5 text-xs leading-relaxed text-[var(--hira-ink-muted)]">
+        <p className="flex items-start gap-2">
+          <ShieldCheck
+            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]"
+            aria-hidden="true"
+          />
+          <span>
+            New accounts choose a workspace mode and default payout preference
+            before opening the dashboard. Returning accounts sign straight into
+            their workspace.
+          </span>
+        </p>
+        <p className="pl-6">
+          By continuing, you agree to Hira&apos;s{" "}
+          <Link href="/terms" className="text-[var(--hira-ink-secondary)] underline hover:text-[var(--hira-ink)]">
+            Terms of Service
+          </Link>{" "}
+          and{" "}
+          <Link href="/privacy" className="text-[var(--hira-ink-secondary)] underline hover:text-[var(--hira-ink)]">
+            Privacy Policy
+          </Link>
+          . Need an overview? Read the{" "}
+          <Link href="/help" className="text-[var(--hira-ink-secondary)] underline hover:text-[var(--hira-ink)]">
+            Help guide
+          </Link>
+          .
+        </p>
+      </div>
     </AuthShell>
   );
 }
@@ -298,17 +321,34 @@ function AuthLoadingShell() {
           Continue with Google or email
         </Button>
       </div>
-      <p className="mt-6 flex items-start gap-2 border-t border-[var(--hira-border)] pt-5 text-xs leading-relaxed text-[var(--hira-ink-muted)]">
-        <ShieldCheck
-          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]"
-          aria-hidden="true"
-        />
-        <span>
-          New accounts choose a workspace mode and default payout preference
-          before opening the dashboard. Returning accounts sign straight into
-          their workspace.
-        </span>
-      </p>
+      <div className="mt-6 space-y-2 border-t border-[var(--hira-border)] pt-5 text-xs leading-relaxed text-[var(--hira-ink-muted)]">
+        <p className="flex items-start gap-2">
+          <ShieldCheck
+            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]"
+            aria-hidden="true"
+          />
+          <span>
+            New accounts choose a workspace mode and default payout preference
+            before opening the dashboard. Returning accounts sign straight into
+            their workspace.
+          </span>
+        </p>
+        <p className="pl-6">
+          By continuing, you agree to Hira&apos;s{" "}
+          <Link href="/terms" className="text-[var(--hira-ink-secondary)] underline hover:text-[var(--hira-ink)]">
+            Terms of Service
+          </Link>{" "}
+          and{" "}
+          <Link href="/privacy" className="text-[var(--hira-ink-secondary)] underline hover:text-[var(--hira-ink)]">
+            Privacy Policy
+          </Link>
+          . Need an overview? Read the{" "}
+          <Link href="/help" className="text-[var(--hira-ink-secondary)] underline hover:text-[var(--hira-ink)]">
+            Help guide
+          </Link>
+          .
+        </p>
+      </div>
     </AuthShell>
   );
 }

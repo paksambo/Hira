@@ -9,20 +9,16 @@ import {
   CheckCircle2,
   FilePlus2,
   Loader2,
-  Menu,
   Plus,
   Search,
   Send,
   ShieldCheck,
   SlidersHorizontal,
-  X,
 } from "lucide-react";
-import { usePrivySession } from "@/app/providers";
+import { OpportunitiesHeader } from "@/components/opportunities/opportunities-header";
 import { Button } from "@/components/ui/button";
-import { HiraLogo } from "@/components/ui/hira-logo";
 import { PublicFooter } from "@/components/ui/public-footer";
 import { SkipLink } from "@/components/ui/skip-link";
-import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { getTokenBySymbol } from "@/config/tokens";
 import type {
   OpportunityCategory,
@@ -152,42 +148,6 @@ function formatCompensation(item: OpportunityFeedItem): string {
   return "Open rate";
 }
 
-function HeaderSessionLinks({
-  className,
-  onNavigate,
-}: {
-  className?: string;
-  onNavigate?: () => void;
-}) {
-  const { ready, authenticated } = usePrivySession();
-  if (ready && authenticated) {
-    return (
-      <Link
-        href="/dashboard"
-        onClick={onNavigate}
-        className={cn(
-          "inline-flex min-h-11 items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-sm font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]",
-          className
-        )}
-      >
-        Dashboard
-      </Link>
-    );
-  }
-  return (
-    <Link
-      href="/auth?returnTo=/opportunities"
-      onClick={onNavigate}
-      className={cn(
-        "inline-flex min-h-11 items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-sm font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]",
-        className
-      )}
-    >
-      Sign in
-    </Link>
-  );
-}
-
 const MD_SPAN_CLASS: Record<6 | 12, string> = {
   6: "md:col-span-6",
   12: "md:col-span-12",
@@ -218,21 +178,7 @@ export default function OpportunitiesPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-  const mobileMenuTriggerRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!mobileMenuOpen) return;
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setMobileMenuOpen(false);
-        mobileMenuTriggerRef.current?.focus();
-      }
-    }
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [mobileMenuOpen]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -412,125 +358,7 @@ export default function OpportunitiesPage() {
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
-
-      <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:gap-4 sm:px-6">
-          <div className="flex items-center gap-2.5 sm:gap-6">
-            <button
-              ref={mobileMenuTriggerRef}
-              type="button"
-              aria-label={
-                mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"
-              }
-              aria-expanded={mobileMenuOpen}
-              aria-controls="opportunities-mobile-nav"
-              onClick={() => setMobileMenuOpen((prev) => !prev)}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)] md:hidden"
-            >
-              {mobileMenuOpen ? (
-                <X className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Menu className="h-4 w-4" aria-hidden="true" />
-              )}
-              <span>Menu</span>
-            </button>
-
-            <Link
-              href="/"
-              aria-label="Hira home"
-              className="inline-flex min-h-11 items-center"
-            >
-              <HiraLogo size={28} priority />
-            </Link>
-
-            <nav aria-label="Primary" className="hidden items-center gap-5 md:flex">
-              <Link
-                href="/opportunities"
-                aria-current="page"
-                className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--hira-ink)]"
-              >
-                Opportunities
-              </Link>
-              <Link
-                href="/invoices"
-                className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
-              >
-                Invoices
-              </Link>
-              <Link
-                href="/settings?tab=agent"
-                className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
-              >
-                AI agent
-              </Link>
-            </nav>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <ThemeToggle variant="compact" className="hidden md:inline-flex" />
-            <HeaderSessionLinks className="hidden sm:inline-flex" />
-            <Link
-              href="/opportunities/new"
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3 py-2 text-sm font-medium text-[var(--hira-cta-text)] transition-colors hover:bg-[var(--hira-cta-hover)] sm:px-4"
-            >
-              <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="sm:hidden">Post</span>
-              <span className="hidden sm:inline">Post opportunity</span>
-            </Link>
-          </div>
-        </div>
-
-        {mobileMenuOpen ? (
-          <nav
-            id="opportunities-mobile-nav"
-            aria-label="Mobile navigation"
-            className="border-t border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-3 md:hidden"
-          >
-            <ul className="space-y-1">
-              <li>
-                <Link
-                  href="/opportunities"
-                  aria-current="page"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-subtle)] px-3 text-sm font-semibold text-[var(--hira-ink)]"
-                >
-                  <span>Opportunities</span>
-                  <span
-                    className="h-1.5 w-1.5 rounded-full bg-[var(--hira-accent)]"
-                    aria-hidden="true"
-                  />
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/invoices"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-transparent px-3 text-sm font-medium text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)]/70 hover:text-[var(--hira-ink)]"
-                >
-                  Invoices
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/settings?tab=agent"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-transparent px-3 text-sm font-medium text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)]/70 hover:text-[var(--hira-ink)]"
-                >
-                  AI agent
-                </Link>
-              </li>
-            </ul>
-
-            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--hira-border)] pt-3">
-              <HeaderSessionLinks
-                className="flex-1 sm:hidden"
-                onNavigate={() => setMobileMenuOpen(false)}
-              />
-              <ThemeToggle variant="compact" className="flex-1 justify-center" />
-            </div>
-          </nav>
-        ) : null}
-      </header>
+      <OpportunitiesHeader activeRoute="list" returnTo="/opportunities" />
 
       <main id="main-content" tabIndex={-1} className="flex-1">
         <section className="mx-auto max-w-6xl px-4 pt-6 pb-4 sm:px-6 sm:pt-8 sm:pb-5">

@@ -11,7 +11,12 @@ import {
   users,
   type Milestone,
 } from "@/db/schema";
-import { buildMilestoneHandoverAad, decryptHandover } from "@/lib/crypto";
+import {
+  buildMilestoneHandoverAad,
+  decryptHandover,
+  HANDOVER_PROOF_HEADER,
+  verifyHandoverProofToken,
+} from "@/lib/crypto";
 import {
   DIRECT_TRANSFER_TOOL,
   getTransferStatus,
@@ -200,9 +205,29 @@ export async function GET(
       ? await getOptionalUser(request)
       : null;
     const viewerWallet = viewer?.walletAddress?.toLowerCase() ?? "";
+    const handoverProofHeader = request.headers.get(HANDOVER_PROOF_HEADER);
+    const handoverProofTokens = handoverProofHeader
+      ? handoverProofHeader
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean)
+          .slice(0, 10)
+      : [];
+    const hasVerifiedGuestProof = Boolean(
+      handoverProofTokens.length > 0 &&
+        handoverProofTokens.some((token) =>
+          verifyHandoverProofToken(token, {
+            slug: invoice.slug,
+            milestoneId: milestone.id,
+            senderAddress: attempt.senderAddress,
+            sourceTxHash: attempt.sourceTxHash,
+          })
+        )
+    );
     const allowHandoverDecryption = !invoice.opportunityId
       ? true
-      : Boolean(
+      : hasVerifiedGuestProof ||
+        Boolean(
           viewer &&
             (viewer.id === invoice.creatorId ||
               (viewerWallet !== "" &&
