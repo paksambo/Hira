@@ -35,7 +35,7 @@ import {
 } from "@/config/tokens";
 import type { PaymentType } from "@/db/schema";
 import { useIdrxRate } from "@/hooks/use-idrx-rate";
-import { formatUsdApproxFromIdrxUnits } from "@/lib/fx";
+import { formatUsdApproxFromIdrxUnits } from "@/lib/fx-format";
 import {
   applyFeeBps,
   formatTokenAmount,

@@ -12,7 +12,7 @@ import {
   Loader2,
   LogOut,
 } from "lucide-react";
-import { usePrivyConfigured } from "@/app/providers";
+import { useWalletAuthStatus } from "@/app/providers";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { Input } from "@/components/ui/input";
@@ -613,9 +613,23 @@ function OnboardingInner() {
 }
 
 export default function OnboardingPage() {
-  const privyConfigured = usePrivyConfigured();
+  const walletAuthStatus = useWalletAuthStatus();
 
-  if (!privyConfigured) {
+  if (walletAuthStatus === "loading") {
+    return (
+      <OnboardingShell>
+        <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
+          Set up your Hira workspace
+        </h1>
+        <div className="mt-4 flex items-center gap-2 text-sm text-[var(--hira-ink-secondary)]">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          <span>Checking your session...</span>
+        </div>
+      </OnboardingShell>
+    );
+  }
+
+  if (walletAuthStatus === "unconfigured") {
     return (
       <OnboardingShell>
         <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">

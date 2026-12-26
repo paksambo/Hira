@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { usePrivy } from "@privy-io/react-auth";
 import {
   AlertCircle,
   ArrowLeft,
@@ -25,7 +24,7 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
-import { usePrivyConfigured } from "@/app/providers";
+import { usePrivySession } from "@/app/providers";
 import { StatusBadge as BaseStatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
@@ -333,52 +332,68 @@ function OpportunityDetailInner({
   const [hireError, setHireError] = useState<string | null>(null);
   const [hiringSubmitting, setHiringSubmitting] = useState(false);
 
-  const loadDetail = useCallback(async () => {
-    if (!opportunityId) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const headers: Record<string, string> = {};
-      if (authenticated) {
-        const token = await getAccessToken();
-        if (token) headers.Authorization = `Bearer ${token}`;
+  const loadDetail = useCallback(
+    async (options?: { background?: boolean }) => {
+      if (!opportunityId) return;
+      if (!options?.background) {
+        setLoading(true);
       }
-      const res = await fetch(`/api/opportunities/${opportunityId}`, {
-        headers,
-        cache: "no-store",
-      });
-      const json = (await res.json()) as OpportunityDetailResponse & {
-        error?: string;
-      };
-      if (!res.ok) {
-        throw new Error(json.error ?? "Failed to load opportunity.");
-      }
-      setData(json);
-      const loadedOpp = json.opportunity;
-      if (loadedOpp.budgetChainId && isSupportedChainId(loadedOpp.budgetChainId)) {
-        const matchedChainId = loadedOpp.budgetChainId;
-        setProposalChainId(matchedChainId);
-        const chainTokens = getTokensForChain(matchedChainId);
-        const matchedToken = chainTokens.find(
-          (t) => t.symbol === loadedOpp.budgetTokenSymbol
-        );
-        if (matchedToken) {
-          setProposalTokenSymbol(matchedToken.symbol);
-        } else if (chainTokens[0]) {
-          setProposalTokenSymbol(chainTokens[0].symbol);
+      setError(null);
+      try {
+        const headers: Record<string, string> = {};
+        if (authenticated) {
+          const token = await getAccessToken();
+          if (token) headers.Authorization = `Bearer ${token}`;
         }
+        const res = await fetch(`/api/opportunities/${opportunityId}`, {
+          headers,
+          cache: "no-store",
+        });
+        const json = (await res.json()) as OpportunityDetailResponse & {
+          error?: string;
+        };
+        if (!res.ok) {
+          throw new Error(json.error ?? "Failed to load opportunity.");
+        }
+        setData(json);
+        const loadedOpp = json.opportunity;
+        if (loadedOpp.budgetChainId && isSupportedChainId(loadedOpp.budgetChainId)) {
+          const matchedChainId = loadedOpp.budgetChainId;
+          setProposalChainId(matchedChainId);
+          const chainTokens = getTokensForChain(matchedChainId);
+          const matchedToken = chainTokens.find(
+            (t) => t.symbol === loadedOpp.budgetTokenSymbol
+          );
+          if (matchedToken) {
+            setProposalTokenSymbol(matchedToken.symbol);
+          } else if (chainTokens[0]) {
+            setProposalTokenSymbol(chainTokens[0].symbol);
+          }
+        }
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Unable to load opportunity."
+        );
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to load opportunity.");
-    } finally {
-      setLoading(false);
-    }
-  }, [opportunityId, authenticated, getAccessToken]);
+    },
+    [opportunityId, authenticated, getAccessToken]
+  );
+
+  const initialLoadedOppIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!authReady) return;
-    void loadDetail();
-  }, [authReady, loadDetail]);
+    if (!opportunityId) return;
+    if (initialLoadedOppIdRef.current !== opportunityId) {
+      initialLoadedOppIdRef.current = opportunityId;
+      void loadDetail();
+      return;
+    }
+    if (authReady && authenticated) {
+      void loadDetail({ background: true });
+    }
+  }, [opportunityId, authReady, authenticated, loadDetail]);
 
   function closeSubmitModal() {
     setSubmitOpen(false);
@@ -2226,8 +2241,8 @@ function OpportunityDetailInner({
   );
 }
 
-function DetailWithPrivy() {
-  const { ready, authenticated, getAccessToken } = usePrivy();
+export default function OpportunityDetailPage() {
+  const { ready, authenticated, getAccessToken } = usePrivySession();
   return (
     <OpportunityDetailInner
       authReady={ready}
@@ -2235,18 +2250,4 @@ function DetailWithPrivy() {
       getAccessToken={getAccessToken}
     />
   );
-}
-
-export default function OpportunityDetailPage() {
-  const privyConfigured = usePrivyConfigured();
-  if (!privyConfigured) {
-    return (
-      <OpportunityDetailInner
-        authReady={true}
-        authenticated={false}
-        getAccessToken={async () => null}
-      />
-    );
-  }
-  return <DetailWithPrivy />;
 }

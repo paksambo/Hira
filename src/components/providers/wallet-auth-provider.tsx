@@ -1,12 +1,18 @@
 "use client";
 
-import { PrivyProvider } from "@privy-io/react-auth";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { PrivyProvider, usePrivy } from "@privy-io/react-auth";
 import { createConfig, WagmiProvider } from "@privy-io/wagmi";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
 import { http } from "viem";
 import { arbitrum, base, bsc, mainnet, polygon } from "viem/chains";
-import { PrivyConfiguredContext } from "@/components/providers/privy-context";
+import {
+  PrivyConfiguredContext,
+  PrivySessionContext,
+  type PrivySessionState,
+  WalletAuthStatusContext,
+} from "@/components/providers/privy-context";
 
 const wagmiConfig = createConfig({
   chains: [mainnet, arbitrum, bsc, base, polygon],
@@ -19,47 +25,94 @@ const wagmiConfig = createConfig({
   },
 });
 
+function PrivySessionBridge({
+  onSessionChange,
+  children,
+}: {
+  onSessionChange?: (session: PrivySessionState) => void;
+  children: React.ReactNode;
+}) {
+  const { ready, authenticated, getAccessToken } = usePrivy();
+  const getAccessTokenRef = useRef(getAccessToken);
+
+  useEffect(() => {
+    getAccessTokenRef.current = getAccessToken;
+  }, [getAccessToken]);
+
+  const stableGetAccessToken = useCallback(
+    () => getAccessTokenRef.current(),
+    []
+  );
+
+  const session = useMemo<PrivySessionState>(
+    () => ({
+      ready,
+      authenticated,
+      getAccessToken: stableGetAccessToken,
+    }),
+    [ready, authenticated, stableGetAccessToken]
+  );
+
+  useEffect(() => {
+    onSessionChange?.(session);
+  }, [onSessionChange, session]);
+
+  return (
+    <PrivySessionContext.Provider value={session}>
+      {children}
+    </PrivySessionContext.Provider>
+  );
+}
+
 export interface WalletAuthProviderProps {
   privyAppId: string;
   queryClient: QueryClient;
+  onSessionChange?: (session: PrivySessionState) => void;
   children: React.ReactNode;
 }
 
 export default function WalletAuthProvider({
   privyAppId,
   queryClient,
+  onSessionChange,
   children,
 }: WalletAuthProviderProps) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 
   return (
-    <PrivyConfiguredContext.Provider value={true}>
-      <PrivyProvider
-        appId={privyAppId}
-        config={{
-          loginMethods: ["wallet", "google", "email"],
-          defaultChain: base,
-          supportedChains: [mainnet, arbitrum, bsc, base, polygon],
-          embeddedWallets: {
-            ethereum: {
-              createOnLogin: "users-without-wallets",
+    <WalletAuthStatusContext.Provider value="ready">
+      <PrivyConfiguredContext.Provider value={true}>
+        <PrivyProvider
+          appId={privyAppId}
+          config={{
+            loginMethods: ["wallet", "google", "email"],
+            defaultChain: base,
+            supportedChains: [mainnet, arbitrum, bsc, base, polygon],
+            embeddedWallets: {
+              ethereum: {
+                createOnLogin: "users-without-wallets",
+              },
             },
-          },
-          appearance: {
-            theme: isDark ? "dark" : "light",
-            accentColor: isDark ? "#10B981" : "#047857",
-            logo: isDark
-              ? "/brand/hira-logo-dark.svg"
-              : "/brand/hira-logo-light.svg",
-            walletChainType: "ethereum-only",
-          },
-        }}
-      >
-        <QueryClientProvider client={queryClient}>
-          <WagmiProvider config={wagmiConfig}>{children}</WagmiProvider>
-        </QueryClientProvider>
-      </PrivyProvider>
-    </PrivyConfiguredContext.Provider>
+            appearance: {
+              theme: isDark ? "dark" : "light",
+              accentColor: isDark ? "#10B981" : "#047857",
+              logo: isDark
+                ? "/brand/hira-logo-dark.svg"
+                : "/brand/hira-logo-light.svg",
+              walletChainType: "ethereum-only",
+            },
+          }}
+        >
+          <PrivySessionBridge onSessionChange={onSessionChange}>
+            {children === null ? null : (
+              <QueryClientProvider client={queryClient}>
+                <WagmiProvider config={wagmiConfig}>{children}</WagmiProvider>
+              </QueryClientProvider>
+            )}
+          </PrivySessionBridge>
+        </PrivyProvider>
+      </PrivyConfiguredContext.Provider>
+    </WalletAuthStatusContext.Provider>
   );
 }

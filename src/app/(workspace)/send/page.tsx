@@ -61,7 +61,7 @@ import { useIdrxRate } from "@/hooks/use-idrx-rate";
 import {
   formatQuotedExchangeRate,
   formatUsdApproxFromIdrxUnits,
-} from "@/lib/fx";
+} from "@/lib/fx-format";
 import { formatTokenAmount, parseTokenAmount } from "@/lib/money";
 import { buildPaymentTrackingMessage } from "@/lib/payment-verification";
 import { summarizePortfolio } from "@/lib/portfolio";

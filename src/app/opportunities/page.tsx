@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { usePrivy } from "@privy-io/react-auth";
 import {
   ArrowUpRight,
   Bot,
@@ -18,7 +17,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { usePrivyConfigured } from "@/app/providers";
+import { usePrivySession } from "@/app/providers";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { PublicFooter } from "@/components/ui/public-footer";
@@ -160,7 +159,7 @@ function HeaderSessionLinks({
   className?: string;
   onNavigate?: () => void;
 }) {
-  const { ready, authenticated } = usePrivy();
+  const { ready, authenticated } = usePrivySession();
   if (ready && authenticated) {
     return (
       <Link
@@ -207,8 +206,6 @@ type FeedEntry =
 const PAGE_SIZE = 24;
 
 export default function OpportunitiesPage() {
-  const privyConfigured = usePrivyConfigured();
-
   const [searchInput, setSearchInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [category, setCategory] = useState<"ALL" | OpportunityCategory>("ALL");
@@ -471,16 +468,7 @@ export default function OpportunitiesPage() {
 
           <div className="flex items-center gap-2">
             <ThemeToggle variant="compact" className="hidden md:inline-flex" />
-            {privyConfigured ? (
-              <HeaderSessionLinks className="hidden sm:inline-flex" />
-            ) : (
-              <Link
-                href="/auth?returnTo=/opportunities"
-                className="hidden min-h-11 items-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-sm font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)] sm:inline-flex"
-              >
-                Sign in
-              </Link>
-            )}
+            <HeaderSessionLinks className="hidden sm:inline-flex" />
             <Link
               href="/opportunities/new"
               className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3 py-2 text-sm font-medium text-[var(--hira-cta-text)] transition-colors hover:bg-[var(--hira-cta-hover)] sm:px-4"
@@ -534,20 +522,10 @@ export default function OpportunitiesPage() {
             </ul>
 
             <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--hira-border)] pt-3">
-              {privyConfigured ? (
-                <HeaderSessionLinks
-                  className="flex-1 sm:hidden"
-                  onNavigate={() => setMobileMenuOpen(false)}
-                />
-              ) : (
-                <Link
-                  href="/auth?returnTo=/opportunities"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="inline-flex min-h-11 flex-1 items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3.5 py-2 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)] sm:hidden"
-                >
-                  Sign in
-                </Link>
-              )}
+              <HeaderSessionLinks
+                className="flex-1 sm:hidden"
+                onNavigate={() => setMobileMenuOpen(false)}
+              />
               <ThemeToggle variant="compact" className="flex-1 justify-center" />
             </div>
           </nav>

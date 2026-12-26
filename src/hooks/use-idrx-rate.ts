@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { DEFAULT_IDRX_PER_USD } from "@/lib/fx";
+import { DEFAULT_IDRX_PER_USD } from "@/lib/fx-format";
 
 interface RatePayload {
   idrxPerUsd?: number;

@@ -38,7 +38,7 @@ import type {
   PaymentType,
 } from "@/db/schema";
 import { useIdrxRate } from "@/hooks/use-idrx-rate";
-import { formatUsdApproxFromIdrxUnits } from "@/lib/fx";
+import { formatUsdApproxFromIdrxUnits } from "@/lib/fx-format";
 import { formatTokenAmount, scaleTokenUnits, toBigIntUnits } from "@/lib/money";
 import { formatShortWallet } from "@/lib/privy-wallet";
 import { formatJobTypeLabel, getInvoiceStatusMeta } from "@/lib/status";

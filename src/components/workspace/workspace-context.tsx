@@ -18,7 +18,7 @@ import {
 } from "@privy-io/react-auth";
 import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
 import { arbitrum, base, bsc, mainnet, polygon } from "viem/chains";
-import { usePrivyConfigured } from "@/app/providers";
+import { useWalletAuthStatus } from "@/app/providers";
 import { Button } from "@/components/ui/button";
 import { PublicFooter } from "@/components/ui/public-footer";
 import { SkipLink } from "@/components/ui/skip-link";
@@ -433,9 +433,27 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
 }
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
-  const privyConfigured = usePrivyConfigured();
+  const walletAuthStatus = useWalletAuthStatus();
 
-  if (!privyConfigured) {
+  if (walletAuthStatus === "loading") {
+    return (
+      <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)]">
+        <SkipLink />
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex flex-1 items-center justify-center px-4"
+        >
+          <div className="flex items-center gap-2.5 text-sm text-[var(--hira-ink-secondary)]">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <span>Loading workspace...</span>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (walletAuthStatus === "unconfigured") {
     return (
       <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)]">
         <SkipLink />

@@ -13,7 +13,7 @@ import {
   ShieldCheck,
   Wallet,
 } from "lucide-react";
-import { usePrivyConfigured } from "@/app/providers";
+import { useWalletAuthStatus } from "@/app/providers";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { PublicFooter } from "@/components/ui/public-footer";
@@ -276,11 +276,52 @@ function UnconfiguredNotice() {
   );
 }
 
-export default function AuthPage() {
-  const privyConfigured = usePrivyConfigured();
+function AuthLoadingShell() {
+  return (
+    <AuthShell>
+      <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)]">
+        <HiraLogo size={26} variant="icon" />
+      </div>
+      <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
+        Sign in to Hira
+      </h1>
+      <p className="mt-2 text-sm text-[var(--hira-ink-secondary)]">
+        One workspace for global remote work and non-custodial stablecoin payouts.
+      </p>
+      <div className="mt-6 space-y-3">
+        <Button variant="primary" size="lg" className="w-full" disabled>
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          Continue with wallet
+        </Button>
+        <Button variant="outline" size="lg" className="w-full" disabled>
+          <Mail className="h-4 w-4" aria-hidden="true" />
+          Continue with Google or email
+        </Button>
+      </div>
+      <p className="mt-6 flex items-start gap-2 border-t border-[var(--hira-border)] pt-5 text-xs leading-relaxed text-[var(--hira-ink-muted)]">
+        <ShieldCheck
+          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]"
+          aria-hidden="true"
+        />
+        <span>
+          New accounts choose a workspace mode and default payout preference
+          before opening the dashboard. Returning accounts sign straight into
+          their workspace.
+        </span>
+      </p>
+    </AuthShell>
+  );
+}
 
-  if (!privyConfigured) {
+export default function AuthPage() {
+  const walletAuthStatus = useWalletAuthStatus();
+
+  if (walletAuthStatus === "unconfigured") {
     return <UnconfiguredNotice />;
+  }
+
+  if (walletAuthStatus === "loading") {
+    return <AuthLoadingShell />;
   }
 
   return (

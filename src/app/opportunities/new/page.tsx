@@ -13,7 +13,7 @@ import {
   Loader2,
   ShieldCheck,
 } from "lucide-react";
-import { usePrivyConfigured } from "@/app/providers";
+import { useWalletAuthStatus } from "@/app/providers";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { Input } from "@/components/ui/input";
@@ -32,7 +32,7 @@ import {
 } from "@/config/tokens";
 import type { OpportunityCategory, UserMode } from "@/db/schema";
 import { useIdrxRate } from "@/hooks/use-idrx-rate";
-import { formatUsdApproxFromIdrxInput } from "@/lib/fx";
+import { formatUsdApproxFromIdrxInput } from "@/lib/fx-format";
 import { parseTokenAmount } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -781,8 +781,25 @@ function NewOpportunityInner() {
 }
 
 export default function NewOpportunityPage() {
-  const privyConfigured = usePrivyConfigured();
-  if (!privyConfigured) {
+  const walletAuthStatus = useWalletAuthStatus();
+
+  if (walletAuthStatus === "loading") {
+    return (
+      <NewOpportunityShell>
+        <div className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 sm:p-8">
+          <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
+            Post an opportunity
+          </h1>
+          <div className="mt-4 flex items-center gap-2 text-sm text-[var(--hira-ink-secondary)]">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <span>Checking your session...</span>
+          </div>
+        </div>
+      </NewOpportunityShell>
+    );
+  }
+
+  if (walletAuthStatus === "unconfigured") {
     return (
       <NewOpportunityShell>
         <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-sm text-[var(--hira-ink-secondary)]">

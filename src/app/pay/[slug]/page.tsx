@@ -33,7 +33,7 @@ import {
   useSwitchChain,
   useWriteContract,
 } from "wagmi";
-import { usePrivyConfigured } from "@/app/providers";
+import { useWalletAuthStatus } from "@/app/providers";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
@@ -60,7 +60,7 @@ import { useIdrxRate } from "@/hooks/use-idrx-rate";
 import {
   formatQuotedExchangeRate,
   formatUsdApproxFromIdrxUnits,
-} from "@/lib/fx";
+} from "@/lib/fx-format";
 import { formatTokenAmount } from "@/lib/money";
 import { buildPaymentTrackingMessage } from "@/lib/payment-verification";
 import {
@@ -1660,10 +1660,24 @@ function CheckoutInner({ slug }: { slug: string }) {
 
 export default function PaySlugPage() {
   const params = useParams<{ slug: string }>();
-  const privyConfigured = usePrivyConfigured();
+  const walletAuthStatus = useWalletAuthStatus();
   const slug = typeof params?.slug === "string" ? params.slug : "";
 
-  if (!privyConfigured) {
+  if (walletAuthStatus === "loading") {
+    return (
+      <CheckoutShell>
+        <h1 className="font-display text-xl font-bold text-[var(--hira-ink)]">
+          Hira checkout
+        </h1>
+        <div className="mt-4 flex items-center gap-2 py-4 text-sm text-[var(--hira-ink-secondary)]">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          <span>Loading payment details...</span>
+        </div>
+      </CheckoutShell>
+    );
+  }
+
+  if (walletAuthStatus === "unconfigured") {
     return (
       <CheckoutShell>
         <h1 className="font-display text-xl font-bold text-[var(--hira-ink)]">
