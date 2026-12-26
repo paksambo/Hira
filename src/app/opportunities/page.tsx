@@ -24,6 +24,7 @@ import { HiraLogo } from "@/components/ui/hira-logo";
 import { PublicFooter } from "@/components/ui/public-footer";
 import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { getTokenBySymbol } from "@/config/tokens";
 import type {
   OpportunityCategory,
   OpportunityJobType,
@@ -125,13 +126,26 @@ function formatCompensation(item: OpportunityFeedItem): string {
     return item.compensationText;
   }
   if (item.budgetUnits) {
+    const tokenFromConfig =
+      item.budgetChainId && item.budgetTokenSymbol
+        ? getTokenBySymbol(item.budgetChainId, item.budgetTokenSymbol)
+        : undefined;
     const decimals =
       typeof item.budgetDecimals === "number" && item.budgetDecimals >= 0
         ? item.budgetDecimals
-        : item.budgetUnits.length >= 18
-          ? 18
-          : 6;
-    const formatted = formatTokenAmount(item.budgetUnits, decimals, 2);
+        : tokenFromConfig
+          ? tokenFromConfig.decimals
+          : item.budgetTokenSymbol === "IDRX"
+            ? 2
+            : item.budgetTokenSymbol === "DAI"
+              ? 18
+              : 6;
+    const maxFractionDigits = item.budgetTokenSymbol === "IDRX" ? 0 : 2;
+    const formatted = formatTokenAmount(
+      item.budgetUnits,
+      decimals,
+      maxFractionDigits
+    );
     return item.budgetTokenSymbol
       ? `${formatted} ${item.budgetTokenSymbol}`
       : `$${formatted}`;
@@ -244,7 +258,15 @@ export default function OpportunitiesPage() {
     [category, jobType, origin, debouncedQuery]
   );
 
+  const feedRequestIdRef = useRef(0);
+  const feedAbortRef = useRef<AbortController | null>(null);
+
   const fetchOpportunities = useCallback(async () => {
+    feedAbortRef.current?.abort();
+    const controller = new AbortController();
+    feedAbortRef.current = controller;
+    const requestId = ++feedRequestIdRef.current;
+
     setLoading(true);
     setError(null);
     setLoadMoreError(null);
@@ -253,12 +275,16 @@ export default function OpportunitiesPage() {
 
       const res = await fetch(`/api/opportunities?${params.toString()}`, {
         cache: "no-store",
+        signal: controller.signal,
       });
       const data = (await res.json()) as {
         opportunities?: OpportunityFeedItem[];
         hasMore?: boolean;
         error?: string;
       };
+      if (controller.signal.aborted || requestId !== feedRequestIdRef.current) {
+        return;
+      }
       if (!res.ok) {
         throw new Error(data.error ?? "Failed to load opportunities.");
       }
@@ -270,16 +296,22 @@ export default function OpportunitiesPage() {
           : nextItems.length >= PAGE_SIZE
       );
     } catch (err) {
+      if (controller.signal.aborted || requestId !== feedRequestIdRef.current) {
+        return;
+      }
       setError(
         err instanceof Error ? err.message : "Unable to load opportunities."
       );
     } finally {
-      setLoading(false);
+      if (requestId === feedRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [buildFeedParams]);
 
   const handleLoadMore = useCallback(async () => {
     if (loadingMore || !hasMore) return;
+    const activeFeedId = feedRequestIdRef.current;
     setLoadingMore(true);
     setLoadMoreError(null);
     try {
@@ -292,6 +324,9 @@ export default function OpportunitiesPage() {
         hasMore?: boolean;
         error?: string;
       };
+      if (activeFeedId !== feedRequestIdRef.current) {
+        return;
+      }
       if (!res.ok) {
         throw new Error(data.error ?? "Failed to load more opportunities.");
       }
@@ -307,16 +342,24 @@ export default function OpportunitiesPage() {
           : incoming.length >= PAGE_SIZE
       );
     } catch (err) {
+      if (activeFeedId !== feedRequestIdRef.current) {
+        return;
+      }
       setLoadMoreError(
         err instanceof Error ? err.message : "Unable to load more opportunities."
       );
     } finally {
-      setLoadingMore(false);
+      if (activeFeedId === feedRequestIdRef.current) {
+        setLoadingMore(false);
+      }
     }
   }, [buildFeedParams, hasMore, loadingMore, opportunities.length]);
 
   useEffect(() => {
     void fetchOpportunities();
+    return () => {
+      feedAbortRef.current?.abort();
+    };
   }, [fetchOpportunities]);
 
   const feedEntries = useMemo<FeedEntry[]>(() => {

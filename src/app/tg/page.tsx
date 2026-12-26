@@ -117,7 +117,7 @@ function TelegramMiniAppInner() {
           </h1>
           <p className="mt-1.5 text-xs leading-relaxed text-[var(--hira-vault-muted)]">
             Create payment links, browse remote roles and bounties, and settle
-            stablecoin payouts (0% direct, 0.3% on cross-chain swaps).
+            stablecoin payouts (0% direct transfers · 0.3% swaps &amp; bridges).
           </p>
 
           <Link

@@ -98,7 +98,6 @@ export default function ManageAssetsPage() {
     activeMode,
     getAccessToken,
     embeddedWalletAddress,
-    isEmbeddedWallet,
     openDeposit,
     openTopUp,
     toppingUp,
@@ -156,6 +155,16 @@ export default function ManageAssetsPage() {
       ? (candidate as `0x${string}`)
       : undefined;
   }, [address, embeddedWalletAddress, user.walletAddress]);
+
+  const isActiveWalletEmbedded = Boolean(
+    displayAddress &&
+      embeddedWalletAddress &&
+      displayAddress.toLowerCase() === embeddedWalletAddress.toLowerCase()
+  );
+
+  const isDirectSameAsset =
+    fromChainId === toChainId &&
+    fromTokenAddress.toLowerCase() === toTokenAddress.toLowerCase();
 
   const balanceContracts = useMemo(
     () =>
@@ -351,6 +360,20 @@ export default function ManageAssetsPage() {
     }
   }, [amountInput, selectedToToken]);
 
+  const quoteRequestIdRef = useRef(0);
+  const quoteAbortRef = useRef<AbortController | null>(null);
+  const draftDirectInvoiceRef = useRef<{
+    fingerprint: string;
+    slug: string;
+    milestoneId: string;
+  } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      quoteAbortRef.current?.abort();
+    };
+  }, []);
+
   const fetchDirectQuote = useCallback(async () => {
     setFormError(null);
     setFieldErrors({});
@@ -377,11 +400,18 @@ export default function ManageAssetsPage() {
       return;
     }
 
+    quoteAbortRef.current?.abort();
+    const controller = new AbortController();
+    quoteAbortRef.current = controller;
+    const requestId = ++quoteRequestIdRef.current;
+
+    setQuote(null);
     setQuoting(true);
     try {
       const res = await fetch("/api/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           fromAddress: address,
           fromChainId,
@@ -398,6 +428,9 @@ export default function ManageAssetsPage() {
         error?: string;
         message?: string;
       };
+      if (controller.signal.aborted || requestId !== quoteRequestIdRef.current) {
+        return;
+      }
 
       if (!res.ok || !data.quote) {
         setQuote(null);
@@ -413,12 +446,17 @@ export default function ManageAssetsPage() {
 
       setQuote(data.quote);
     } catch {
+      if (controller.signal.aborted || requestId !== quoteRequestIdRef.current) {
+        return;
+      }
       setQuote(null);
       setQuoteError({
         message: "Network error while requesting live quote.",
       });
     } finally {
-      setQuoting(false);
+      if (requestId === quoteRequestIdRef.current) {
+        setQuoting(false);
+      }
     }
   }, [
     isConnected,
@@ -484,6 +522,26 @@ export default function ManageAssetsPage() {
     setTxStage("APPROVING");
     try {
       await ensureActiveChain(quote.fromChainId);
+
+      // Ethereum Mainnet USDT reverts on approve(spender, newAmount) if currentAllowance > 0n.
+      if (
+        quote.fromChainId === 1 &&
+        quote.fromToken.symbol === "USDT" &&
+        typeof currentAllowance === "bigint" &&
+        currentAllowance > 0n
+      ) {
+        const resetHash = await writeContractAsync({
+          address: quote.fromToken.address,
+          abi: erc20Abi,
+          functionName: "approve",
+          args: [approvalSpender, 0n],
+          chainId: quote.fromChainId,
+        });
+        if (publicClient) {
+          await publicClient.waitForTransactionReceipt({ hash: resetHash });
+        }
+      }
+
       const approveHash = await writeContractAsync({
         address: quote.fromToken.address,
         abi: erc20Abi,
@@ -526,78 +584,107 @@ export default function ManageAssetsPage() {
     }
 
     setTxError(null);
-    setTxStage("CREATING");
+    setTxStage("PAYING");
     try {
       const token = await getAccessToken();
       if (!token) {
         throw new Error("Session expired. Sign in again before sending.");
       }
 
-      const invoiceRes = await fetch("/api/invoices", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          mode: "DIRECT_SEND",
-          paymentType: "FULL",
-          title: title.trim() || defaultTransferNote,
-          recipientAddress: recipientAddress.trim(),
-          targetChainId: toChainId,
-          targetTokenAddress: selectedToToken.address,
-          amountUnits: parsedTargetUnits,
-        }),
-      });
-
-      const invoiceData = (await invoiceRes.json()) as {
-        invoice?: {
-          slug: string;
-          milestones?: Array<{ id: string }>;
-        };
-        error?: string;
-      };
-
-      if (!invoiceRes.ok || !invoiceData.invoice) {
-        throw new Error(
-          invoiceData.error ?? "Unable to initialize direct send record."
-        );
-      }
-
-      let milestoneId = invoiceData.invoice.milestones?.[0]?.id;
-      if (!milestoneId) {
-        const lookupRes = await fetch(
-          `/api/invoices/${encodeURIComponent(invoiceData.invoice.slug)}`,
-          { cache: "no-store" }
-        );
-        const lookupData = (await lookupRes.json()) as {
-          milestones?: Array<{ id: string }>;
-          invoice?: { milestones?: Array<{ id: string }> };
-        };
-        milestoneId =
-          lookupData.milestones?.[0]?.id ??
-          lookupData.invoice?.milestones?.[0]?.id;
-      }
-
-      if (!milestoneId) {
-        throw new Error("Unable to resolve direct send payment record.");
-      }
-
-      const createdSlug = invoiceData.invoice.slug;
-      setInvoiceSlug(createdSlug);
-
-      setTxStage("PAYING");
       const targetChain = Number(
         txReq.chainId ?? quote.fromChainId
       ) as SupportedChainId;
       await ensureActiveChain(targetChain);
 
+      // Broadcast transaction before creating the DIRECT_SEND record so rejected signatures leave zero orphan records.
       const sourceTxHash = await sendTransactionAsync({
         to: txReq.to as `0x${string}`,
         data: (txReq.data ?? "0x") as `0x${string}`,
         value: txReq.value ? BigInt(txReq.value) : 0n,
         chainId: targetChain,
       });
+
+      setTxStage("CREATING");
+      const trimmedTitle = title.trim() || defaultTransferNote;
+      const trimmedRecipient = recipientAddress.trim();
+      const fingerprint = [
+        trimmedRecipient.toLowerCase(),
+        String(toChainId),
+        selectedToToken.address.toLowerCase(),
+        parsedTargetUnits,
+        trimmedTitle,
+      ].join("|");
+
+      let createdSlug =
+        draftDirectInvoiceRef.current?.fingerprint === fingerprint
+          ? draftDirectInvoiceRef.current.slug
+          : undefined;
+      let milestoneId =
+        draftDirectInvoiceRef.current?.fingerprint === fingerprint
+          ? draftDirectInvoiceRef.current.milestoneId
+          : undefined;
+
+      if (!createdSlug || !milestoneId) {
+        const invoiceRes = await fetch("/api/invoices", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            mode: "DIRECT_SEND",
+            paymentType: "FULL",
+            title: trimmedTitle,
+            recipientAddress: trimmedRecipient,
+            targetChainId: toChainId,
+            targetTokenAddress: selectedToToken.address,
+            amountUnits: parsedTargetUnits,
+          }),
+        });
+
+        const invoiceData = (await invoiceRes.json()) as {
+          invoice?: {
+            slug: string;
+            milestones?: Array<{ id: string }>;
+          };
+          error?: string;
+        };
+
+        if (!invoiceRes.ok || !invoiceData.invoice) {
+          throw new Error(
+            invoiceData.error ??
+              "Your transaction was sent on-chain, but Hira could not initialize the receipt record. Your funds are unaffected."
+          );
+        }
+
+        createdSlug = invoiceData.invoice.slug;
+        milestoneId = invoiceData.invoice.milestones?.[0]?.id;
+        if (!milestoneId) {
+          const lookupRes = await fetch(
+            `/api/invoices/${encodeURIComponent(createdSlug)}`,
+            { cache: "no-store" }
+          );
+          const lookupData = (await lookupRes.json()) as {
+            milestones?: Array<{ id: string }>;
+            invoice?: { milestones?: Array<{ id: string }> };
+          };
+          milestoneId =
+            lookupData.milestones?.[0]?.id ??
+            lookupData.invoice?.milestones?.[0]?.id;
+        }
+
+        if (!milestoneId) {
+          throw new Error("Unable to resolve direct send payment record.");
+        }
+
+        draftDirectInvoiceRef.current = {
+          fingerprint,
+          slug: createdSlug,
+          milestoneId,
+        };
+      }
+
+      setInvoiceSlug(createdSlug);
 
       setTxStage("TRACKING");
       if (publicClient) {
@@ -650,6 +737,7 @@ export default function ManageAssetsPage() {
         );
       }
 
+      draftDirectInvoiceRef.current = null;
       setAttemptId(trackData.attempt.id);
       setAttemptStatus(trackData.attempt.status);
       setTxHashes({ sourceTxHash, destTxHash: null });
@@ -661,6 +749,7 @@ export default function ManageAssetsPage() {
   }
 
   function resetTransfer() {
+    draftDirectInvoiceRef.current = null;
     setQuote(null);
     setQuoteError(null);
     setTxError(null);
@@ -684,15 +773,18 @@ export default function ManageAssetsPage() {
   }
 
   function handleFillMax() {
-    if (!selectedSourceHolding || !selectedFromToken) return;
+    if (!isDirectSameAsset || !selectedSourceHolding || !selectedFromToken) return;
     if (selectedSourceHolding.balanceUnits <= 0n) return;
     const formatted = formatTokenAmount(
       selectedSourceHolding.balanceUnits,
       selectedFromToken.decimals,
-      Math.min(6, selectedFromToken.decimals)
+      selectedFromToken.decimals
     );
     setAmountInput(formatted);
     setQuote(null);
+    if (fieldErrors.amountInput) {
+      setFieldErrors((prev) => ({ ...prev, amountInput: undefined }));
+    }
   }
 
   async function handleCopyWallet() {
@@ -732,8 +824,8 @@ export default function ManageAssetsPage() {
           </h1>
           <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
             Track balances across Ethereum, Base, Arbitrum, Polygon, and BNB,
-            top up or deposit funds, and send or withdraw assets (0% direct,
-            0.3% on cross-chain swaps).
+            top up or deposit funds, and send or withdraw assets (0% direct
+            transfers · 0.3% swaps &amp; bridges).
           </p>
         </div>
 
@@ -767,7 +859,7 @@ export default function ManageAssetsPage() {
                   className="h-2 w-2 rounded-full bg-[var(--hira-promo-accent)]"
                   aria-hidden="true"
                 />
-                {isEmbeddedWallet ? "Built-in wallet" : "External wallet"}
+                {isActiveWalletEmbedded ? "Built-in wallet" : "External wallet"}
               </span>
 
               {displayAddress ? (
@@ -843,7 +935,10 @@ export default function ManageAssetsPage() {
             <button
               type="button"
               onClick={() =>
-                openDeposit(chainFilter === "ALL" ? fromChainId : chainFilter)
+                openDeposit(
+                  chainFilter === "ALL" ? fromChainId : chainFilter,
+                  displayAddress
+                )
               }
               className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-promo-cta-bg)] px-4 py-2.5 text-sm font-semibold text-[var(--hira-promo-cta-fg)] transition-[background-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:bg-[var(--hira-promo-cta-hover)] active:scale-[0.985]"
             >
@@ -855,7 +950,10 @@ export default function ManageAssetsPage() {
               type="button"
               disabled={toppingUp}
               onClick={() =>
-                void openTopUp(chainFilter === "ALL" ? fromChainId : chainFilter)
+                void openTopUp(
+                  chainFilter === "ALL" ? fromChainId : chainFilter,
+                  displayAddress
+                )
               }
               className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-4 py-2.5 text-sm font-medium text-[var(--hira-vault-fg)] transition-[background-color,border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985] disabled:opacity-50"
             >
@@ -882,7 +980,7 @@ export default function ManageAssetsPage() {
               Send / withdraw
             </button>
 
-            {isEmbeddedWallet ? (
+            {isActiveWalletEmbedded ? (
               <button
                 type="button"
                 disabled={exportingKey}
@@ -1037,7 +1135,10 @@ export default function ManageAssetsPage() {
                   variant="emerald"
                   size="sm"
                   onClick={() =>
-                    openDeposit(chainFilter === "ALL" ? fromChainId : chainFilter)
+                    openDeposit(
+                      chainFilter === "ALL" ? fromChainId : chainFilter,
+                      displayAddress
+                    )
                   }
                 >
                   <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1121,7 +1222,9 @@ export default function ManageAssetsPage() {
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => openDeposit(holding.token.chainId)}
+                          onClick={() =>
+                            openDeposit(holding.token.chainId, displayAddress)
+                          }
                           className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
                         >
                           <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1156,7 +1259,7 @@ export default function ManageAssetsPage() {
                 Send &amp; withdraw
               </h2>
               <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
-                Non-custodial transfer: 0% direct, 0.3% on cross-chain swaps
+                Non-custodial transfer: 0% direct transfers · 0.3% swaps &amp; bridges
               </p>
             </div>
             <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-status-paid-fg)]">
@@ -1422,21 +1525,36 @@ export default function ManageAssetsPage() {
                     Amount recipient receives ({selectedToToken?.symbol ?? "USD"})
                   </label>
                   {selectedSourceHolding && selectedFromToken ? (
-                    <button
-                      type="button"
-                      disabled={selectedSourceHolding.balanceUnits <= 0n}
-                      onClick={handleFillMax}
-                      className="tabular-money text-xs font-medium text-[var(--hira-accent-text)] hover:underline disabled:text-[var(--hira-ink-muted)] disabled:no-underline"
-                    >
-                      Avail:{" "}
-                      {formatTokenAmount(
-                        selectedSourceHolding.balanceUnits,
-                        selectedFromToken.decimals,
-                        selectedFromToken.peggedCurrency === "IDR" ? 0 : 4
-                      )}{" "}
-                      {selectedFromToken.symbol}
-                      {selectedSourceHolding.balanceUnits > 0n ? " (Max)" : ""}
-                    </button>
+                    isDirectSameAsset ? (
+                      <button
+                        type="button"
+                        disabled={selectedSourceHolding.balanceUnits <= 0n}
+                        onClick={handleFillMax}
+                        className="tabular-money text-xs font-medium text-[var(--hira-accent-text)] hover:underline disabled:text-[var(--hira-ink-muted)] disabled:no-underline"
+                      >
+                        Avail:{" "}
+                        {formatTokenAmount(
+                          selectedSourceHolding.balanceUnits,
+                          selectedFromToken.decimals,
+                          selectedFromToken.peggedCurrency === "IDR" ? 0 : 4
+                        )}{" "}
+                        {selectedFromToken.symbol}
+                        {selectedSourceHolding.balanceUnits > 0n ? " (Max)" : ""}
+                      </button>
+                    ) : (
+                      <span
+                        className="tabular-money text-xs text-[var(--hira-ink-muted)]"
+                        title="Max fill is only available for direct same-network, same-asset transfers"
+                      >
+                        Avail:{" "}
+                        {formatTokenAmount(
+                          selectedSourceHolding.balanceUnits,
+                          selectedFromToken.decimals,
+                          selectedFromToken.peggedCurrency === "IDR" ? 0 : 4
+                        )}{" "}
+                        {selectedFromToken.symbol} · swap/bridge
+                      </span>
+                    )
                   ) : null}
                 </div>
                 <Input

@@ -492,4 +492,101 @@ describe("Invoices API (T-11)", () => {
     });
     expect(body.milestones[1].handover).toBeNull();
   });
+
+  it("F4 regression: excludes outgoing DIRECT_SEND and payables from Talent earnings and reports IDRX subtotals", async () => {
+    const BASE_IDRX = "0x18Bc5bcC660cf2B9cE3cd51a404aFe1a0cBD3C22";
+    const OTHER_WALLET = "0x3333333333333333333333333333333333333333";
+
+    // 1. Outgoing DIRECT_SEND created by USER_1 to OTHER_WALLET ($1,000 COMPLETED)
+    fakeDb.store.invoices.push({
+      id: "inv_direct_out",
+      slug: "direct_out_1",
+      creatorId: USER_1.id,
+      opportunityId: null,
+      mode: "DIRECT_SEND",
+      paymentType: "FULL",
+      title: "Outgoing Payout",
+      description: null,
+      recipientAddress: OTHER_WALLET,
+      targetChainId: 8453,
+      targetTokenAddress: BASE_USDC,
+      targetTokenSymbol: "USDC",
+      targetTokenDecimals: 6,
+      totalAmountUnits: "1000000000",
+      status: "COMPLETED",
+      expiresAt: new Date(Date.now() + 86_400_000),
+      createdAt: new Date(),
+    });
+    fakeDb.store.milestones.push({
+      id: "ms_direct_out",
+      invoiceId: "inv_direct_out",
+      sequenceOrder: 1,
+      title: "Direct payout",
+      amountUnits: "1000000000",
+      status: "COMPLETED",
+      handoverCiphertext: null,
+      handoverIv: null,
+      handoverAuthTag: null,
+      unlockedAt: new Date(),
+    });
+
+    // 2. Incoming IDRX invoice created by USER_1 (15,000,000 IDRX COMPLETED + 5,000,000 IDRX AWAITING_PAYMENT)
+    fakeDb.store.invoices.push({
+      id: "inv_idrx_in",
+      slug: "idrx_in_1",
+      creatorId: USER_1.id,
+      opportunityId: null,
+      mode: "INVOICE",
+      paymentType: "MILESTONE",
+      title: "Jakarta Frontend Retainer",
+      description: null,
+      recipientAddress: USER_1.walletAddress,
+      targetChainId: 8453,
+      targetTokenAddress: BASE_IDRX,
+      targetTokenSymbol: "IDRX",
+      targetTokenDecimals: 2,
+      totalAmountUnits: "2000000000",
+      status: "IN_PROGRESS",
+      expiresAt: new Date(Date.now() + 86_400_000),
+      createdAt: new Date(),
+    });
+    fakeDb.store.milestones.push(
+      {
+        id: "ms_idrx_1",
+        invoiceId: "inv_idrx_in",
+        sequenceOrder: 1,
+        title: "Sprint 1",
+        amountUnits: "1500000000",
+        status: "COMPLETED",
+        handoverCiphertext: null,
+        handoverIv: null,
+        handoverAuthTag: null,
+        unlockedAt: new Date(),
+      },
+      {
+        id: "ms_idrx_2",
+        invoiceId: "inv_idrx_in",
+        sequenceOrder: 2,
+        title: "Sprint 2",
+        amountUnits: "500000000",
+        status: "AWAITING_PAYMENT",
+        handoverCiphertext: null,
+        handoverIv: null,
+        handoverAuthTag: null,
+        unlockedAt: null,
+      }
+    );
+
+    const listRes = await listInvoices(new Request("http://localhost/api/invoices"));
+    expect(listRes.status).toBe(200);
+    const listJson = await listRes.json();
+
+    // Outgoing $1,000 DIRECT_SEND must NOT inflate Talent USD earnings
+    expect(listJson.stats.totalSettledUnits).toBe("0");
+    expect(listJson.stats.pendingUnits).toBe("0");
+    // Incoming IDRX milestones MUST be counted cleanly in 2-decimal units
+    expect(listJson.stats.totalSettledIdrxUnits).toBe("1500000000");
+    expect(listJson.stats.pendingIdrxUnits).toBe("500000000");
+    expect(listJson.stats.activeCount).toBe(1);
+  });
 });

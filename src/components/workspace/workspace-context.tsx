@@ -62,9 +62,10 @@ export interface WorkspaceContextValue {
   isEmbeddedWallet: boolean;
   depositOpen: boolean;
   depositChainId: SupportedChainId;
-  openDeposit: (chainId?: SupportedChainId) => void;
+  depositAddress: string | null;
+  openDeposit: (chainId?: SupportedChainId, targetAddress?: string) => void;
   closeDeposit: () => void;
-  openTopUp: (chainId?: SupportedChainId) => Promise<void>;
+  openTopUp: (chainId?: SupportedChainId, targetAddress?: string) => Promise<void>;
   toppingUp: boolean;
   exportPrivateKey: () => Promise<void>;
   exportingKey: boolean;
@@ -108,6 +109,7 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [depositOpen, setDepositOpen] = useState(false);
   const [depositChainId, setDepositChainId] = useState<SupportedChainId>(8453);
+  const [depositAddress, setDepositAddress] = useState<string | null>(null);
   const [toppingUp, setToppingUp] = useState(false);
   const [exportingKey, setExportingKey] = useState(false);
   const [walletActionError, setWalletActionError] = useState<string | null>(null);
@@ -219,8 +221,9 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
   }, [logout, router]);
 
   const openDeposit = useCallback(
-    (chainId?: SupportedChainId) => {
+    (chainId?: SupportedChainId, targetAddress?: string) => {
       setWalletActionError(null);
+      setDepositAddress(targetAddress ?? null);
       if (chainId) {
         setDepositChainId(chainId);
       } else if (
@@ -243,9 +246,10 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
   }, []);
 
   const openTopUp = useCallback(
-    async (chainId?: SupportedChainId) => {
-      const targetAddress = embeddedWalletAddress ?? user?.walletAddress;
-      if (!targetAddress) {
+    async (chainId?: SupportedChainId, targetAddress?: string) => {
+      const resolvedAddress =
+        targetAddress ?? depositAddress ?? embeddedWalletAddress ?? user?.walletAddress;
+      if (!resolvedAddress) {
         setWalletActionError("Connect or create a wallet before topping up.");
         return;
       }
@@ -262,7 +266,7 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
       setToppingUp(true);
       try {
         await fundWallet({
-          address: targetAddress,
+          address: resolvedAddress,
           options: {
             chain: VIEM_CHAIN_BY_ID[resolvedChain],
           },
@@ -277,7 +281,13 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
         setToppingUp(false);
       }
     },
-    [embeddedWalletAddress, user?.walletAddress, user?.defaultPayoutChainId, fundWallet]
+    [
+      depositAddress,
+      embeddedWalletAddress,
+      user?.walletAddress,
+      user?.defaultPayoutChainId,
+      fundWallet,
+    ]
   );
 
   const exportPrivateKey = useCallback(async () => {
@@ -316,6 +326,7 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
       isEmbeddedWallet,
       depositOpen,
       depositChainId,
+      depositAddress,
       openDeposit,
       closeDeposit,
       openTopUp,
@@ -336,6 +347,7 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
     isEmbeddedWallet,
     depositOpen,
     depositChainId,
+    depositAddress,
     openDeposit,
     closeDeposit,
     openTopUp,

@@ -37,7 +37,9 @@ import type {
   OpportunityOrigin,
   PaymentType,
 } from "@/db/schema";
-import { formatTokenAmount, toBigIntUnits } from "@/lib/money";
+import { useIdrxRate } from "@/hooks/use-idrx-rate";
+import { formatUsdApproxFromIdrxUnits } from "@/lib/fx";
+import { formatTokenAmount, scaleTokenUnits, toBigIntUnits } from "@/lib/money";
 import { formatShortWallet } from "@/lib/privy-wallet";
 import { formatJobTypeLabel, getInvoiceStatusMeta } from "@/lib/status";
 import { cn } from "@/lib/utils";
@@ -88,6 +90,8 @@ interface DashboardOpportunity {
 interface InvoiceStats {
   totalSettledUnits: string;
   pendingUnits: string;
+  totalSettledIdrxUnits?: string;
+  pendingIdrxUnits?: string;
   activeCount: number;
 }
 
@@ -109,6 +113,68 @@ function sumUsdEquivalent6(invoices: readonly DashboardInvoice[]): bigint {
     }
   }
   return total;
+}
+
+function sumIdrxUnits2(invoices: readonly DashboardInvoice[]): bigint {
+  let total = 0n;
+  for (const inv of invoices) {
+    if (inv.targetTokenSymbol !== "IDRX") continue;
+    try {
+      total += scaleTokenUnits(
+        inv.totalAmountUnits,
+        inv.targetTokenDecimals,
+        2,
+        "floor"
+      );
+    } catch {
+      // Skip malformed unit strings safely.
+    }
+  }
+  return total;
+}
+
+function formatIdrxWhole(units2: bigint): string {
+  const whole = units2 / 100n;
+  return whole.toLocaleString("en-US");
+}
+
+function renderDualCurrencyMetric(
+  usd6: bigint,
+  idrx2: bigint,
+  idrxPerUsd: number
+) {
+  const idrxFormatted = idrx2 > 0n ? `${formatIdrxWhole(idrx2)} IDRX` : null;
+  const idrxUsdApprox =
+    idrx2 > 0n ? formatUsdApproxFromIdrxUnits(idrx2, 2, idrxPerUsd) : null;
+
+  if (usd6 === 0n && idrxFormatted) {
+    return (
+      <>
+        <span className="tabular-money mt-1.5 block text-2xl font-semibold text-[var(--hira-ink)] sm:text-3xl">
+          {idrxFormatted}
+        </span>
+        {idrxUsdApprox ? (
+          <span className="tabular-money mt-1 block text-xs text-[var(--hira-ink-muted)]">
+            ≈ {idrxUsdApprox} USD
+          </span>
+        ) : null}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <span className="tabular-money mt-1.5 block text-2xl font-semibold text-[var(--hira-ink)] sm:text-3xl">
+        ${formatTokenAmount(usd6, 6, 2)}
+      </span>
+      {idrxFormatted ? (
+        <span className="tabular-money mt-1 block text-xs text-[var(--hira-ink-secondary)]">
+          + {idrxFormatted}
+          {idrxUsdApprox ? ` (≈ ${idrxUsdApprox})` : ""}
+        </span>
+      ) : null}
+    </>
+  );
 }
 
 export default function DashboardPage() {
@@ -257,19 +323,33 @@ export default function DashboardPage() {
   }
 
   const talentMetrics = useMemo(() => {
-    const settled = createdInvoices.filter((i) => i.status === "COMPLETED");
-    const pending = createdInvoices.filter(
+    const userWalletLower = user.walletAddress?.toLowerCase() ?? "";
+    const incomingCreated = createdInvoices.filter(
+      (i) =>
+        i.mode !== "DIRECT_SEND" &&
+        (!userWalletLower || i.recipientAddress.toLowerCase() === userWalletLower)
+    );
+    const settled = incomingCreated.filter((i) => i.status === "COMPLETED");
+    const pending = incomingCreated.filter(
       (i) => i.status === "AWAITING_PAYMENT" || i.status === "IN_PROGRESS"
     );
 
     let settledUsd6 = sumUsdEquivalent6(settled);
     let pendingUsd6 = sumUsdEquivalent6(pending);
+    let settledIdrx2 = sumIdrxUnits2(settled);
+    let pendingIdrx2 = sumIdrxUnits2(pending);
     let activeCount = pending.length;
 
     if (invoiceStats) {
       try {
         settledUsd6 = toBigIntUnits(invoiceStats.totalSettledUnits);
         pendingUsd6 = toBigIntUnits(invoiceStats.pendingUnits);
+        if (invoiceStats.totalSettledIdrxUnits !== undefined) {
+          settledIdrx2 = toBigIntUnits(invoiceStats.totalSettledIdrxUnits);
+        }
+        if (invoiceStats.pendingIdrxUnits !== undefined) {
+          pendingIdrx2 = toBigIntUnits(invoiceStats.pendingIdrxUnits);
+        }
         activeCount = invoiceStats.activeCount;
       } catch {
         // Fall back to client BigInt sum if malformed.
@@ -279,11 +359,13 @@ export default function DashboardPage() {
     return {
       settledUsd6,
       pendingUsd6,
+      settledIdrx2,
+      pendingIdrx2,
       activeCount,
       settledList: settled.slice(0, 3),
       activeList: pending.slice(0, 3),
     };
-  }, [createdInvoices, invoiceStats]);
+  }, [createdInvoices, invoiceStats, user.walletAddress]);
 
   const companyMetrics = useMemo(() => {
     const nowMs = Date.now();
@@ -299,12 +381,21 @@ export default function DashboardPage() {
     const activeBridging = payables.filter((i) => i.status === "IN_PROGRESS").length;
     return {
       disbursed30dUsd6: sumUsdEquivalent6(recentSettled),
+      disbursed30dIdrx2: sumIdrxUnits2(recentSettled),
       pendingUsd6: sumUsdEquivalent6(pending),
+      pendingIdrx2: sumIdrxUnits2(pending),
       activeBridging,
       pendingList: pending.slice(0, 4),
       settledList: payables.filter((i) => i.status === "COMPLETED").slice(0, 3),
     };
   }, [payables]);
+
+  const hasAnyIdrxTotals =
+    talentMetrics.settledIdrx2 > 0n ||
+    talentMetrics.pendingIdrx2 > 0n ||
+    companyMetrics.disbursed30dIdrx2 > 0n ||
+    companyMetrics.pendingIdrx2 > 0n;
+  const { idrxPerUsd } = useIdrxRate(hasAnyIdrxTotals);
 
   const payoutChain = user.defaultPayoutChainId
     ? getChainConfig(user.defaultPayoutChainId)
@@ -525,7 +616,7 @@ export default function DashboardPage() {
                     Earnings summary
                   </h2>
                   <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
-                    0% direct transfers · 0.3% cross-chain swaps across 5 networks
+                    0% direct transfers · 0.3% swaps &amp; bridges across 5 networks
                   </p>
                 </div>
                 <Link
@@ -541,18 +632,22 @@ export default function DashboardPage() {
                   <span className="block text-xs font-medium text-[var(--hira-status-paid-fg)]">
                     Total settled
                   </span>
-                  <span className="tabular-money mt-1.5 block text-2xl font-semibold text-[var(--hira-ink)] sm:text-3xl">
-                    ${formatTokenAmount(talentMetrics.settledUsd6, 6, 2)}
-                  </span>
+                  {renderDualCurrencyMetric(
+                    talentMetrics.settledUsd6,
+                    talentMetrics.settledIdrx2,
+                    idrxPerUsd
+                  )}
                 </div>
 
                 <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
                   <span className="block text-xs font-medium text-[var(--hira-ink-secondary)]">
                     Pending ({talentMetrics.activeCount})
                   </span>
-                  <span className="tabular-money mt-1.5 block text-2xl font-semibold text-[var(--hira-ink)] sm:text-3xl">
-                    ${formatTokenAmount(talentMetrics.pendingUsd6, 6, 2)}
-                  </span>
+                  {renderDualCurrencyMetric(
+                    talentMetrics.pendingUsd6,
+                    talentMetrics.pendingIdrx2,
+                    idrxPerUsd
+                  )}
                 </div>
               </div>
             </div>
@@ -894,7 +989,7 @@ export default function DashboardPage() {
                     30-day disbursements
                   </h2>
                   <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
-                    Non-custodial payouts: 0% direct, 0.3% on cross-chain swaps
+                    Non-custodial payouts: 0% direct transfers · 0.3% swaps &amp; bridges
                   </p>
                 </div>
                 <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-ink-secondary)]">
@@ -907,18 +1002,22 @@ export default function DashboardPage() {
                   <span className="block text-xs font-medium text-[var(--hira-status-paid-fg)]">
                     Disbursed (30d)
                   </span>
-                  <span className="tabular-money mt-1.5 block text-2xl font-semibold text-[var(--hira-ink)] sm:text-3xl">
-                    ${formatTokenAmount(companyMetrics.disbursed30dUsd6, 6, 2)}
-                  </span>
+                  {renderDualCurrencyMetric(
+                    companyMetrics.disbursed30dUsd6,
+                    companyMetrics.disbursed30dIdrx2,
+                    idrxPerUsd
+                  )}
                 </div>
 
                 <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
                   <span className="block text-xs font-medium text-[var(--hira-ink-secondary)]">
                     Pending payables
                   </span>
-                  <span className="tabular-money mt-1.5 block text-2xl font-semibold text-[var(--hira-ink)] sm:text-3xl">
-                    ${formatTokenAmount(companyMetrics.pendingUsd6, 6, 2)}
-                  </span>
+                  {renderDualCurrencyMetric(
+                    companyMetrics.pendingUsd6,
+                    companyMetrics.pendingIdrx2,
+                    idrxPerUsd
+                  )}
                 </div>
               </div>
             </div>

@@ -18,6 +18,13 @@ export interface SecurityHeaderOptions {
    */
   readonly includeCsp?: boolean;
   /**
+   * Whether to include the `X-Frame-Options` header.
+   * `next.config.ts` sets `includeFrameOptions: false` because `src/middleware.ts`
+   * enforces `X-Frame-Options: DENY` on all non-`/tg` routes while allowing
+   * Telegram Mini App framing on `/tg`.
+   */
+  readonly includeFrameOptions?: boolean;
+  /**
    * Allow embedding inside Telegram Mini App webviews (only enabled for `/tg`).
    */
   readonly allowTelegramMiniApp?: boolean;
@@ -91,10 +98,11 @@ export function buildSecurityHeaders(
   options: SecurityHeaderOptions = {}
 ): SecurityHeader[] {
   const includeCsp = options.includeCsp ?? true;
+  const includeFrameOptions = options.includeFrameOptions ?? true;
   const allowTelegramMiniApp = options.allowTelegramMiniApp ?? false;
 
   const headers: SecurityHeader[] = [
-    ...(allowTelegramMiniApp
+    ...(!includeFrameOptions || allowTelegramMiniApp
       ? []
       : [{ key: "X-Frame-Options", value: "DENY" }]),
     { key: "X-Content-Type-Options", value: "nosniff" },

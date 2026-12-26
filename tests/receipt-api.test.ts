@@ -108,6 +108,26 @@ describe("PDF Receipt & Transactions APIs (T-16)", () => {
     expect(buffer.byteLength).toBeGreaterThan(1000);
   });
 
+  it("F5 regression: renders 0% (Direct transfer) without fictitious fee when platformFeeBps === 0", async () => {
+    const directReceipt: ReceiptData = {
+      ...SAMPLE_RECEIPT,
+      sourceChainId: 8453,
+      sourceTokenAddress: SAMPLE_RECEIPT.targetTokenAddress,
+      sourceAmountUnits: SAMPLE_RECEIPT.targetAmountUnits,
+      platformFeeBps: 0,
+      lifiTool: "direct",
+      destTxHash: SAMPLE_RECEIPT.sourceTxHash,
+    };
+    const { HiraReceiptDocument } = await import("@/lib/pdf-receipt");
+    const docTree = JSON.stringify(HiraReceiptDocument({ data: directReceipt }));
+    expect(docTree).toContain("0% (Direct transfer)");
+    expect(docTree).not.toContain("0.30%");
+
+    const buffer = await renderReceiptPdfBuffer(directReceipt);
+    expect(Buffer.isBuffer(buffer)).toBe(true);
+    expect(buffer.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+  });
+
   it("GET /api/receipt/[attemptId] requires ?slug=, returns 404 when missing, and enforces rate limiting (F-06)", async () => {
     // Missing ?slug= must fail closed with 400
     const missingSlugRes = await getReceipt(

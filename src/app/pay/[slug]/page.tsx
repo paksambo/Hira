@@ -472,6 +472,9 @@ function CheckoutInner({ slug }: { slug: string }) {
     return new Date(invoice.expiresAt).getTime() <= Date.now();
   }, [invoice]);
 
+  const quoteRequestIdRef = useRef(0);
+  const quoteAbortRef = useRef<AbortController | null>(null);
+
   const fetchQuote = useCallback(async () => {
     if (!invoice || !activeMilestone || activeMilestone.status !== "AWAITING_PAYMENT") {
       return;
@@ -480,6 +483,13 @@ function CheckoutInner({ slug }: { slug: string }) {
       return;
     }
 
+    quoteAbortRef.current?.abort();
+    const controller = new AbortController();
+    quoteAbortRef.current = controller;
+    const requestId = ++quoteRequestIdRef.current;
+
+    setQuote(null);
+    setSecondsLeft(0);
     setQuoting(true);
     setQuoteError(null);
     setTxError(null);
@@ -488,6 +498,7 @@ function CheckoutInner({ slug }: { slug: string }) {
       const res = await fetch("/api/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           invoiceSlug: invoice.slug,
           milestoneId: activeMilestone.id,
@@ -502,6 +513,10 @@ function CheckoutInner({ slug }: { slug: string }) {
         error?: string;
         message?: string;
       };
+
+      if (controller.signal.aborted || requestId !== quoteRequestIdRef.current) {
+        return;
+      }
 
       if (!res.ok || !data.quote) {
         setQuote(null);
@@ -523,13 +538,18 @@ function CheckoutInner({ slug }: { slug: string }) {
       );
       setSecondsLeft(remaining);
     } catch {
+      if (controller.signal.aborted || requestId !== quoteRequestIdRef.current) {
+        return;
+      }
       setQuote(null);
       setSecondsLeft(0);
       setQuoteError({
         message: "Network error while fetching live quote. Refresh to retry.",
       });
     } finally {
-      setQuoting(false);
+      if (requestId === quoteRequestIdRef.current) {
+        setQuoting(false);
+      }
     }
   }, [invoice, activeMilestone, address, fromChainId, fromTokenAddress, isExpired]);
 
@@ -543,9 +563,13 @@ function CheckoutInner({ slug }: { slug: string }) {
     ) {
       void fetchQuote();
     } else {
+      quoteAbortRef.current?.abort();
       setQuote(null);
       setSecondsLeft(0);
     }
+    return () => {
+      quoteAbortRef.current?.abort();
+    };
   }, [invoice, activeMilestone, isConnected, address, isExpired, fetchQuote]);
 
   useEffect(() => {
@@ -683,6 +707,26 @@ function CheckoutInner({ slug }: { slug: string }) {
     setTxStage("APPROVING");
     try {
       await ensureActiveChain(quote.fromChainId);
+
+      // Ethereum Mainnet USDT reverts on approve(spender, newAmount) if currentAllowance > 0n.
+      if (
+        quote.fromChainId === 1 &&
+        quote.fromToken.symbol === "USDT" &&
+        typeof currentAllowance === "bigint" &&
+        currentAllowance > 0n
+      ) {
+        const resetHash = await writeContractAsync({
+          address: quote.fromToken.address,
+          abi: erc20Abi,
+          functionName: "approve",
+          args: [approvalSpender, 0n],
+          chainId: quote.fromChainId,
+        });
+        if (publicClient) {
+          await publicClient.waitForTransactionReceipt({ hash: resetHash });
+        }
+      }
+
       // Strict exact ERC-20 approval only (never MAX_UINT256)
       const approveHash = await writeContractAsync({
         address: quote.fromToken.address,
@@ -1231,6 +1275,8 @@ function CheckoutInner({ slug }: { slug: string }) {
                           type="button"
                           onClick={() => {
                             userPickedSourceTokenRef.current = true;
+                            setQuote(null);
+                            setSecondsLeft(0);
                             setFromTokenAddress(match.address);
                           }}
                           className={cn(
@@ -1265,6 +1311,8 @@ function CheckoutInner({ slug }: { slug: string }) {
                 value={fromChainId}
                 onChange={(e) => {
                   userPickedSourceTokenRef.current = true;
+                  setQuote(null);
+                  setSecondsLeft(0);
                   const nextChain = Number(e.target.value) as SupportedChainId;
                   setFromChainId(nextChain);
                   const nextTokens = getTokensForChain(nextChain);
@@ -1317,6 +1365,8 @@ function CheckoutInner({ slug }: { slug: string }) {
                   value={fromTokenAddress}
                   onChange={(e) => {
                     userPickedSourceTokenRef.current = true;
+                    setQuote(null);
+                    setSecondsLeft(0);
                     setFromTokenAddress(e.target.value);
                   }}
                   className="pl-9"

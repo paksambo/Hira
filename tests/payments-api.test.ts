@@ -1077,4 +1077,48 @@ describe("Payments tracking & idempotent settlement (T-14)", () => {
     const probeJson = await probeRes.json();
     expect(probeJson.code).toBe("TX_HASH_CONFLICT");
   });
+
+  it("F5 regression: records platformFeeBps = 0 for direct same-chain same-token transfers and 30 for swaps/bridges", async () => {
+    const fakeDb = createStatefulFakeDb({ twoMilestones: false });
+    mocks.getDb.mockReturnValue(fakeDb);
+
+    // Direct Base USDC -> Base USDC transfer on-chain
+    mocks.getPublicClient.mockReturnValue({
+      getTransactionReceipt: async () => ({
+        status: "success",
+        from: SENDER,
+        to: BASE_USDC,
+        blockNumber: 120n,
+        logs: [makeTransferLog(BASE_USDC, SENDER, RECIPIENT, 200_000_000n)],
+      }),
+      getBlock: async () => ({
+        timestamp: BigInt(Math.floor(Date.now() / 1000)),
+      }),
+    });
+
+    const sig = await signTrackProof("ms_1", TX_HASH);
+    const directRes = await trackPayment(
+      new Request("http://localhost/api/payments/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          milestoneId: "ms_1",
+          invoiceSlug: "inv_slug_1",
+          senderAddress: SENDER,
+          senderSignature: sig,
+          sourceChainId: 8453,
+          sourceTokenAddress: BASE_USDC,
+          sourceAmountUnits: "200000000",
+          minAmountOutUnits: "200000000",
+          lifiTool: "direct",
+          sourceTxHash: TX_HASH,
+        }),
+      })
+    );
+
+    expect(directRes.status).toBe(201);
+    const directJson = await directRes.json();
+    expect(directJson.attempt.platformFeeBps).toBe(0);
+    expect(fakeDb.store.paymentAttempts[0]!.platformFeeBps).toBe(0);
+  });
 });

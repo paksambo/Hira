@@ -79,7 +79,7 @@ export default function HomePage() {
                   Hira fee
                 </dt>
                 <dd className="tabular-money mt-1 font-display text-lg font-bold text-[var(--hira-accent-text)]">
-                  0% direct · 0.3% swaps
+                  0% direct transfers · 0.3% swaps &amp; bridges
                 </dd>
               </div>
               <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-4">
@@ -125,14 +125,15 @@ export default function HomePage() {
                   className="h-1.5 w-1.5 rounded-full bg-[var(--hira-promo-accent)]"
                   aria-hidden="true"
                 />
-                0% direct · 0.3% swaps
+                0% direct transfers · 0.3% swaps &amp; bridges
               </span>
             </div>
 
             <p className="mt-4 text-xs leading-relaxed text-[var(--hira-vault-muted)]">
-              Example cross-chain $1,000.00 invoice breakdown. Same-network
-              direct transfers carry a 0% Hira fee; network gas is quoted live
-              before you sign.
+              Example swap or cross-chain $1,000.00 invoice breakdown (0.3%
+              grossed up so the recipient receives the exact amount).
+              Same-network, same-token direct transfers carry a 0% Hira fee;
+              network gas is quoted live before you sign.
             </p>
 
             <dl className="mt-4 divide-y divide-[var(--hira-vault-border)] text-sm">
@@ -149,7 +150,7 @@ export default function HomePage() {
                   Hira swap/bridge fee (0.3%)
                 </dt>
                 <dd className="tabular-money font-semibold text-[var(--hira-promo-accent)]">
-                  $3.00
+                  $3.01
                 </dd>
               </div>
               <div className="flex items-center justify-between py-3">
@@ -157,7 +158,7 @@ export default function HomePage() {
                   Payer sends
                 </dt>
                 <dd className="tabular-money font-medium text-[var(--hira-vault-fg)]">
-                  $1,003.00
+                  $1,003.01
                 </dd>
               </div>
               <div className="flex items-center justify-between py-3">

@@ -9,7 +9,7 @@
 
 ## 1. Product Summary
 
-Hira is a unified workspace where global remote talent and hiring teams discover work, protect deliverables until payment clears, and settle cross-border stablecoin invoices or direct payouts at a flat **0.3%** platform fee.
+Hira is a unified workspace where global remote talent and hiring teams discover work, protect deliverables until payment clears, and settle cross-border stablecoin invoices or direct payouts with **0% direct transfers · 0.3% swaps & bridges**.
 
 Every user operates from one account with an instant workspace mode toggle between **Talent** and **Company** (`TALENT` / `COMPANY`), backed by non-custodial wallet settlement and optional embedded wallet creation through Privy.
 
@@ -50,7 +50,7 @@ Hiring teams, studios, and organizations that need to:
 
 ## 4. Supported Networks, Assets & Fee Parameters
 
-- **Platform Fee:** Flat **0.3%** (`30 bps`) integrator fee collected on settlement (`HIRA_PLATFORM_FEE_RATE = 0.003`).
+- **Platform Fee:** **0% direct transfers · 0.3% swaps & bridges** (`0 bps` on same-network, same-token ERC-20 transfers; `30 bps` integrator fee on token swaps and cross-chain bridges, `HIRA_PLATFORM_FEE_RATE = 0.003`).
 - **Supported EVM Networks (`src/config/chains.ts`):**
   1. Ethereum (`1`)
   2. Arbitrum One (`42161`)
@@ -70,7 +70,7 @@ Hiring teams, studios, and organizations that need to:
 ## 5. Allowed vs. Prohibited Product Claims (Copy Truth Boundary)
 
 ### Allowed Factual Claims
-- Flat `0.3%` platform fee on invoice and direct-send settlement.
+- `0% direct transfers · 0.3% swaps & bridges` (0% Hira fee on same-network, same-token direct transfers; 0.3% on swaps and cross-chain bridges).
 - Non-custodial settlement across Ethereum, Arbitrum, BSC, Base, and Polygon using whitelisted stablecoins (`USDC`, `USDT`, `DAI`, `IDRX`).
 - Exact ERC-20 token approvals (no unlimited `MAX_UINT256` approvals).
 - Encrypted deliverable handover (`AES-256-GCM`) unlocked only after verified payment settlement.

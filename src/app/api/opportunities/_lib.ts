@@ -253,6 +253,26 @@ export function resolveOpportunityBudgetToken(
   };
 }
 
+export function resolveStoredBudgetDecimals(
+  opp: Pick<
+    Opportunity,
+    "budgetUnits" | "budgetChainId" | "budgetTokenSymbol" | "budgetDecimals" | "compensationText"
+  >
+): number | null {
+  if (typeof opp.budgetDecimals === "number" && opp.budgetDecimals >= 0) {
+    return opp.budgetDecimals;
+  }
+  if (opp.budgetChainId && opp.budgetTokenSymbol) {
+    const token = getTokenBySymbol(opp.budgetChainId, opp.budgetTokenSymbol);
+    if (token) return token.decimals;
+  }
+  if (opp.budgetUnits) {
+    const resolved = resolveOpportunityBudgetToken(opp);
+    if (resolved.ok) return resolved.decimals;
+  }
+  return null;
+}
+
 export function resolveOpportunityPayoutUnits(
   opp: Pick<
     Opportunity,

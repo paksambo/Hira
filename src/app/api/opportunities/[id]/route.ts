@@ -13,6 +13,7 @@ import {
   getOptionalUser,
   getReputationMap,
   handleOpportunityApiError,
+  resolveStoredBudgetDecimals,
 } from "../_lib";
 import {
   checkDistributedRateLimit,
@@ -194,7 +195,11 @@ export async function GET(request: Request, context: RouteContext) {
 
     return NextResponse.json(
       {
-        opportunity: { ...opp, reputation },
+        opportunity: {
+          ...opp,
+          budgetDecimals: resolveStoredBudgetDecimals(opp),
+          reputation,
+        },
         viewer: { userId: viewer?.id ?? null, isCreator },
         submissions: sanitizedSubmissions,
         proposals: visibleProposals,

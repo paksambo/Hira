@@ -26,6 +26,7 @@ import {
   getReputationMap,
   handleOpportunityApiError,
   parsePositiveUnits,
+  resolveStoredBudgetDecimals,
   resolveTargetToken,
 } from "./_lib";
 
@@ -141,6 +142,7 @@ export async function GET(request: Request) {
 
     const enriched = pageRows.map((row) => ({
       ...row,
+      budgetDecimals: resolveStoredBudgetDecimals(row),
       reputation:
         row.creatorId && row.origin === "NATIVE"
           ? (repMap.get(row.creatorId) ?? EMPTY_REPUTATION)

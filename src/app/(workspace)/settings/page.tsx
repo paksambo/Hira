@@ -979,7 +979,7 @@ function SettingsInner() {
                 <div className="flex items-center justify-between py-2.5">
                   <dt className="text-[var(--hira-vault-muted)]">Hira fee</dt>
                   <dd className="tabular-money font-medium text-[var(--hira-vault-fg)]">
-                    0% direct · 0.3% swaps
+                    0% direct transfers · 0.3% swaps &amp; bridges
                   </dd>
                 </div>
               </dl>

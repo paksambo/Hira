@@ -259,6 +259,7 @@ export function HiraReceiptDocument({ data }: { data: ReceiptData }) {
     data.targetTokenDecimals,
     6
   );
+  const isZeroFeeDirect = data.platformFeeBps === 0;
   const feeBreakdown = applyFeeBps(data.sourceAmountUnits, data.platformFeeBps);
   const formattedFeeAmount = formatTokenAmount(
     feeBreakdown.feeUnits,
@@ -349,11 +350,15 @@ export function HiraReceiptDocument({ data }: { data: ReceiptData }) {
             `${formattedSourceAmount} ${sourceSymbol} (${sourceChain?.name ?? `Chain ${data.sourceChainId}`})`,
             { mono: true }
           ),
-          receiptRow(
-            `Hira fee (${formatFeePct(data.platformFeeBps)})`,
-            `${formattedFeeAmount} ${sourceSymbol}`,
-            { divider: true, mono: true }
-          ),
+          isZeroFeeDirect
+            ? receiptRow("Hira fee", "0% (Direct transfer)", {
+                divider: true,
+              })
+            : receiptRow(
+                `Hira fee (${formatFeePct(data.platformFeeBps)})`,
+                `${formattedFeeAmount} ${sourceSymbol}`,
+                { divider: true, mono: true }
+              ),
           receiptRow(
             "Minimum received output",
             `${formattedMinOut} ${data.targetTokenSymbol}`,

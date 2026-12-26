@@ -47,6 +47,7 @@ import {
 } from "@/config/chains";
 import {
   formatTokenOptionLabel,
+  getTokenBySymbol,
   getTokensForChain,
   type SupportedTokenSymbol,
 } from "@/config/tokens";
@@ -164,15 +165,31 @@ function shortAddress(addr: string | null): string {
   return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
 }
 
-function formatUnitsSmart(units: string | null, knownDecimals?: number | null): string {
+function resolveOpportunityDecimals(
+  opp?: Pick<
+    OpportunityDetail,
+    "budgetDecimals" | "budgetChainId" | "budgetTokenSymbol"
+  > | null
+): number {
+  if (typeof opp?.budgetDecimals === "number" && opp.budgetDecimals >= 0) {
+    return opp.budgetDecimals;
+  }
+  if (opp?.budgetChainId && opp.budgetTokenSymbol) {
+    const token = getTokenBySymbol(opp.budgetChainId, opp.budgetTokenSymbol);
+    if (token) return token.decimals;
+  }
+  if (opp?.budgetTokenSymbol === "IDRX") return 2;
+  if (opp?.budgetTokenSymbol === "DAI") return 18;
+  return 6;
+}
+
+function formatUnitsSmart(
+  units: string | null,
+  decimals: number,
+  maxFractionDigits = 2
+): string {
   if (!units) return "0";
-  const decimals =
-    typeof knownDecimals === "number" && knownDecimals >= 0
-      ? knownDecimals
-      : units.length >= 18
-        ? 18
-        : 6;
-  return formatTokenAmount(units, decimals, 2);
+  return formatTokenAmount(units, decimals, maxFractionDigits);
 }
 
 function formatCompensation(opp: OpportunityDetail): string {
@@ -180,7 +197,13 @@ function formatCompensation(opp: OpportunityDetail): string {
     return opp.compensationText;
   }
   if (opp.budgetUnits) {
-    const formatted = formatUnitsSmart(opp.budgetUnits, opp.budgetDecimals);
+    const decimals = resolveOpportunityDecimals(opp);
+    const maxFractionDigits = opp.budgetTokenSymbol === "IDRX" ? 0 : 2;
+    const formatted = formatUnitsSmart(
+      opp.budgetUnits,
+      decimals,
+      maxFractionDigits
+    );
     return opp.budgetTokenSymbol
       ? `${formatted} ${opp.budgetTokenSymbol}`
       : `$${formatted}`;
@@ -188,7 +211,10 @@ function formatCompensation(opp: OpportunityDetail): string {
   return "Open rate";
 }
 
-function splitTwoMilestones(units: string | null): MilestoneDraft[] {
+function splitTwoMilestones(
+  units: string | null,
+  decimals: number
+): MilestoneDraft[] {
   if (!units || !/^\d+$/.test(units) || BigInt(units) <= 0n) {
     return [
       { id: "m1", title: "Milestone 1: Kickoff & Initial Delivery", amount: "500" },
@@ -198,17 +224,17 @@ function splitTwoMilestones(units: string | null): MilestoneDraft[] {
   const total = BigInt(units);
   const first = total / 2n;
   const second = total - first;
-  const decimals = units.length >= 18 ? 18 : 6;
+  const precision = Math.min(decimals, 6);
   return [
     {
       id: "m1",
       title: "Milestone 1: Initial Delivery",
-      amount: formatTokenAmount(first, decimals, 2),
+      amount: formatTokenAmount(first, decimals, precision),
     },
     {
       id: "m2",
       title: "Milestone 2: Final Handover",
-      amount: formatTokenAmount(second, decimals, 2),
+      amount: formatTokenAmount(second, decimals, precision),
     },
   ];
 }
@@ -725,9 +751,26 @@ function OpportunityDetailInner({
   function openHireModal(proposal: ProposalItem) {
     hireOpenerRef.current = document.activeElement as HTMLElement | null;
     setHireError(null);
-    setHireChainId(8453);
-    setHireTokenSymbol("USDC");
-    setHireMilestones(splitTwoMilestones(proposal.proposedBudgetUnits));
+
+    const opp = data?.opportunity;
+    const initialChain: SupportedChainId =
+      opp?.budgetChainId && isSupportedChainId(opp.budgetChainId)
+        ? opp.budgetChainId
+        : 8453;
+    const chainTokens = getTokensForChain(initialChain);
+    const matchedToken = opp?.budgetTokenSymbol
+      ? chainTokens.find((t) => t.symbol === opp.budgetTokenSymbol)
+      : undefined;
+    const initialTokenSymbol: SupportedTokenSymbol =
+      matchedToken?.symbol ?? "USDC";
+    const initialDecimals =
+      matchedToken?.decimals ?? resolveOpportunityDecimals(opp);
+
+    setHireChainId(initialChain);
+    setHireTokenSymbol(initialTokenSymbol);
+    setHireMilestones(
+      splitTwoMilestones(proposal.proposedBudgetUnits, initialDecimals)
+    );
     setHireTargetProposal(proposal);
   }
 
@@ -1316,8 +1359,15 @@ function OpportunityDetailInner({
                             <p className="tabular-money mt-0.5 text-xs text-[var(--hira-ink-muted)]">
                               Proposed budget:{" "}
                               {opp.budgetTokenSymbol
-                                ? `${formatUnitsSmart(prop.proposedBudgetUnits, opp.budgetDecimals)} ${opp.budgetTokenSymbol}`
-                                : `${formatUnitsSmart(prop.proposedBudgetUnits)} USD`}
+                                ? `${formatUnitsSmart(
+                                    prop.proposedBudgetUnits,
+                                    resolveOpportunityDecimals(opp),
+                                    opp.budgetTokenSymbol === "IDRX" ? 0 : 2
+                                  )} ${opp.budgetTokenSymbol}`
+                                : `${formatUnitsSmart(
+                                    prop.proposedBudgetUnits,
+                                    resolveOpportunityDecimals(opp)
+                                  )} USD`}
                             </p>
                           </div>
                           <StatusBadge status={prop.status} />

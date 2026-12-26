@@ -9,8 +9,12 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         // Static security headers (including HSTS in prod). Per-request nonce CSP
-        // is attached authoritatively by src/middleware.ts to avoid duplicate CSP headers.
-        headers: buildSecurityHeaders(undefined, { includeCsp: false }),
+        // and route-aware X-Frame-Options (excluding /tg for Telegram Mini App)
+        // are attached authoritatively by src/middleware.ts.
+        headers: buildSecurityHeaders(undefined, {
+          includeCsp: false,
+          includeFrameOptions: false,
+        }),
       },
     ];
   },

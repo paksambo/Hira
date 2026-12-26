@@ -23,7 +23,12 @@ import {
   decryptHandover,
   encryptHandover,
 } from "@/lib/crypto";
-import { parseTokenAmount, sumMilestoneUnits, toBigIntUnits } from "@/lib/money";
+import {
+  parseTokenAmount,
+  scaleTokenUnits,
+  sumMilestoneUnits,
+  toBigIntUnits,
+} from "@/lib/money";
 import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { verifySafeUrl } from "@/lib/url-safety";
 
@@ -294,37 +299,70 @@ export async function GET(request: Request) {
 
     let totalSettledUnits = 0n;
     let pendingUnits = 0n;
+    let totalSettledIdrxUnits = 0n;
+    let pendingIdrxUnits = 0n;
     let activeCount = 0;
 
     for (const inv of formattedInvoices) {
-      const isOwnedOrPaid =
-        inv.creatorId === user.id || paidInvoiceIds.has(inv.id);
+      const isRecipientUser =
+        userWallet !== ""
+          ? inv.recipientAddress.toLowerCase() === userWallet
+          : inv.creatorId === user.id;
+      const isOutgoingOrPaidByUser =
+        inv.mode === "DIRECT_SEND" || paidInvoiceIds.has(inv.id);
+      const isTalentIncoming = isRecipientUser && !isOutgoingOrPaidByUser;
+      if (!isTalentIncoming) continue;
+
+      const isTalentOwned = inv.creatorId === user.id;
       const token = getTokenByAddress(inv.targetChainId, inv.targetTokenAddress);
-      const isUsd = !token || token.peggedCurrency === "USD";
+      const isIdrx =
+        token?.peggedCurrency === "IDR" || inv.targetTokenSymbol === "IDRX";
+      const isUsd = !isIdrx && (!token || token.peggedCurrency === "USD");
       const isActive =
         inv.status === "AWAITING_PAYMENT" || inv.status === "IN_PROGRESS";
 
-      if (isOwnedOrPaid && isActive) {
+      if (isTalentOwned && isActive) {
         activeCount += 1;
       }
 
-      if (!isUsd) continue;
+      if (!isUsd && !isIdrx) continue;
 
       for (const m of inv.milestones) {
-        const scaled = scaleUnitsToSixDecimals(
+        if (isIdrx) {
+          const scaledIdrx = scaleTokenUnits(
+            m.amountUnits,
+            inv.targetTokenDecimals,
+            2,
+            "floor"
+          );
+          if (m.status === "COMPLETED") {
+            totalSettledIdrxUnits += scaledIdrx;
+          } else if (
+            isTalentOwned &&
+            isActive &&
+            (m.status === "LOCKED" ||
+              m.status === "AWAITING_PAYMENT" ||
+              m.status === "PROCESSING")
+          ) {
+            pendingIdrxUnits += scaledIdrx;
+          }
+          continue;
+        }
+
+        const scaledUsd = scaleUnitsToSixDecimals(
           m.amountUnits,
           inv.targetTokenDecimals
         );
         if (m.status === "COMPLETED") {
-          totalSettledUnits += scaled;
+          totalSettledUnits += scaledUsd;
         } else if (
-          isOwnedOrPaid &&
+          isTalentOwned &&
           isActive &&
           (m.status === "LOCKED" ||
             m.status === "AWAITING_PAYMENT" ||
             m.status === "PROCESSING")
         ) {
-          pendingUnits += scaled;
+          pendingUnits += scaledUsd;
         }
       }
     }
@@ -337,6 +375,8 @@ export async function GET(request: Request) {
         stats: {
           totalSettledUnits: totalSettledUnits.toString(),
           pendingUnits: pendingUnits.toString(),
+          totalSettledIdrxUnits: totalSettledIdrxUnits.toString(),
+          pendingIdrxUnits: pendingIdrxUnits.toString(),
           activeCount,
         },
       },

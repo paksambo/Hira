@@ -10,6 +10,7 @@ import {
   Briefcase,
   Building2,
   Loader2,
+  LogOut,
 } from "lucide-react";
 import { usePrivyConfigured } from "@/app/providers";
 import { Button } from "@/components/ui/button";
@@ -38,7 +39,15 @@ interface FieldErrors {
   defaultPayoutToken?: string;
 }
 
-function OnboardingShell({ children }: { children: React.ReactNode }) {
+function OnboardingShell({
+  children,
+  onSignOut,
+  signingOut = false,
+}: {
+  children: React.ReactNode;
+  onSignOut?: () => void;
+  signingOut?: boolean;
+}) {
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
@@ -51,7 +60,26 @@ function OnboardingShell({ children }: { children: React.ReactNode }) {
           >
             <HiraLogo size={28} priority />
           </Link>
-          <ThemeToggle variant="compact" />
+          <div className="flex items-center gap-2 sm:gap-3">
+            <ThemeToggle variant="compact" className="min-h-11" />
+            {onSignOut ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={signingOut}
+                onClick={onSignOut}
+                className="min-h-11"
+              >
+                {signingOut ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                )}
+                {signingOut ? "Signing out..." : "Sign out"}
+              </Button>
+            ) : null}
+          </div>
         </div>
       </header>
       <main
@@ -73,9 +101,10 @@ function OnboardingInner() {
   const searchParams = useSearchParams();
   const returnTo = searchParams.get("returnTo");
 
-  const { ready, authenticated, getAccessToken } = usePrivy();
+  const { ready, authenticated, getAccessToken, logout } = usePrivy();
 
   const [checkingProfile, setCheckingProfile] = useState(true);
+  const [signingOut, setSigningOut] = useState(false);
   const [defaultMode, setDefaultMode] = useState<UserMode>("TALENT");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
@@ -247,9 +276,21 @@ function OnboardingInner() {
     }
   }
 
+  async function handleSignOut() {
+    setSigningOut(true);
+    setFormError(null);
+    try {
+      await logout();
+      router.replace("/auth");
+    } catch {
+      setFormError("Unable to sign out right now. Refresh the page and try again.");
+      setSigningOut(false);
+    }
+  }
+
   if (checkingProfile) {
     return (
-      <OnboardingShell>
+      <OnboardingShell onSignOut={() => void handleSignOut()} signingOut={signingOut}>
         <div className="flex items-center gap-2 text-sm text-[var(--hira-ink-secondary)]">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
           <span>Preparing your workspace...</span>
@@ -259,7 +300,7 @@ function OnboardingInner() {
   }
 
   return (
-    <OnboardingShell>
+    <OnboardingShell onSignOut={() => void handleSignOut()} signingOut={signingOut}>
       <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
         Set up your Hira workspace
       </h1>

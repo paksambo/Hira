@@ -34,11 +34,11 @@ export function DepositDialog() {
     user,
     depositOpen,
     depositChainId,
+    depositAddress,
     closeDeposit,
     openTopUp,
     toppingUp,
     embeddedWalletAddress,
-    isEmbeddedWallet,
     exportPrivateKey,
     exportingKey,
   } = useWorkspace();
@@ -51,7 +51,12 @@ export function DepositDialog() {
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
 
-  const walletAddress = embeddedWalletAddress ?? user.walletAddress;
+  const walletAddress = depositAddress ?? embeddedWalletAddress ?? user.walletAddress;
+  const isTargetEmbedded = Boolean(
+    walletAddress &&
+      embeddedWalletAddress &&
+      walletAddress.toLowerCase() === embeddedWalletAddress.toLowerCase()
+  );
   const selectedChain = getChainConfig(chainId);
   const acceptedTokens = useMemo(() => getTokensForChain(chainId), [chainId]);
   const gasSymbol = getNativeGasSymbol(chainId);
@@ -164,7 +169,7 @@ export function DepositDialog() {
               Deposit to Hira Wallet
             </h2>
             <p className="text-xs text-[var(--hira-ink-muted)]">
-              {isEmbeddedWallet ? "Built-in wallet" : "External wallet"}
+              {isTargetEmbedded ? "Built-in wallet" : "External wallet"}
             </p>
           </div>
         </div>
@@ -308,7 +313,7 @@ export function DepositDialog() {
             variant="primary"
             size="sm"
             disabled={!walletAddress || toppingUp}
-            onClick={() => void openTopUp(chainId)}
+            onClick={() => void openTopUp(chainId, walletAddress ?? undefined)}
           >
             {toppingUp ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -318,7 +323,7 @@ export function DepositDialog() {
             Buy or top up
           </Button>
 
-          {isEmbeddedWallet ? (
+          {isTargetEmbedded ? (
             <Button
               type="button"
               variant="ghost"

@@ -97,6 +97,7 @@ function NewOpportunityInner() {
     title?: string;
     description?: string;
     budgetAmount?: string;
+    deadlineAt?: string;
   }>({});
 
   const formErrorRef = useRef<HTMLDivElement>(null);
@@ -104,6 +105,15 @@ function NewOpportunityInner() {
   const titleRef = useRef<HTMLInputElement>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const budgetRef = useRef<HTMLInputElement>(null);
+  const deadlineRef = useRef<HTMLInputElement>(null);
+
+  const todayLocalIso = (() => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, "0");
+    const day = String(now.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  })();
 
   const availableTokens = getTokensForChain(chainId);
   const isRegionalAsset = isRegionalToken(tokenSymbol);
@@ -213,6 +223,22 @@ function NewOpportunityInner() {
       return;
     }
 
+    let serializedDeadline: string | undefined;
+    if (deadlineAt.trim()) {
+      const localEndOfDay = new Date(`${deadlineAt.trim()}T23:59:59`);
+      if (
+        !Number.isFinite(localEndOfDay.getTime()) ||
+        localEndOfDay.getTime() <= Date.now()
+      ) {
+        const msg = "Deadline must be today or a future date.";
+        setFieldErrors({ deadlineAt: msg });
+        setFormError(msg);
+        deadlineRef.current?.focus();
+        return;
+      }
+      serializedDeadline = localEndOfDay.toISOString();
+    }
+
     const tags = tagsRaw
       .split(",")
       .map((tag) => tag.trim())
@@ -244,7 +270,7 @@ function NewOpportunityInner() {
           chainId,
           tokenSymbol,
           compensationText: `${trimmedBudget} ${tokenSymbol}`,
-          deadlineAt: deadlineAt ? new Date(deadlineAt).toISOString() : undefined,
+          deadlineAt: serializedDeadline,
           verifyFunds: jobType === "BOUNTY" ? verifyFunds : false,
         }),
       });
@@ -680,12 +706,31 @@ function NewOpportunityInner() {
                 Deadline <span className="font-normal text-[var(--hira-ink-muted)]">(optional)</span>
               </label>
               <Input
+                ref={deadlineRef}
                 id="opp-deadline"
                 type="date"
+                min={todayLocalIso}
                 value={deadlineAt}
-                onChange={(e) => setDeadlineAt(e.target.value)}
+                aria-invalid={fieldErrors.deadlineAt ? "true" : "false"}
+                aria-describedby={
+                  fieldErrors.deadlineAt ? "opp-deadline-error" : undefined
+                }
+                onChange={(e) => {
+                  setDeadlineAt(e.target.value);
+                  if (fieldErrors.deadlineAt) {
+                    setFieldErrors((prev) => ({ ...prev, deadlineAt: undefined }));
+                  }
+                }}
                 className="mt-1.5"
               />
+              {fieldErrors.deadlineAt ? (
+                <p
+                  id="opp-deadline-error"
+                  className="mt-1.5 text-xs text-[var(--hira-status-error-fg)]"
+                >
+                  {fieldErrors.deadlineAt}
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -716,7 +761,7 @@ function NewOpportunityInner() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hira-border)] pt-5">
             <p className="flex items-center gap-1.5 text-xs text-[var(--hira-ink-muted)]">
               <ShieldCheck className="h-4 w-4 text-[var(--hira-accent)]" aria-hidden="true" />
-              Non-custodial payouts settle with 0% Hira fee on direct transfers and 0.3% on cross-chain swaps.
+              Non-custodial payouts: 0% direct transfers · 0.3% swaps &amp; bridges.
             </p>
             <Button type="submit" variant="primary" size="lg" disabled={submitting}>
               {submitting ? (

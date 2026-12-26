@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import nextConfig from "../next.config";
+import { middleware } from "@/middleware";
 import { assertSameOriginForCookieMutation } from "@/lib/auth";
 import { verifyProofOfFunds } from "@/lib/proof-of-funds";
 import {
@@ -606,5 +609,24 @@ describe("CSRF cookie mutation protection & rate limiting (OFF-04 / OUT-02)", ()
       if (prevFailClosed === undefined) delete process.env.RATE_LIMIT_FAIL_CLOSED;
       else process.env.RATE_LIMIT_FAIL_CLOSED = prevFailClosed;
     }
+  });
+
+  it("F10 regression: allows Telegram Mini App framing on /tg without X-Frame-Options DENY while protecting other routes", async () => {
+    const routes = await nextConfig.headers?.();
+    const globalHeaders = routes?.[0]?.headers ?? [];
+    // next.config.ts must not force X-Frame-Options: DENY across /:path* (which breaks /tg)
+    expect(globalHeaders.some((h) => h.key === "X-Frame-Options")).toBe(false);
+
+    const tgRes = middleware(new NextRequest("https://app.hira.work/tg"));
+    expect(tgRes.headers.get("X-Frame-Options")).toBeNull();
+    const tgCsp = tgRes.headers.get("Content-Security-Policy") ?? "";
+    expect(tgCsp).toContain(
+      "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
+    );
+
+    const dashRes = middleware(new NextRequest("https://app.hira.work/dashboard"));
+    expect(dashRes.headers.get("X-Frame-Options")).toBe("DENY");
+    const dashCsp = dashRes.headers.get("Content-Security-Policy") ?? "";
+    expect(dashCsp).toContain("frame-ancestors 'none'");
   });
 });

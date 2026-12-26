@@ -414,6 +414,12 @@ export async function POST(request: Request) {
         .catch(() => undefined);
     };
 
+    const isDirectTransfer =
+      body.sourceChainId === invoice.targetChainId &&
+      sourceToken.address.toLowerCase() ===
+        invoice.targetTokenAddress.toLowerCase();
+    const effectivePlatformFeeBps = isDirectTransfer ? 0 : HIRA_PLATFORM_FEE_BPS;
+
     const now = new Date();
     if (reclaimFailedAttemptId) {
       let reclaimedAttempts: Array<typeof paymentAttempts.$inferSelect>;
@@ -427,7 +433,7 @@ export async function POST(request: Request) {
             sourceTokenAddress: sourceToken.address,
             sourceAmountUnits: sourceAmountUnits.toString(),
             minAmountOutUnits: minAmountOutUnits.toString(),
-            platformFeeBps: HIRA_PLATFORM_FEE_BPS,
+            platformFeeBps: effectivePlatformFeeBps,
             lifiTool: body.lifiTool ?? null,
             destTxHash: null,
             status: "SUBMITTED",
@@ -478,7 +484,7 @@ export async function POST(request: Request) {
           sourceTokenAddress: sourceToken.address,
           sourceAmountUnits: sourceAmountUnits.toString(),
           minAmountOutUnits: minAmountOutUnits.toString(),
-          platformFeeBps: HIRA_PLATFORM_FEE_BPS,
+          platformFeeBps: effectivePlatformFeeBps,
           lifiTool: body.lifiTool ?? null,
           sourceTxHash: normalizedTxHash,
           status: "SUBMITTED",
