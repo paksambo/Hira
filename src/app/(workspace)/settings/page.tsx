@@ -8,9 +8,7 @@ import {
   Bot,
   Briefcase,
   Building2,
-  Check,
   CheckCircle2,
-  Copy,
   CreditCard,
   Download,
   ExternalLink,
@@ -26,6 +24,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
+import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
@@ -125,7 +125,6 @@ function SettingsInner() {
   const [activeTab, setActiveTab] = useState<SettingsTab>(() =>
     parseTabParam(tabParam)
   );
-  const [walletCopied, setWalletCopied] = useState(false);
   const tabRefs = useRef<Record<SettingsTab, HTMLButtonElement | null>>({
     profile: null,
     wallet: null,
@@ -284,7 +283,6 @@ function SettingsInner() {
   const [tgGenerating, setTgGenerating] = useState(false);
   const [tgLink, setTgLink] = useState<TelegramLinkPayload | null>(null);
   const [tgError, setTgError] = useState<string | null>(null);
-  const [tgCopied, setTgCopied] = useState(false);
 
   async function handleGenerateTelegramLink() {
     setTgError(null);
@@ -315,16 +313,6 @@ function SettingsInner() {
     }
   }
 
-  async function handleCopyCommand(text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setTgCopied(true);
-      setTimeout(() => setTgCopied(false), 1800);
-    } catch {
-      setTgError("Clipboard access was blocked by the browser.");
-    }
-  }
-
   // Connect Your Agent state
   const [keys, setKeys] = useState<AgentKeyRecord[]>([]);
   const [keysLoading, setKeysLoading] = useState(false);
@@ -341,7 +329,6 @@ function SettingsInner() {
   const [creatingKey, setCreatingKey] = useState(false);
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
-  const [skillCopied, setSkillCopied] = useState(false);
 
   const keysErrorRef = useRef<HTMLDivElement>(null);
   const keyNameInputRef = useRef<HTMLInputElement>(null);
@@ -353,9 +340,6 @@ function SettingsInner() {
     plainKey: string;
   } | null>(null);
   const [secretCopied, setSecretCopied] = useState(false);
-  const secretDialogRef = useRef<HTMLDialogElement>(null);
-  const secretDialogPressedOutsideRef = useRef(false);
-  const secretOpenerRef = useRef<HTMLElement | null>(null);
 
   const loadAgentKeys = useCallback(async () => {
     setKeysError(null);
@@ -393,16 +377,6 @@ function SettingsInner() {
     void loadAgentKeys();
   }, [activeTab, loadAgentKeys]);
 
-  useEffect(() => {
-    const dialog = secretDialogRef.current;
-    if (!dialog) return;
-    if (revealedKey && !dialog.open) {
-      dialog.showModal();
-    } else if (!revealedKey && dialog.open) {
-      dialog.close();
-    }
-  }, [revealedKey]);
-
   function toggleScope(scope: AgentScope) {
     setSelectedScopes((prev) =>
       prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope]
@@ -433,9 +407,6 @@ function SettingsInner() {
     }
 
     setKeyFieldErrors({});
-    secretOpenerRef.current =
-      (document.activeElement as HTMLElement | null) ??
-      generateKeyButtonRef.current;
     setCreatingKey(true);
     try {
       const token = await getAccessToken();
@@ -517,37 +488,18 @@ function SettingsInner() {
     }
   }
 
-  async function handleCopySkillMd() {
+  async function getSkillMdText(): Promise<string> {
     setKeysError(null);
-    try {
-      const res = await fetch("/skill.md", { cache: "no-store" });
-      if (!res.ok) throw new Error("Unable to fetch skill file.");
-      const text = await res.text();
-      await navigator.clipboard.writeText(text);
-      setSkillCopied(true);
-      setTimeout(() => setSkillCopied(false), 2000);
-    } catch {
-      setKeysError("Unable to copy SKILL.md to clipboard.");
+    const res = await fetch("/skill.md", { cache: "no-store" });
+    if (!res.ok) {
+      throw new Error("Unable to fetch skill file.");
     }
-  }
-
-  async function handleCopySecret() {
-    if (!revealedKey) return;
-    try {
-      await navigator.clipboard.writeText(revealedKey.plainKey);
-      setSecretCopied(true);
-    } catch {
-      setKeysError("Clipboard access was blocked. Copy the key manually.");
-    }
+    return res.text();
   }
 
   function closeSecretModal() {
     setRevealedKey(null);
     setSecretCopied(false);
-    requestAnimationFrame(() => {
-      const target = secretOpenerRef.current ?? generateKeyButtonRef.current;
-      target?.focus();
-    });
   }
 
   function handleTabKeyDown(
@@ -575,17 +527,6 @@ function SettingsInner() {
       ? user.defaultPayoutChainId
       : 8453;
   const explorerChain = getChainConfig(explorerChainId);
-
-  async function handleCopyWalletAddress() {
-    if (!activeWalletAddress) return;
-    try {
-      await navigator.clipboard.writeText(activeWalletAddress);
-      setWalletCopied(true);
-      setTimeout(() => setWalletCopied(false), 1800);
-    } catch {
-      // Clipboard may be blocked.
-    }
-  }
 
   return (
     <div className="space-y-6">
@@ -1028,7 +969,7 @@ function SettingsInner() {
                       )}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
+                      className="inline-flex min-h-11 items-center gap-1 font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
                     >
                       View on {explorerChain?.shortName ?? "explorer"}
                       <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -1040,28 +981,15 @@ function SettingsInner() {
                   <code className="tabular-money min-w-0 flex-1 break-all px-1 text-xs text-[var(--hira-ink)]">
                     {activeWalletAddress || "Wallet pending"}
                   </code>
-                  <Button
-                    type="button"
+                  <CopyButton
                     variant="outline"
                     size="sm"
                     disabled={!activeWalletAddress}
-                    onClick={() => void handleCopyWalletAddress()}
-                  >
-                    {walletCopied ? (
-                      <>
-                        <Check
-                          className="h-3.5 w-3.5 text-[var(--hira-accent)]"
-                          aria-hidden="true"
-                        />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        Copy
-                      </>
-                    )}
-                  </Button>
+                    value={activeWalletAddress ?? ""}
+                    label="Copy"
+                    copiedLabel="Copied"
+                    copiedAnnouncement="Active wallet address copied to clipboard."
+                  />
                 </div>
               </div>
             </div>
@@ -1138,7 +1066,7 @@ function SettingsInner() {
                   <button
                     type="button"
                     onClick={clearWalletActionError}
-                    className="shrink-0 font-semibold underline"
+                    className="inline-flex min-h-11 shrink-0 items-center rounded-[6px] px-2.5 font-semibold underline hover:bg-[var(--hira-status-error-border)]/30"
                   >
                     Dismiss
                   </button>
@@ -1279,29 +1207,18 @@ function SettingsInner() {
                   Or paste this verification command directly in the bot chat
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <code className="tabular-money flex-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2.5 text-xs text-[var(--hira-ink)]">
+                  <code className="tabular-money min-w-0 flex-1 break-all rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-2.5 text-xs text-[var(--hira-ink)]">
                     {tgLink.command}
                   </code>
-                  <Button
-                    type="button"
+                  <CopyButton
                     variant="outline"
-                    onClick={() => void handleCopyCommand(tgLink.command)}
-                  >
-                    {tgCopied ? (
-                      <>
-                        <Check
-                          className="h-4 w-4 text-[var(--hira-accent)]"
-                          aria-hidden="true"
-                        />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-4 w-4" aria-hidden="true" />
-                        Copy command
-                      </>
-                    )}
-                  </Button>
+                    size="default"
+                    value={tgLink.command}
+                    label="Copy command"
+                    copiedLabel="Copied"
+                    copiedAnnouncement="Telegram verification command copied to clipboard."
+                    onCopyError={(msg) => setTgError(msg)}
+                  />
                 </div>
               </div>
             </div>
@@ -1370,26 +1287,18 @@ function SettingsInner() {
                   <Download className="h-4 w-4" aria-hidden="true" />
                   Download SKILL.md
                 </a>
-                <Button
-                  type="button"
+                <CopyButton
                   variant="outline"
-                  onClick={() => void handleCopySkillMd()}
-                >
-                  {skillCopied ? (
-                    <>
-                      <Check
-                        className="h-4 w-4 text-[var(--hira-accent)]"
-                        aria-hidden="true"
-                      />
-                      Copied SKILL.md
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-4 w-4" aria-hidden="true" />
-                      Copy SKILL.md
-                    </>
-                  )}
-                </Button>
+                  size="default"
+                  getValue={getSkillMdText}
+                  label="Copy SKILL.md"
+                  copiedLabel="Copied SKILL.md"
+                  copiedAnnouncement="SKILL.md copied to clipboard."
+                  resetMs={2000}
+                  onCopyError={() =>
+                    setKeysError("Unable to copy SKILL.md to clipboard.")
+                  }
+                />
               </div>
             </div>
           </section>
@@ -1637,36 +1546,12 @@ function SettingsInner() {
       </div>
 
       {/* One-time secret reveal native <dialog> */}
-      <dialog
-        ref={secretDialogRef}
-        aria-labelledby="agent-secret-modal-title"
-        {...({ closedby: "any" } as Record<string, string>)}
-        onPointerDown={(e) => {
-          const dialog = secretDialogRef.current;
-          if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
-          const r = dialog.getBoundingClientRect();
-          secretDialogPressedOutsideRef.current =
-            e.clientX < r.left ||
-            e.clientX > r.right ||
-            e.clientY < r.top ||
-            e.clientY > r.bottom;
-        }}
-        onPointerUp={(e) => {
-          const dialog = secretDialogRef.current;
-          if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
-          const r = dialog.getBoundingClientRect();
-          const outside =
-            e.clientX < r.left ||
-            e.clientX > r.right ||
-            e.clientY < r.top ||
-            e.clientY > r.bottom;
-          if (secretDialogPressedOutsideRef.current && outside) {
-            closeSecretModal();
-          }
-          secretDialogPressedOutsideRef.current = false;
-        }}
+      <Dialog
+        open={revealedKey !== null}
         onClose={closeSecretModal}
-        className="m-auto w-[min(520px,calc(100dvw-2rem))] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-[var(--hira-ink)] shadow-xl backdrop:bg-[var(--hira-backdrop)]"
+        ariaLabelledBy="agent-secret-modal-title"
+        returnFocusTo={generateKeyButtonRef}
+        className="w-[min(520px,calc(100dvw-2rem))] p-6"
       >
         {revealedKey ? (
           <div className="space-y-4">
@@ -1699,28 +1584,29 @@ function SettingsInner() {
               >
                 {secretCopied ? "Done" : "Close without copying"}
               </Button>
-              <Button
-                type="button"
+              <CopyButton
                 variant="primary"
+                size="default"
                 autoFocus
-                onClick={() => void handleCopySecret()}
-              >
-                {secretCopied ? (
-                  <>
-                    <Check className="h-4 w-4" aria-hidden="true" />
-                    Copied key
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-4 w-4" aria-hidden="true" />
-                    Copy API key
-                  </>
-                )}
-              </Button>
+                value={revealedKey.plainKey}
+                label="Copy API key"
+                copiedLabel="Copied key"
+                copiedAnnouncement="Agent API key copied to clipboard."
+                resetMs={0}
+                copiedIconClassName="text-current"
+                onCopiedChange={(ok) => {
+                  if (ok) setSecretCopied(true);
+                }}
+                onCopyError={() =>
+                  setKeysError(
+                    "Clipboard access was blocked. Copy the key manually."
+                  )
+                }
+              />
             </div>
           </div>
         ) : null}
-      </dialog>
+      </Dialog>
     </div>
   );
 }

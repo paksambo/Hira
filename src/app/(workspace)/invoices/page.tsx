@@ -6,8 +6,6 @@ import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowUpRight,
-  Check,
-  Copy,
   FileText,
   Lock,
   Plus,
@@ -16,6 +14,7 @@ import {
 } from "lucide-react";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Input } from "@/components/ui/input";
 import { TokenIcon } from "@/components/ui/token-icon";
 import { useWorkspace } from "@/components/workspace/workspace-context";
@@ -81,7 +80,6 @@ function InvoicesInner() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
   const tabRefs = useRef<Record<InvoiceTab, HTMLButtonElement | null>>({
     created: null,
     payables: null,
@@ -148,18 +146,6 @@ function InvoicesInner() {
   useEffect(() => {
     void fetchInvoices();
   }, [fetchInvoices]);
-
-  async function handleCopyLink(slug: string) {
-    try {
-      await navigator.clipboard.writeText(`${window.location.origin}/pay/${slug}`);
-      setCopiedSlug(slug);
-      setTimeout(() => {
-        setCopiedSlug((prev) => (prev === slug ? null : prev));
-      }, 1800);
-    } catch {
-      // Clipboard unavailable.
-    }
-  }
 
   const activeList = tab === "created" ? created : payables;
 
@@ -382,26 +368,14 @@ function InvoicesInner() {
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <Button
+                      <CopyButton
                         variant="outline"
                         size="sm"
-                        onClick={() => void handleCopyLink(inv.slug)}
-                      >
-                        {copiedSlug === inv.slug ? (
-                          <>
-                            <Check
-                              className="h-3.5 w-3.5 text-[var(--hira-accent)]"
-                              aria-hidden="true"
-                            />
-                            Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                            Copy link
-                          </>
-                        )}
-                      </Button>
+                        getValue={() => `${window.location.origin}/pay/${inv.slug}`}
+                        label="Copy link"
+                        copiedLabel="Copied"
+                        copiedAnnouncement={`Payment link for ${inv.title} copied to clipboard.`}
+                      />
 
                       <Link
                         href={`/pay/${inv.slug}`}

@@ -192,46 +192,60 @@ export default function TransactionsPage() {
       {/* Filters */}
       <div className="flex flex-col gap-3 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          {(["ALL", "SENT", "RECEIVED"] as const).map((dir) => (
-            <button
-              key={dir}
-              type="button"
-              onClick={() => setDirectionFilter(dir)}
-              className={cn(
-                "min-h-11 rounded-[var(--hira-radius-pill)] px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-                directionFilter === dir
-                  ? "bg-[var(--hira-cta-bg)] text-[var(--hira-cta-text)]"
-                  : "bg-[var(--hira-subtle)] text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
-              )}
-            >
-              {dir === "ALL" ? "All" : dir === "SENT" ? "Sent" : "Received"}
-            </button>
-          ))}
+          <div
+            role="group"
+            aria-label="Filter by direction"
+            className="flex flex-wrap items-center gap-2"
+          >
+            {(["ALL", "SENT", "RECEIVED"] as const).map((dir) => (
+              <button
+                key={dir}
+                type="button"
+                aria-pressed={directionFilter === dir}
+                onClick={() => setDirectionFilter(dir)}
+                className={cn(
+                  "min-h-11 rounded-[var(--hira-radius-pill)] px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                  directionFilter === dir
+                    ? "bg-[var(--hira-cta-bg)] text-[var(--hira-cta-text)]"
+                    : "bg-[var(--hira-subtle)] text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                )}
+              >
+                {dir === "ALL" ? "All" : dir === "SENT" ? "Sent" : "Received"}
+              </button>
+            ))}
+          </div>
 
           <span
             className="mx-1 hidden h-4 w-px bg-[var(--hira-border)] sm:inline-block"
             aria-hidden="true"
           />
 
-          {(["ALL", "COMPLETED", "ACTIVE", "FAILED"] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={cn(
-                "min-h-11 rounded-[var(--hira-radius-pill)] px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-                statusFilter === st
-                  ? "border border-[var(--hira-ink)] bg-[var(--hira-surface)] text-[var(--hira-ink)]"
-                  : "text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)]"
-              )}
-            >
-              {st === "ALL"
-                ? "Any status"
-                : st === "ACTIVE"
-                  ? "In progress"
-                  : st.charAt(0) + st.slice(1).toLowerCase()}
-            </button>
-          ))}
+          <div
+            role="group"
+            aria-label="Filter by status"
+            className="flex flex-wrap items-center gap-2"
+          >
+            {(["ALL", "COMPLETED", "ACTIVE", "FAILED"] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                aria-pressed={statusFilter === st}
+                onClick={() => setStatusFilter(st)}
+                className={cn(
+                  "min-h-11 rounded-[var(--hira-radius-pill)] px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                  statusFilter === st
+                    ? "border border-[var(--hira-ink)] bg-[var(--hira-surface)] text-[var(--hira-ink)]"
+                    : "text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)]"
+                )}
+              >
+                {st === "ALL"
+                  ? "Any status"
+                  : st === "ACTIVE"
+                    ? "In progress"
+                    : st.charAt(0) + st.slice(1).toLowerCase()}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="relative w-full lg:max-w-xs">
@@ -285,181 +299,321 @@ export default function TransactionsPage() {
           </div>
         </div>
       ) : (
-        <div
-          tabIndex={0}
-          role="region"
-          aria-labelledby="tx-table-title"
-          className="overflow-x-auto rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)]"
-        >
-          <table className="w-full border-collapse text-left text-sm max-md:block">
-            <caption className="visually-hidden">
-              Transaction settlement history and PDF receipts
-            </caption>
-            <thead className="sticky top-0 z-10 border-b border-[var(--hira-border)] bg-[var(--hira-canvas)] text-xs font-semibold uppercase tracking-wide text-[var(--hira-ink-secondary)] max-md:hidden">
-              <tr>
-                <th scope="col" className="px-4 py-3.5">
-                  Reference
-                </th>
-                <th scope="col" className="px-4 py-3.5">
-                  Amount
-                </th>
-                <th scope="col" className="px-4 py-3.5">
-                  Route
-                </th>
-                <th scope="col" className="px-4 py-3.5">
-                  Status
-                </th>
-                <th scope="col" className="px-4 py-3.5 text-right">
-                  Audit &amp; receipt
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--hira-border)] max-md:block">
-              {filtered.map((tx) => {
-                const sourceChain = getChainConfig(tx.sourceChainId);
-                const targetChain = getChainConfig(tx.invoice.targetChainId);
-                const targetFormatted = formatTokenAmount(
-                  tx.milestone.amountUnits,
-                  tx.invoice.targetTokenDecimals,
-                  6
-                );
-                const sourceFormatted = formatTokenAmount(
-                  tx.sourceAmountUnits,
-                  tx.sourceTokenDecimals,
-                  6
-                );
+        <>
+          {/* Mobile semantic card list (preserves native table semantics on desktop without display:block overrides) */}
+          <ul
+            aria-label="Transaction settlement history"
+            className="divide-y divide-[var(--hira-border)] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] md:hidden"
+          >
+            {filtered.map((tx) => {
+              const sourceChain = getChainConfig(tx.sourceChainId);
+              const targetChain = getChainConfig(tx.invoice.targetChainId);
+              const targetFormatted = formatTokenAmount(
+                tx.milestone.amountUnits,
+                tx.invoice.targetTokenDecimals,
+                6
+              );
+              const sourceFormatted = formatTokenAmount(
+                tx.sourceAmountUnits,
+                tx.sourceTokenDecimals,
+                6
+              );
 
-                return (
-                  <tr
-                    key={tx.id}
-                    className="transition-colors hover:bg-[var(--hira-canvas)]/60 max-md:block max-md:p-4"
-                  >
-                    <th
-                      scope="row"
-                      className="px-4 py-3.5 font-normal max-md:block max-md:px-0 max-md:py-1.5"
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <span
-                          className={cn(
-                            "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border",
-                            tx.direction === "RECEIVED"
-                              ? "border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] text-[var(--hira-status-paid-fg)]"
-                              : "border-[var(--hira-border)] bg-[var(--hira-subtle)] text-[var(--hira-ink)]"
-                          )}
+              return (
+                <li key={tx.id}>
+                  <article className="space-y-3 p-4">
+                    <div className="flex items-start gap-2.5">
+                      <span
+                        className={cn(
+                          "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border",
+                          tx.direction === "RECEIVED"
+                            ? "border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] text-[var(--hira-status-paid-fg)]"
+                            : "border-[var(--hira-border)] bg-[var(--hira-subtle)] text-[var(--hira-ink)]"
+                        )}
+                      >
+                        {tx.direction === "RECEIVED" ? (
+                          <ArrowDownLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          href={`/pay/${tx.invoice.slug}`}
+                          className="block truncate text-sm font-medium text-[var(--hira-ink)] hover:underline"
                         >
-                          {tx.direction === "RECEIVED" ? (
-                            <ArrowDownLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                          ) : (
-                            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                        </span>
-                        <div className="min-w-0 max-w-[260px]">
-                          <Link
-                            href={`/pay/${tx.invoice.slug}`}
-                            className="block truncate font-medium text-[var(--hira-ink)] hover:underline"
+                          {tx.invoice.title}
+                        </Link>
+                        <p className="text-xs text-[var(--hira-ink-secondary)]">
+                          {tx.direction === "RECEIVED" ? "Received" : "Sent"} ·{" "}
+                          {tx.milestone.title}
+                        </p>
+                        <p className="tabular-money text-xs text-[var(--hira-ink-muted)]">
+                          {new Date(tx.createdAt).toLocaleDateString("en-US", {
+                            year: "numeric",
+                            month: "short",
+                            day: "numeric",
+                          })}
+                        </p>
+                      </div>
+                    </div>
+
+                    <dl className="space-y-1.5 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <dt className="font-medium text-[var(--hira-ink-muted)]">
+                          Amount
+                        </dt>
+                        <dd className="text-right">
+                          <span className="tabular-money inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--hira-ink)]">
+                            <TokenIcon
+                              symbol={tx.invoice.targetTokenSymbol}
+                              size={16}
+                            />
+                            {targetFormatted} {tx.invoice.targetTokenSymbol}
+                          </span>
+                          <span className="tabular-money mt-0.5 flex items-center justify-end gap-1 text-xs text-[var(--hira-ink-muted)]">
+                            <span>Paid</span>
+                            <TokenIcon symbol={tx.sourceTokenSymbol} size={13} />
+                            <span>
+                              {sourceFormatted} {tx.sourceTokenSymbol}
+                            </span>
+                          </span>
+                        </dd>
+                      </div>
+
+                      <div className="flex items-start justify-between gap-2">
+                        <dt className="font-medium text-[var(--hira-ink-muted)]">
+                          Route
+                        </dt>
+                        <dd className="text-right">
+                          <span className="text-[var(--hira-ink)]">
+                            {sourceChain?.shortName ?? tx.sourceChainId} to{" "}
+                            {targetChain?.shortName ?? tx.invoice.targetChainId}
+                          </span>
+                          <span className="block text-[var(--hira-ink-muted)]">
+                            {formatRouteFeeText(tx.platformFeeBps, tx.lifiTool)}
+                          </span>
+                        </dd>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="font-medium text-[var(--hira-ink-muted)]">
+                          Status
+                        </dt>
+                        <dd>
+                          <AttemptBadge status={tx.status} />
+                        </dd>
+                      </div>
+                    </dl>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {tx.sourceExplorerUrl ? (
+                        <a
+                          href={tx.sourceExplorerUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="tabular-money inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] px-3 py-1.5 text-xs text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+                          title={tx.sourceTxHash}
+                        >
+                          {shortenHash(tx.sourceTxHash)}
+                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                        </a>
+                      ) : null}
+
+                      {tx.destExplorerUrl ? (
+                        <a
+                          href={tx.destExplorerUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] px-3 py-1.5 text-xs text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+                        >
+                          Destination tx
+                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                        </a>
+                      ) : null}
+
+                      {tx.status === "COMPLETED" ? (
+                        <a
+                          href={`/api/receipt/${encodeURIComponent(tx.id)}?slug=${encodeURIComponent(tx.invoice.slug)}`}
+                          aria-label={`Download PDF receipt for ${tx.invoice.title}`}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
+                        >
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                          Receipt PDF
+                        </a>
+                      ) : null}
+                    </div>
+                  </article>
+                </li>
+              );
+            })}
+          </ul>
+
+          {/* Desktop semantic table */}
+          <div
+            tabIndex={0}
+            role="region"
+            aria-labelledby="tx-table-title"
+            className="hidden overflow-x-auto rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] md:block"
+          >
+            <table className="w-full border-collapse text-left text-sm">
+              <caption className="visually-hidden">
+                Transaction settlement history and PDF receipts
+              </caption>
+              <thead className="sticky top-0 z-10 border-b border-[var(--hira-border)] bg-[var(--hira-canvas)] text-xs font-semibold uppercase tracking-wide text-[var(--hira-ink-secondary)]">
+                <tr>
+                  <th scope="col" className="px-4 py-3.5">
+                    Reference
+                  </th>
+                  <th scope="col" className="px-4 py-3.5">
+                    Amount
+                  </th>
+                  <th scope="col" className="px-4 py-3.5">
+                    Route
+                  </th>
+                  <th scope="col" className="px-4 py-3.5">
+                    Status
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 text-right">
+                    Audit &amp; receipt
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--hira-border)]">
+                {filtered.map((tx) => {
+                  const sourceChain = getChainConfig(tx.sourceChainId);
+                  const targetChain = getChainConfig(tx.invoice.targetChainId);
+                  const targetFormatted = formatTokenAmount(
+                    tx.milestone.amountUnits,
+                    tx.invoice.targetTokenDecimals,
+                    6
+                  );
+                  const sourceFormatted = formatTokenAmount(
+                    tx.sourceAmountUnits,
+                    tx.sourceTokenDecimals,
+                    6
+                  );
+
+                  return (
+                    <tr
+                      key={tx.id}
+                      className="transition-colors hover:bg-[var(--hira-canvas)]/60"
+                    >
+                      <th scope="row" className="px-4 py-3.5 font-normal">
+                        <div className="flex items-start gap-2.5">
+                          <span
+                            className={cn(
+                              "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border",
+                              tx.direction === "RECEIVED"
+                                ? "border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] text-[var(--hira-status-paid-fg)]"
+                                : "border-[var(--hira-border)] bg-[var(--hira-subtle)] text-[var(--hira-ink)]"
+                            )}
                           >
-                            {tx.invoice.title}
-                          </Link>
-                          <p className="text-xs text-[var(--hira-ink-secondary)]">
-                            {tx.direction === "RECEIVED" ? "Received" : "Sent"} ·{" "}
-                            {tx.milestone.title}
-                          </p>
-                          <p className="tabular-money text-xs text-[var(--hira-ink-muted)]">
-                            {new Date(tx.createdAt).toLocaleDateString("en-US", {
-                              year: "numeric",
-                              month: "short",
-                              day: "numeric",
-                            })}
-                          </p>
+                            {tx.direction === "RECEIVED" ? (
+                              <ArrowDownLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                            ) : (
+                              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                          </span>
+                          <div className="min-w-0 max-w-[260px]">
+                            <Link
+                              href={`/pay/${tx.invoice.slug}`}
+                              className="block truncate font-medium text-[var(--hira-ink)] hover:underline"
+                            >
+                              {tx.invoice.title}
+                            </Link>
+                            <p className="text-xs text-[var(--hira-ink-secondary)]">
+                              {tx.direction === "RECEIVED" ? "Received" : "Sent"} ·{" "}
+                              {tx.milestone.title}
+                            </p>
+                            <p className="tabular-money text-xs text-[var(--hira-ink-muted)]">
+                              {new Date(tx.createdAt).toLocaleDateString("en-US", {
+                                year: "numeric",
+                                month: "short",
+                                day: "numeric",
+                              })}
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                    </th>
+                      </th>
 
-                    <td className="px-4 py-3.5 align-top whitespace-nowrap max-md:block max-md:px-0 max-md:py-1.5">
-                      <span className="mr-2 text-xs font-medium text-[var(--hira-ink-muted)] md:hidden">
-                        Amount:
-                      </span>
-                      <span className="tabular-money inline-flex items-center gap-1.5 font-semibold text-[var(--hira-ink)]">
-                        <TokenIcon
-                          symbol={tx.invoice.targetTokenSymbol}
-                          size={16}
-                        />
-                        {targetFormatted} {tx.invoice.targetTokenSymbol}
-                      </span>
-                      <p className="tabular-money mt-0.5 flex items-center gap-1 text-xs text-[var(--hira-ink-muted)]">
-                        <span>Paid</span>
-                        <TokenIcon symbol={tx.sourceTokenSymbol} size={13} />
-                        <span>
-                          {sourceFormatted} {tx.sourceTokenSymbol}
+                      <td className="px-4 py-3.5 align-top whitespace-nowrap">
+                        <span className="tabular-money inline-flex items-center gap-1.5 font-semibold text-[var(--hira-ink)]">
+                          <TokenIcon
+                            symbol={tx.invoice.targetTokenSymbol}
+                            size={16}
+                          />
+                          {targetFormatted} {tx.invoice.targetTokenSymbol}
                         </span>
-                      </p>
-                    </td>
+                        <p className="tabular-money mt-0.5 flex items-center gap-1 text-xs text-[var(--hira-ink-muted)]">
+                          <span>Paid</span>
+                          <TokenIcon symbol={tx.sourceTokenSymbol} size={13} />
+                          <span>
+                            {sourceFormatted} {tx.sourceTokenSymbol}
+                          </span>
+                        </p>
+                      </td>
 
-                    <td className="px-4 py-3.5 align-top whitespace-nowrap text-xs text-[var(--hira-ink-secondary)] max-md:block max-md:px-0 max-md:py-1.5">
-                      <span className="mr-2 font-medium text-[var(--hira-ink-muted)] md:hidden">
-                        Route:
-                      </span>
-                      <span className="text-[var(--hira-ink)]">
-                        {sourceChain?.shortName ?? tx.sourceChainId} to{" "}
-                        {targetChain?.shortName ?? tx.invoice.targetChainId}
-                      </span>
-                      <p className="text-[var(--hira-ink-muted)]">
-                        {formatRouteFeeText(tx.platformFeeBps, tx.lifiTool)}
-                      </p>
-                    </td>
+                      <td className="px-4 py-3.5 align-top whitespace-nowrap text-xs text-[var(--hira-ink-secondary)]">
+                        <span className="text-[var(--hira-ink)]">
+                          {sourceChain?.shortName ?? tx.sourceChainId} to{" "}
+                          {targetChain?.shortName ?? tx.invoice.targetChainId}
+                        </span>
+                        <p className="text-[var(--hira-ink-muted)]">
+                          {formatRouteFeeText(tx.platformFeeBps, tx.lifiTool)}
+                        </p>
+                      </td>
 
-                    <td className="px-4 py-3.5 align-top max-md:block max-md:px-0 max-md:py-1.5">
-                      <span className="mr-2 text-xs font-medium text-[var(--hira-ink-muted)] md:hidden">
-                        Status:
-                      </span>
-                      <AttemptBadge status={tx.status} />
-                    </td>
+                      <td className="px-4 py-3.5 align-top">
+                        <AttemptBadge status={tx.status} />
+                      </td>
 
-                    <td className="px-4 py-3.5 align-top text-right max-md:block max-md:px-0 max-md:pt-2 max-md:text-left">
-                      <div className="flex flex-wrap items-center justify-end gap-2 max-md:justify-start">
-                        {tx.sourceExplorerUrl ? (
-                          <a
-                            href={tx.sourceExplorerUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="tabular-money inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] px-3 py-1.5 text-xs text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
-                            title={tx.sourceTxHash}
-                          >
-                            {shortenHash(tx.sourceTxHash)}
-                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                          </a>
-                        ) : null}
+                      <td className="px-4 py-3.5 align-top text-right">
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          {tx.sourceExplorerUrl ? (
+                            <a
+                              href={tx.sourceExplorerUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="tabular-money inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] px-3 py-1.5 text-xs text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+                              title={tx.sourceTxHash}
+                            >
+                              {shortenHash(tx.sourceTxHash)}
+                              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                            </a>
+                          ) : null}
 
-                        {tx.destExplorerUrl ? (
-                          <a
-                            href={tx.destExplorerUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] px-3 py-1.5 text-xs text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
-                          >
-                            Destination tx
-                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                          </a>
-                        ) : null}
+                          {tx.destExplorerUrl ? (
+                            <a
+                              href={tx.destExplorerUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] px-3 py-1.5 text-xs text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
+                            >
+                              Destination tx
+                              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                            </a>
+                          ) : null}
 
-                        {tx.status === "COMPLETED" ? (
-                          <a
-                            href={`/api/receipt/${encodeURIComponent(tx.id)}?slug=${encodeURIComponent(tx.invoice.slug)}`}
-                            aria-label={`Download PDF receipt for ${tx.invoice.title}`}
-                            className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
-                          >
-                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                            Receipt PDF
-                          </a>
-                        ) : null}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                          {tx.status === "COMPLETED" ? (
+                            <a
+                              href={`/api/receipt/${encodeURIComponent(tx.id)}?slug=${encodeURIComponent(tx.invoice.slug)}`}
+                              aria-label={`Download PDF receipt for ${tx.invoice.title}`}
+                              className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
+                            >
+                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                              Receipt PDF
+                            </a>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </div>
   );

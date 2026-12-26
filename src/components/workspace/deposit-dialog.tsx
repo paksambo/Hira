@@ -1,11 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
-  Check,
-  Copy,
   CreditCard,
   ExternalLink,
   KeyRound,
@@ -15,6 +13,8 @@ import {
 } from "lucide-react";
 import QRCode from "qrcode";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
+import { Dialog } from "@/components/ui/dialog";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { Select } from "@/components/ui/select";
 import { TokenIcon } from "@/components/ui/token-icon";
@@ -29,7 +29,11 @@ import {
 import { getTokensForChain } from "@/config/tokens";
 import { getNativeGasSymbol } from "@/lib/privy-wallet";
 
-export function DepositDialog() {
+export function DepositDialog({
+  returnFocusTo,
+}: {
+  returnFocusTo?: React.RefObject<HTMLElement | null>;
+} = {}) {
   const {
     user,
     depositOpen,
@@ -43,12 +47,8 @@ export function DepositDialog() {
     exportingKey,
   } = useWorkspace();
 
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const pressedOutsideRef = useRef(false);
-
   const [chainId, setChainId] = useState<SupportedChainId>(depositChainId);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
 
   const walletAddress = depositAddress ?? embeddedWalletAddress ?? user.walletAddress;
@@ -63,20 +63,10 @@ export function DepositDialog() {
 
   useEffect(() => {
     setChainId(depositChainId);
-  }, [depositChainId, depositOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (depositOpen && !dialog.open) {
+    if (depositOpen) {
       setCopyError(null);
-      setCopied(false);
-      dialog.showModal();
-    } else if (!depositOpen && dialog.open) {
-      dialog.close();
     }
-  }, [depositOpen]);
+  }, [depositChainId, depositOpen]);
 
   useEffect(() => {
     if (!depositOpen || !walletAddress) return;
@@ -102,61 +92,18 @@ export function DepositDialog() {
     };
   }, [depositOpen, walletAddress]);
 
-  function isPointerOutsideDialog(
-    event: React.PointerEvent<HTMLDialogElement>,
-    dialog: HTMLDialogElement
-  ): boolean {
-    const rect = dialog.getBoundingClientRect();
-    return (
-      event.clientX < rect.left ||
-      event.clientX > rect.right ||
-      event.clientY < rect.top ||
-      event.clientY > rect.bottom
-    );
-  }
-
-  // Fallback for browsers without native dialog closedby="any" support.
-  function handlePointerDown(event: React.PointerEvent<HTMLDialogElement>) {
-    const dialog = dialogRef.current;
-    if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
-    pressedOutsideRef.current = isPointerOutsideDialog(event, dialog);
-  }
-
-  function handlePointerUp(event: React.PointerEvent<HTMLDialogElement>) {
-    const dialog = dialogRef.current;
-    if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
-    if (pressedOutsideRef.current && isPointerOutsideDialog(event, dialog)) {
-      closeDeposit();
-    }
-    pressedOutsideRef.current = false;
-  }
-
-  async function handleCopyAddress() {
-    if (!walletAddress) return;
-    setCopyError(null);
-    try {
-      await navigator.clipboard.writeText(walletAddress);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopyError("Clipboard access was blocked by the browser.");
-    }
-  }
-
   async function handleBackupKey() {
     closeDeposit();
     await exportPrivateKey();
   }
 
   return (
-    <dialog
-      ref={dialogRef}
-      aria-labelledby="deposit-dialog-title"
-      {...({ closedby: "any" } as Record<string, string>)}
-      onPointerDown={handlePointerDown}
-      onPointerUp={handlePointerUp}
+    <Dialog
+      open={depositOpen}
       onClose={closeDeposit}
-      className="m-auto w-[min(540px,calc(100dvw-2rem))] rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-0 text-[var(--hira-ink)] shadow-xl"
+      ariaLabelledBy="deposit-dialog-title"
+      returnFocusTo={returnFocusTo}
+      className="w-[min(540px,calc(100dvw-2rem))] p-0"
     >
       <div className="flex items-center justify-between gap-3 border-b border-[var(--hira-border)] bg-[var(--hira-canvas)] px-6 py-4">
         <div className="flex items-center gap-2.5">
@@ -262,7 +209,7 @@ export function DepositDialog() {
                 href={getExplorerAddressUrl(chainId, walletAddress)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
+                className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] hover:underline"
               >
                 View on {selectedChain?.shortName ?? "explorer"}
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -274,26 +221,20 @@ export function DepositDialog() {
             <code className="tabular-money min-w-0 flex-1 break-all px-1 text-xs text-[var(--hira-ink)]">
               {walletAddress || "No wallet address connected yet."}
             </code>
-            <Button
-              type="button"
+            <CopyButton
               variant="emerald"
               size="sm"
               autoFocus
               disabled={!walletAddress}
-              onClick={() => void handleCopyAddress()}
-            >
-              {copied ? (
-                <>
-                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  Copied
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  Copy
-                </>
-              )}
-            </Button>
+              value={walletAddress ?? ""}
+              label="Copy"
+              copiedLabel="Copied"
+              copiedAnnouncement="Deposit wallet address copied to clipboard."
+              onCopiedChange={(ok) => {
+                if (ok) setCopyError(null);
+              }}
+              onCopyError={(msg) => setCopyError(msg)}
+            />
           </div>
         </div>
 
@@ -351,6 +292,6 @@ export function DepositDialog() {
           Deposits on unsupported networks cannot be recovered.
         </p>
       </div>
-    </dialog>
+    </Dialog>
   );
 }

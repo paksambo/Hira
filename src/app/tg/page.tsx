@@ -15,6 +15,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { HiraLogo } from "@/components/ui/hira-logo";
+import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 
 interface TelegramWebAppInstance {
@@ -89,6 +90,7 @@ function TelegramMiniAppInner() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
+      <SkipLink />
       <Script
         src="https://telegram.org/js/telegram-web-app.js"
         strategy="afterInteractive"
@@ -107,7 +109,11 @@ function TelegramMiniAppInner() {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-5 px-4 py-5">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-5 px-4 py-5"
+      >
         <section className="hira-vault rounded-[var(--hira-radius-card)] border p-5">
           <p className="text-xs font-medium text-[var(--hira-promo-accent)]">
             {inTelegram ? "Telegram Mini App connected" : "Hira mobile hub"}

@@ -7,10 +7,8 @@ import { usePrivy } from "@privy-io/react-auth";
 import {
   AlertCircle,
   ArrowRightLeft,
-  Check,
   CheckCircle2,
   Clock,
-  Copy,
   Download,
   ExternalLink,
   FileText,
@@ -36,6 +34,7 @@ import {
 import { useWalletAuthStatus } from "@/app/providers";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { PublicFooter } from "@/components/ui/public-footer";
 import { Select } from "@/components/ui/select";
@@ -154,47 +153,6 @@ interface QuoteErrorState {
 function shortenAddress(address: string): string {
   if (address.length < 12) return address;
   return `${address.slice(0, 6)}...${address.slice(-4)}`;
-}
-
-function CopyTextButton({
-  value,
-  label,
-}: {
-  value: string;
-  label: string;
-}) {
-  const [copied, setCopied] = useState(false);
-
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
-    }
-  }
-
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <button
-        type="button"
-        onClick={handleCopy}
-        aria-label={label}
-        className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)] cursor-pointer"
-      >
-        {copied ? (
-          <Check className="h-3.5 w-3.5 text-[var(--hira-accent)]" aria-hidden="true" />
-        ) : (
-          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-        )}
-        <span>{copied ? "Copied" : label}</span>
-      </button>
-      <span className="visually-hidden" role="status">
-        {copied ? `${label} copied` : ""}
-      </span>
-    </span>
-  );
 }
 
 function CheckoutShell({
@@ -985,7 +943,14 @@ function CheckoutInner({ slug }: { slug: string }) {
             {shortenAddress(invoice.recipientAddress)}
           </span>
         </span>
-        <CopyTextButton value={invoice.recipientAddress} label="Copy address" />
+        <CopyButton
+          variant="outline"
+          size="sm"
+          value={invoice.recipientAddress}
+          label="Copy address"
+          copiedLabel="Copied"
+          copiedAnnouncement="Recipient address copied to clipboard."
+        />
       </div>
 
       {/* Sequential Milestone Stepper */}
@@ -1119,14 +1084,22 @@ function CheckoutInner({ slug }: { slug: string }) {
                             {ms.handover.url}
                           </p>
                           <div className="flex flex-wrap items-center gap-2">
-                            <CopyTextButton
+                            <CopyButton
+                              variant="outline"
+                              size="sm"
                               value={ms.handover.url}
                               label="Copy URL"
+                              copiedLabel="Copied"
+                              copiedAnnouncement="Deliverable URL copied to clipboard."
                             />
                             {ms.handover.note ? (
-                              <CopyTextButton
+                              <CopyButton
+                                variant="outline"
+                                size="sm"
                                 value={ms.handover.note}
                                 label="Copy password / note"
+                                copiedLabel="Copied"
+                                copiedAnnouncement="Access note copied to clipboard."
                               />
                             ) : null}
                           </div>
@@ -1260,7 +1233,11 @@ function CheckoutInner({ slug }: { slug: string }) {
                     from outside Indonesia? Choose USDC, USDT, or DAI on any
                     supported network and Hira converts automatically.
                   </p>
-                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  <div
+                    role="group"
+                    aria-label="Quick payment asset selection"
+                    className="flex flex-wrap gap-2 pt-0.5"
+                  >
                     {(["USDC", "USDT", "IDRX"] as const).map((sym) => {
                       const match = availableSourceTokens.find(
                         (t) => t.symbol === sym
@@ -1273,6 +1250,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                         <button
                           key={sym}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => {
                             userPickedSourceTokenRef.current = true;
                             setQuote(null);
@@ -1280,7 +1258,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                             setFromTokenAddress(match.address);
                           }}
                           className={cn(
-                            "inline-flex min-h-9 items-center gap-1.5 rounded-[var(--hira-radius-pill)] border px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
+                            "inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-pill)] border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
                             active
                               ? "border-[var(--hira-cta-bg)] bg-[var(--hira-cta-bg)] text-[var(--hira-cta-text)]"
                               : "border-[var(--hira-accent-border)] bg-[var(--hira-surface)] text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
@@ -1434,12 +1412,20 @@ function CheckoutInner({ slug }: { slug: string }) {
               ) : quote ? (
                 <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
                   <div className="flex items-center justify-between gap-2 pb-3">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--hira-ink-secondary)]">
-                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                      {quoteExpired
-                        ? "Quote expired"
-                        : `Quote expires in ${secondsLeft}s`}
-                    </span>
+                    {quoteExpired ? (
+                      <span
+                        role="alert"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--hira-status-error-fg)]"
+                      >
+                        <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        Quote expired. Refresh to fetch a new rate.
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--hira-ink-secondary)]">
+                        <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        Quote expires in {secondsLeft}s
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => void fetchQuote()}

@@ -575,7 +575,7 @@ export default function OpportunitiesPage() {
                       value={searchInput}
                       onChange={(e) => setSearchInput(e.target.value)}
                       placeholder="Search titles, skills, or companies..."
-                      className="min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] py-2 pr-3.5 pl-10 text-base md:text-sm text-[var(--hira-ink)] placeholder:text-[var(--hira-ink-muted)] hover:border-[var(--hira-border-hover)]"
+                      className="min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-input-border)] bg-[var(--hira-canvas)] py-2 pr-3.5 pl-10 text-base md:text-sm text-[var(--hira-ink)] placeholder:text-[var(--hira-ink-muted)] hover:border-[var(--hira-input-border-hover)]"
                     />
                   </div>
 

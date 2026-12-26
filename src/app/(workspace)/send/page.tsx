@@ -7,10 +7,8 @@ import {
   AlertCircle,
   ArrowDownToLine,
   ArrowUpRight,
-  Check,
   CheckCircle2,
   Clock,
-  Copy,
   CreditCard,
   Download,
   ExternalLink,
@@ -37,6 +35,7 @@ import {
   useWriteContract,
 } from "wagmi";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { TokenIcon } from "@/components/ui/token-icon";
@@ -120,7 +119,6 @@ export default function ManageAssetsPage() {
 
   const [chainFilter, setChainFilter] = useState<"ALL" | SupportedChainId>("ALL");
   const [hideZeroBalances, setHideZeroBalances] = useState(false);
-  const [copiedWallet, setCopiedWallet] = useState(false);
 
   const defaultTransferNote =
     activeMode === "COMPANY" ? "Contractor payout" : "Wallet withdrawal";
@@ -787,17 +785,6 @@ export default function ManageAssetsPage() {
     }
   }
 
-  async function handleCopyWallet() {
-    if (!displayAddress) return;
-    try {
-      await navigator.clipboard.writeText(displayAddress);
-      setCopiedWallet(true);
-      window.setTimeout(() => setCopiedWallet(false), 1800);
-    } catch {
-      // Clipboard unavailable.
-    }
-  }
-
   function handleRefreshBalances() {
     void refetchPortfolio();
     void refetchNativeBalance();
@@ -863,23 +850,19 @@ export default function ManageAssetsPage() {
               </span>
 
               {displayAddress ? (
-                <button
-                  type="button"
-                  onClick={() => void handleCopyWallet()}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-3 py-1 text-xs text-[var(--hira-vault-muted)] transition-colors hover:text-[var(--hira-vault-fg)]"
+                <CopyButton
+                  variant="unstyled"
+                  value={displayAddress}
+                  aria-label={`Copy wallet address ${formatShortWallet(displayAddress)}`}
+                  copiedAnnouncement="Wallet address copied to clipboard."
+                  iconPosition="right"
+                  copiedIconClassName="text-[var(--hira-promo-accent)]"
+                  className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-3 py-1 text-xs text-[var(--hira-vault-muted)] transition-colors hover:text-[var(--hira-vault-fg)]"
                 >
                   <span className="tabular-money font-medium">
                     {formatShortWallet(displayAddress)}
                   </span>
-                  {copiedWallet ? (
-                    <Check
-                      className="h-3.5 w-3.5 text-[var(--hira-promo-accent)]"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                </button>
+                </CopyButton>
               ) : null}
 
               {displayAddress ? (
@@ -887,7 +870,7 @@ export default function ManageAssetsPage() {
                   href={getExplorerAddressUrl(activeGasChainId, displayAddress)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-9 items-center gap-1 rounded-[var(--hira-radius-pill)] px-2 text-xs text-[var(--hira-vault-muted)] hover:text-[var(--hira-vault-fg)] hover:underline"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-pill)] px-3 text-xs text-[var(--hira-vault-muted)] hover:text-[var(--hira-vault-fg)] hover:underline"
                 >
                   Explorer
                   <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -1019,9 +1002,9 @@ export default function ManageAssetsPage() {
               type="button"
               onClick={clearWalletActionError}
               aria-label="Dismiss wallet alert"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] hover:bg-black/5"
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-[6px] hover:bg-[var(--hira-status-error-border)]/30"
             >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         ) : null}
@@ -1324,7 +1307,7 @@ export default function ManageAssetsPage() {
                   <button
                     type="button"
                     onClick={handleConnect}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-[6px] bg-[var(--hira-surface)] px-2.5 font-semibold text-[var(--hira-ink)] hover:underline"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-[6px] bg-[var(--hira-surface)] px-3.5 font-semibold text-[var(--hira-ink)] hover:underline"
                   >
                     <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
                     Connect
@@ -1530,7 +1513,7 @@ export default function ManageAssetsPage() {
                         type="button"
                         disabled={selectedSourceHolding.balanceUnits <= 0n}
                         onClick={handleFillMax}
-                        className="tabular-money text-xs font-medium text-[var(--hira-accent-text)] hover:underline disabled:text-[var(--hira-ink-muted)] disabled:no-underline"
+                        className="tabular-money inline-flex min-h-11 items-center rounded-[6px] px-2 -mr-2 text-xs font-medium text-[var(--hira-accent-text)] hover:underline disabled:text-[var(--hira-ink-muted)] disabled:no-underline"
                       >
                         Avail:{" "}
                         {formatTokenAmount(
@@ -1645,12 +1628,20 @@ export default function ManageAssetsPage() {
                 <div className="space-y-3">
                   <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
                     <div className="flex items-center justify-between gap-2 pb-2.5 text-xs">
-                      <span className="inline-flex items-center gap-1.5 font-medium text-[var(--hira-ink-secondary)]">
-                        <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                        {quoteExpired
-                          ? "Quote expired"
-                          : `Quote expires in ${secondsLeft}s`}
-                      </span>
+                      {quoteExpired ? (
+                        <span
+                          role="alert"
+                          className="inline-flex items-center gap-1.5 font-semibold text-[var(--hira-status-error-fg)]"
+                        >
+                          <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          Quote expired. Refresh to fetch a new rate.
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--hira-ink-secondary)]">
+                          <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          Quote expires in {secondsLeft}s
+                        </span>
+                      )}
                       <button
                         type="button"
                         onClick={() => void fetchDirectQuote()}

@@ -5,10 +5,8 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowLeft,
-  Check,
   CheckCircle2,
   Clock,
-  Copy,
   Link2,
   Loader2,
   Lock,
@@ -18,6 +16,7 @@ import {
 } from "lucide-react";
 import { isAddress } from "viem";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -120,7 +119,6 @@ export default function NewInvoicePage() {
     slug: string;
     paymentUrl: string;
   } | null>(null);
-  const [copiedUrl, setCopiedUrl] = useState(false);
 
   const errorSummaryRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
@@ -247,19 +245,6 @@ export default function NewInvoicePage() {
       nextMs[id] = current;
       return { ...prev, milestones: nextMs };
     });
-  }
-
-  async function handleCopyPaymentUrl(url: string) {
-    try {
-      const fullUrl = url.startsWith("http")
-        ? url
-        : `${window.location.origin}${url}`;
-      await navigator.clipboard.writeText(fullUrl);
-      setCopiedUrl(true);
-      setTimeout(() => setCopiedUrl(false), 1800);
-    } catch {
-      // Clipboard unavailable.
-    }
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -476,7 +461,7 @@ export default function NewInvoicePage() {
         <div>
           <Link
             href="/invoices"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+            className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             Back to invoices
@@ -512,23 +497,18 @@ export default function NewInvoicePage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <Button
+              <CopyButton
                 variant="outline"
                 size="sm"
-                onClick={() => void handleCopyPaymentUrl(createdResult.paymentUrl)}
-              >
-                {copiedUrl ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-[var(--hira-accent)]" aria-hidden="true" />
-                    Copied link
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    Copy payment link
-                  </>
-                )}
-              </Button>
+                getValue={() =>
+                  createdResult.paymentUrl.startsWith("http")
+                    ? createdResult.paymentUrl
+                    : `${window.location.origin}${createdResult.paymentUrl}`
+                }
+                label="Copy payment link"
+                copiedLabel="Copied link"
+                copiedAnnouncement="Payment link copied to clipboard."
+              />
               <Link
                 href={`/pay/${createdResult.slug}`}
                 className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3.5 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"

@@ -7,8 +7,6 @@ import {
   ArrowDownToLine,
   ArrowLeftRight,
   Briefcase,
-  Check,
-  Copy,
   FilePlus2,
   FileText,
   KeyRound,
@@ -23,6 +21,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { CopyButton } from "@/components/ui/copy-button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
@@ -108,21 +107,9 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
     exportPrivateKey,
     exportingKey,
   } = useWorkspace();
-  const [copiedWallet, setCopiedWallet] = useState(false);
 
   const navGroups =
     activeMode === "TALENT" ? TALENT_NAV_GROUPS : COMPANY_NAV_GROUPS;
-
-  async function handleCopyWallet() {
-    if (!user.walletAddress) return;
-    try {
-      await navigator.clipboard.writeText(user.walletAddress);
-      setCopiedWallet(true);
-      setTimeout(() => setCopiedWallet(false), 1800);
-    } catch {
-      // Clipboard may be unavailable in non-secure contexts.
-    }
-  }
 
   function isItemActive(item: NavItem): boolean {
     if (item.matchPath === "/opportunities/new") {
@@ -251,12 +238,22 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
       <div className="border-t border-[var(--hira-border)] p-3 space-y-2.5">
         <div className="hira-vault rounded-[var(--hira-radius-control)] border p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={handleCopyWallet}
+            <CopyButton
+              variant="unstyled"
+              value={user.walletAddress ?? ""}
               disabled={!user.walletAddress}
               title={user.walletAddress || "Account address pending"}
-              className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-[6px] px-1.5 text-xs text-[var(--hira-vault-fg)] transition-colors hover:bg-[var(--hira-vault-surface)] disabled:cursor-default disabled:opacity-60"
+              aria-label={
+                user.walletAddress
+                  ? `Copy wallet address ${formatShortWallet(user.walletAddress)}`
+                  : "Account address pending"
+              }
+              copiedAnnouncement="Wallet address copied to clipboard."
+              icon={user.walletAddress ? "default" : "none"}
+              iconPosition="right"
+              iconClassName="h-3 w-3 text-[var(--hira-vault-muted)]"
+              copiedIconClassName="h-3 w-3 text-[var(--hira-promo-accent)]"
+              className="min-w-0 flex-1 rounded-[6px] px-1.5 text-xs text-[var(--hira-vault-fg)] transition-colors hover:bg-[var(--hira-vault-surface)]"
             >
               <Wallet
                 className="h-3.5 w-3.5 shrink-0 text-[var(--hira-promo-accent)]"
@@ -265,20 +262,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
               <span className="tabular-money truncate font-medium">
                 {formatShortWallet(user.walletAddress)}
               </span>
-              {user.walletAddress ? (
-                copiedWallet ? (
-                  <Check
-                    className="h-3 w-3 shrink-0 text-[var(--hira-promo-accent)]"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <Copy
-                    className="h-3 w-3 shrink-0 text-[var(--hira-vault-muted)]"
-                    aria-hidden="true"
-                  />
-                )
-              ) : null}
-            </button>
+            </CopyButton>
             <span className="shrink-0 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--hira-vault-muted)]">
               {isEmbeddedWallet ? "Built-in" : "External"}
             </span>
@@ -416,12 +400,18 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-dvh bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
       <SkipLink />
 
-      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-[240px] lg:flex-col lg:border-r lg:border-[var(--hira-border)] lg:bg-[var(--hira-surface)]">
+      <aside
+        inert={mobileOpen || undefined}
+        className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-[240px] lg:flex-col lg:border-r lg:border-[var(--hira-border)] lg:bg-[var(--hira-surface)]"
+      >
         <SidebarBody />
       </aside>
 
-      <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 lg:hidden">
-        <div className="flex items-center gap-2.5">
+      <header
+        inert={mobileOpen || undefined}
+        className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 sm:px-4 lg:hidden"
+      >
+        <div className="flex min-w-0 items-center gap-2">
           <button
             ref={openTriggerRef}
             type="button"
@@ -429,34 +419,41 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
             aria-expanded={mobileOpen}
             aria-controls="workspace-mobile-drawer"
             onClick={() => setMobileOpen(true)}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)] cursor-pointer"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)] cursor-pointer"
           >
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
           <Link
             href="/dashboard"
             aria-label="Hira dashboard"
-            className="inline-flex min-h-11 items-center"
+            className="inline-flex min-h-11 shrink-0 items-center"
           >
-            <HiraLogo size={24} />
+            <HiraLogo size={22} />
           </Link>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
+            aria-label="Deposit funds"
             onClick={() => openDeposit()}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-3 py-2 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)]"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-accent-bg)] px-2.5 py-2 text-xs font-semibold text-[var(--hira-accent-fg)] hover:bg-[var(--hira-accent-hover)] min-[390px]:px-3"
           >
-            <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
-            Deposit
+            <ArrowDownToLine className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="hidden min-[390px]:inline">Deposit</span>
           </button>
           <Link
             href={activeMode === "COMPANY" ? "/opportunities/new" : "/invoices/new"}
+            aria-label={
+              activeMode === "COMPANY" ? "Post opportunity" : "Create new invoice"
+            }
             className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-3 py-2 text-xs font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
           >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="sm:hidden">
+            <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-[420px]:hidden">
+              {activeMode === "COMPANY" ? "Post" : "New"}
+            </span>
+            <span className="hidden min-[420px]:inline sm:hidden">
               {activeMode === "COMPANY" ? "Post" : "New invoice"}
             </span>
             <span className="hidden sm:inline">
@@ -501,7 +498,10 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
         </div>
       ) : null}
 
-      <div className="flex min-h-dvh flex-col lg:pl-[240px]">
+      <div
+        inert={mobileOpen || undefined}
+        className="flex min-h-dvh flex-col lg:pl-[240px]"
+      >
         <main
           id="main-content"
           tabIndex={-1}
@@ -541,18 +541,18 @@ function WorkspaceShell({ children }: { children: React.ReactNode }) {
               >
                 Wallet &amp; security
               </Link>
-              <a
-                href="/skill.md"
+              <Link
+                href="/agent-spec"
                 className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
               >
                 AI agent spec
-              </a>
+              </Link>
             </nav>
           </div>
         </footer>
       </div>
 
-      <DepositDialog />
+      <DepositDialog returnFocusTo={openTriggerRef} />
     </div>
   );
 }

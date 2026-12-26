@@ -27,6 +27,7 @@ import {
 import { usePrivySession } from "@/app/providers";
 import { StatusBadge as BaseStatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { Input } from "@/components/ui/input";
 import { PublicFooter } from "@/components/ui/public-footer";
@@ -261,7 +262,6 @@ function OpportunityDetailInner({
   const [error, setError] = useState<string | null>(null);
 
   // Bounty Submit Work Modal state
-  const submitDialogRef = useRef<HTMLDialogElement>(null);
   const [submitOpen, setSubmitOpen] = useState(false);
   const [previewMode, setPreviewMode] = useState<"upload" | "link">("upload");
   const [watermarkResult, setWatermarkResult] =
@@ -280,7 +280,6 @@ function OpportunityDetailInner({
   const [submittingWork, setSubmittingWork] = useState(false);
   const [dragActive, setDragActive] = useState(false);
 
-  const submitOpenerRef = useRef<HTMLElement | null>(null);
   const submissionErrorRef = useRef<HTMLDivElement>(null);
   const previewLinkRef = useRef<HTMLInputElement>(null);
   const masterUrlRef = useRef<HTMLInputElement>(null);
@@ -298,8 +297,6 @@ function OpportunityDetailInner({
   const [actionError, setActionError] = useState<string | null>(null);
 
   // Contract Proposal Modal state
-  const proposalDialogRef = useRef<HTMLDialogElement>(null);
-  const proposalOpenerRef = useRef<HTMLElement | null>(null);
   const proposalErrorRef = useRef<HTMLDivElement>(null);
   const pitchRef = useRef<HTMLTextAreaElement>(null);
   const portfolioRef = useRef<HTMLInputElement>(null);
@@ -320,8 +317,6 @@ function OpportunityDetailInner({
   const [submittingProposal, setSubmittingProposal] = useState(false);
 
   // Company Hire & Set Milestones Modal state
-  const hireDialogRef = useRef<HTMLDialogElement>(null);
-  const hireOpenerRef = useRef<HTMLElement | null>(null);
   const hireErrorRef = useRef<HTMLDivElement>(null);
   const [hireTargetProposal, setHireTargetProposal] =
     useState<ProposalItem | null>(null);
@@ -397,40 +392,15 @@ function OpportunityDetailInner({
 
   function closeSubmitModal() {
     setSubmitOpen(false);
-    requestAnimationFrame(() => submitOpenerRef.current?.focus());
   }
 
   function closeProposalModal() {
     setProposalOpen(false);
-    requestAnimationFrame(() => proposalOpenerRef.current?.focus());
   }
 
   function closeHireModal() {
     setHireTargetProposal(null);
-    requestAnimationFrame(() => hireOpenerRef.current?.focus());
   }
-
-  // Sync native <dialog> modals cleanly
-  useEffect(() => {
-    const dialog = submitDialogRef.current;
-    if (!dialog) return;
-    if (submitOpen && !dialog.open) dialog.showModal();
-    else if (!submitOpen && dialog.open) dialog.close();
-  }, [submitOpen]);
-
-  useEffect(() => {
-    const dialog = proposalDialogRef.current;
-    if (!dialog) return;
-    if (proposalOpen && !dialog.open) dialog.showModal();
-    else if (!proposalOpen && dialog.open) dialog.close();
-  }, [proposalOpen]);
-
-  useEffect(() => {
-    const dialog = hireDialogRef.current;
-    if (!dialog) return;
-    if (hireTargetProposal && !dialog.open) dialog.showModal();
-    else if (!hireTargetProposal && dialog.open) dialog.close();
-  }, [hireTargetProposal]);
 
   // Compute live SHA-256 Proof-of-Authorship whenever preview + master URL are ready
   useEffect(() => {
@@ -764,7 +734,6 @@ function OpportunityDetailInner({
   }
 
   function openHireModal(proposal: ProposalItem) {
-    hireOpenerRef.current = document.activeElement as HTMLElement | null;
     setHireError(null);
 
     const opp = data?.opportunity;
@@ -1128,8 +1097,7 @@ function OpportunityDetailInner({
                   <Button
                     variant="primary"
                     size="lg"
-                    onClick={(e) => {
-                      submitOpenerRef.current = e.currentTarget;
+                    onClick={() => {
                       setSubmissionError(null);
                       setSubmissionFieldErrors({});
                       setSubmitOpen(true);
@@ -1142,8 +1110,7 @@ function OpportunityDetailInner({
                   <Button
                     variant="primary"
                     size="lg"
-                    onClick={(e) => {
-                      proposalOpenerRef.current = e.currentTarget;
+                    onClick={() => {
                       setProposalError(null);
                       setProposalFieldErrors({});
                       setProposalOpen(true);
@@ -1466,19 +1433,11 @@ function OpportunityDetailInner({
       </main>
 
       {/* Native <dialog>: Bounty Dual-Layer Submit Work Modal */}
-      <dialog
-        ref={submitDialogRef}
-        aria-labelledby="submit-work-title"
-        closedby="any"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) closeSubmitModal();
-        }}
-        onCancel={(e) => {
-          e.preventDefault();
-          closeSubmitModal();
-        }}
+      <Dialog
+        open={submitOpen}
         onClose={closeSubmitModal}
-        className="m-auto w-[min(94vw,620px)] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-[var(--hira-ink)] shadow-xl backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-[var(--hira-backdrop)]"
+        ariaLabelledBy="submit-work-title"
+        className="w-[min(94vw,620px)] p-6"
       >
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -1564,10 +1523,10 @@ function OpportunityDetailInner({
                     void handlePreviewFile(file);
                   }}
                   className={cn(
-                    "flex cursor-pointer flex-col items-center justify-center rounded-[var(--hira-radius-control)] border border-dashed p-5 text-center transition-colors",
+                    "flex cursor-pointer flex-col items-center justify-center rounded-[var(--hira-radius-control)] border border-dashed p-5 text-center transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-accent-text)]",
                     dragActive
                       ? "border-[var(--hira-accent)] bg-[var(--hira-accent-soft)]"
-                      : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[var(--hira-border-hover)]"
+                      : "border-[var(--hira-input-border)] bg-[var(--hira-surface)] hover:border-[var(--hira-input-border-hover)]"
                   )}
                 >
                   <ImagePlus
@@ -1702,7 +1661,6 @@ function OpportunityDetailInner({
                 ref={masterUrlRef}
                 id="bounty-master-url"
                 type="url"
-                autoFocus
                 required
                 value={masterUrl}
                 aria-invalid={submissionFieldErrors.masterUrl ? "true" : "false"}
@@ -1780,22 +1738,14 @@ function OpportunityDetailInner({
             </Button>
           </div>
         </form>
-      </dialog>
+      </Dialog>
 
       {/* Native <dialog>: Contract Send Proposal Modal */}
-      <dialog
-        ref={proposalDialogRef}
-        aria-labelledby="send-proposal-title"
-        closedby="any"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) closeProposalModal();
-        }}
-        onCancel={(e) => {
-          e.preventDefault();
-          closeProposalModal();
-        }}
+      <Dialog
+        open={proposalOpen}
         onClose={closeProposalModal}
-        className="m-auto w-[min(94vw,540px)] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-[var(--hira-ink)] shadow-xl backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-[var(--hira-backdrop)]"
+        ariaLabelledBy="send-proposal-title"
+        className="w-[min(94vw,540px)] p-6"
       >
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -2027,22 +1977,14 @@ function OpportunityDetailInner({
             </Button>
           </div>
         </form>
-      </dialog>
+      </Dialog>
 
       {/* Native <dialog>: Company Hire & Set Milestones Modal */}
-      <dialog
-        ref={hireDialogRef}
-        aria-labelledby="hire-milestones-title"
-        closedby="any"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) closeHireModal();
-        }}
-        onCancel={(e) => {
-          e.preventDefault();
-          closeHireModal();
-        }}
+      <Dialog
+        open={hireTargetProposal !== null}
         onClose={closeHireModal}
-        className="m-auto w-[min(94vw,600px)] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-[var(--hira-ink)] shadow-xl backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-[var(--hira-backdrop)]"
+        ariaLabelledBy="hire-milestones-title"
+        className="w-[min(94vw,600px)] p-6"
       >
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -2235,7 +2177,7 @@ function OpportunityDetailInner({
             </Button>
           </div>
         </form>
-      </dialog>
+      </Dialog>
       <PublicFooter maxWidth="6xl" />
     </div>
   );

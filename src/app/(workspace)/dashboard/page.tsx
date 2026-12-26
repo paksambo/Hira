@@ -7,9 +7,7 @@ import {
   ArrowDownToLine,
   ArrowUpRight,
   Bot,
-  Check,
   CheckCircle2,
-  Copy,
   CreditCard,
   FilePlus2,
   FileText,
@@ -25,6 +23,7 @@ import {
 } from "lucide-react";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { TokenIcon } from "@/components/ui/token-icon";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { getChainConfig } from "@/config/chains";
@@ -200,8 +199,6 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [oppLoading, setOppLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
-  const [copiedWallet, setCopiedWallet] = useState(false);
 
   const talentOppLoadedRef = useRef(false);
   const companyOppLoadedRef = useRef(false);
@@ -297,30 +294,6 @@ export default function DashboardPage() {
   useEffect(() => {
     void loadModeOpportunities(activeMode);
   }, [activeMode, loadModeOpportunities]);
-
-  async function handleCopyPayLink(slug: string) {
-    try {
-      const url = `${window.location.origin}/pay/${slug}`;
-      await navigator.clipboard.writeText(url);
-      setCopiedSlug(slug);
-      setTimeout(() => {
-        setCopiedSlug((prev) => (prev === slug ? null : prev));
-      }, 1800);
-    } catch {
-      // Clipboard unavailable.
-    }
-  }
-
-  async function handleCopyAddress() {
-    if (!user.walletAddress) return;
-    try {
-      await navigator.clipboard.writeText(user.walletAddress);
-      setCopiedWallet(true);
-      setTimeout(() => setCopiedWallet(false), 1800);
-    } catch {
-      // Clipboard unavailable.
-    }
-  }
 
   const talentMetrics = useMemo(() => {
     const userWalletLower = user.walletAddress?.toLowerCase() ?? "";
@@ -465,24 +438,24 @@ export default function DashboardPage() {
               </div>
 
               <div className="mt-1 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleCopyAddress()}
+                <CopyButton
+                  variant="unstyled"
+                  value={user.walletAddress ?? ""}
                   disabled={!user.walletAddress}
-                  className="inline-flex items-center gap-1.5 text-xs text-[var(--hira-vault-muted)] transition-colors hover:text-[var(--hira-vault-fg)]"
+                  aria-label={
+                    user.walletAddress
+                      ? `Copy wallet address ${formatShortWallet(user.walletAddress)}`
+                      : "Wallet address pending"
+                  }
+                  copiedAnnouncement="Wallet address copied to clipboard."
+                  iconPosition="right"
+                  copiedIconClassName="text-[var(--hira-promo-accent)]"
+                  className="-ml-1.5 rounded-[6px] px-1.5 text-xs text-[var(--hira-vault-muted)] transition-colors hover:bg-[var(--hira-vault-surface)] hover:text-[var(--hira-vault-fg)]"
                 >
                   <span className="tabular-money font-medium">
                     {formatShortWallet(user.walletAddress)}
                   </span>
-                  {copiedWallet ? (
-                    <Check
-                      className="h-3.5 w-3.5 text-[var(--hira-promo-accent)]"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                </button>
+                </CopyButton>
               </div>
             </div>
           </div>
@@ -575,9 +548,9 @@ export default function DashboardPage() {
               type="button"
               onClick={clearWalletActionError}
               aria-label="Dismiss wallet message"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] hover:bg-black/5"
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-[6px] hover:bg-[var(--hira-status-error-border)]/30"
             >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         ) : null}
@@ -742,26 +715,14 @@ export default function DashboardPage() {
                             )}{" "}
                             {inv.targetTokenSymbol}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyPayLink(inv.slug)}
-                            className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)] cursor-pointer"
-                          >
-                            {copiedSlug === inv.slug ? (
-                              <>
-                                <Check
-                                  className="h-3.5 w-3.5 text-[var(--hira-accent)]"
-                                  aria-hidden="true"
-                                />
-                                Copied
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                                Copy link
-                              </>
-                            )}
-                          </button>
+                          <CopyButton
+                            variant="outline"
+                            size="sm"
+                            getValue={() => `${window.location.origin}/pay/${inv.slug}`}
+                            label="Copy link"
+                            copiedLabel="Copied"
+                            copiedAnnouncement={`Payment link for ${inv.title} copied to clipboard.`}
+                          />
                         </div>
                       </li>
                     );

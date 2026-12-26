@@ -11,6 +11,8 @@
   --hira-subtle: #EAECE9;
   --hira-border: #DCE0DC;
   --hira-border-hover: #A9B1AB;
+  --hira-input-border: #76807B;
+  --hira-input-border-hover: #525C57;
   --hira-indicator-idle: #C5CCC7;
   --hira-backdrop: rgb(11 13 14 / 0.48);
 
@@ -43,7 +45,7 @@
   --hira-status-pending-bg: #FEF7E6;
   --hira-status-pending-fg: #92400E;
   --hira-status-pending-border: #F5D487;
-  --hira-status-pending-bar: #D97706;
+  --hira-status-pending-bar: #B45309;
   --hira-status-error-bg: #FEF1F1;
   --hira-status-error-fg: #991B1B;
   --hira-status-error-border: #F8C4C4;
@@ -101,7 +103,7 @@
   --destructive: #DC2626;
   --destructive-foreground: #FFFFFF;
   --border: var(--hira-border);
-  --input: var(--hira-border);
+  --input: var(--hira-input-border);
   --ring: var(--hira-accent-text);
   --radius: 0.5625rem;
 }
@@ -119,6 +121,8 @@
   --hira-subtle: #181D1D;
   --hira-border: #252C2B;
   --hira-border-hover: #3D4947;
+  --hira-input-border: #606E6B;
+  --hira-input-border-hover: #7E8E8A;
   --hira-indicator-idle: #475250;
   --hira-backdrop: rgb(0 0 0 / 0.72);
 
@@ -173,7 +177,7 @@
   --hira-scrollbar-thumb: #323C3A;
   --hira-shadow-card: 0 1px 2px rgb(0 0 0 / 0.25), 0 4px 14px rgb(0 0 0 / 0.22);
   --hira-shadow-card-hover: 0 4px 10px rgb(0 0 0 / 0.35), 0 12px 28px rgb(0 0 0 / 0.3);
-  --destructive: #EF4444;
+  --destructive: #C51E1E;
   --destructive-foreground: #FAFAFA;
 }
 
@@ -404,27 +408,25 @@
     scroll-behavior: auto;
   }
 
-  *,
-  *::before,
-  *::after {
-    transition-duration: 0.01ms !important;
-    transition-delay: 0ms !important;
+  dialog:modal,
+  dialog::backdrop {
+    transition-duration: 100ms;
   }
 
   .hira-bento-item {
-    animation: none !important;
+    animation: none;
   }
 
   .hira-card-interactive:hover {
-    transform: none !important;
+    transform: none;
   }
 
   .animate-pulse {
-    animation: none !important;
+    animation: none;
     opacity: 0.72;
   }
 
   .animate-spin {
-    animation: none !important;
+    animation-duration: 4s;
   }
 }
