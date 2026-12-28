@@ -36,41 +36,41 @@ export function PublicFooter({ maxWidth = "5xl" }: PublicFooterProps) {
 
         <nav
           aria-label="Footer"
-          className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-medium text-[var(--hira-ink-secondary)]"
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-[var(--hira-ink-secondary)]"
         >
           <Link
             href="/opportunities"
-            className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center px-2 hover:text-[var(--hira-ink)] hover:underline"
           >
             Opportunities
           </Link>
           <Link
             href="/help"
-            className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center px-2 hover:text-[var(--hira-ink)] hover:underline"
           >
             Help
           </Link>
           <Link
             href="/terms"
-            className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center px-2 hover:text-[var(--hira-ink)] hover:underline"
           >
             Terms
           </Link>
           <Link
             href="/privacy"
-            className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center px-2 hover:text-[var(--hira-ink)] hover:underline"
           >
             Privacy
           </Link>
           <Link
             href="/agent-spec"
-            className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center px-2 hover:text-[var(--hira-ink)] hover:underline"
           >
             AI agent spec
           </Link>
           <Link
             href="/auth"
-            className="inline-flex min-h-11 items-center hover:text-[var(--hira-ink)] hover:underline"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center px-2 hover:text-[var(--hira-ink)] hover:underline"
           >
             Sign in
           </Link>

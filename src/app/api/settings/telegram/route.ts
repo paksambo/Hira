@@ -66,3 +66,43 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export async function DELETE(request: Request) {
+  try {
+    const user = await getOrCreateAuthenticatedUser(request);
+    const rate = await checkDistributedRateLimit({
+      key: `settings-telegram-disconnect:${user.id}`,
+      limit: 10,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate);
+    }
+
+    const db = getDb();
+    await db
+      .update(users)
+      .set({
+        telegramChatId: null,
+        telegramLinkToken: null,
+        telegramLinkTokenExpiresAt: null,
+      })
+      .where(eq(users.id, user.id));
+
+    return NextResponse.json(
+      { connected: false },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    return NextResponse.json(
+      { error: "Unable to disconnect Telegram notifications." },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+}

@@ -569,6 +569,7 @@ function InvoicesInner() {
       <Dialog
         open={cancelTarget !== null}
         onClose={closeCancelDialog}
+        closedBy={cancelling ? "none" : "any"}
         ariaLabelledBy="cancel-invoice-title"
         className="w-[min(94vw,460px)] p-6"
       >

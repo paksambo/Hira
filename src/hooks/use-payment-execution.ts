@@ -101,15 +101,18 @@ export function usePaymentExecution({
   const requestQuote = useCallback(
     async (
       body: Record<string, unknown>,
-      fallbackErrorMessage: string
+      fallbackErrorMessage: string,
+      options?: { preserveQuote?: boolean }
     ): Promise<QuotePayload | null> => {
       quoteAbortRef.current?.abort();
       const controller = new AbortController();
       quoteAbortRef.current = controller;
       const requestId = ++quoteRequestIdRef.current;
 
-      setQuote(null);
-      setSecondsLeft(0);
+      if (!options?.preserveQuote) {
+        setQuote(null);
+        setSecondsLeft(0);
+      }
       setQuoting(true);
       setQuoteError(null);
 

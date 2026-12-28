@@ -467,7 +467,7 @@ function CheckoutInner({ slug }: { slug: string }) {
     return new Date(invoice.expiresAt).getTime() <= Date.now();
   }, [invoice]);
 
-  const fetchQuote = useCallback(async () => {
+  const fetchQuote = useCallback(async (preserveQuote = false) => {
     if (!invoice || !activeMilestone || activeMilestone.status !== "AWAITING_PAYMENT") {
       return;
     }
@@ -484,7 +484,8 @@ function CheckoutInner({ slug }: { slug: string }) {
         fromChainId,
         fromTokenAddress,
       },
-      "No quote is available for this network and asset pair. Try another network or stablecoin, or refresh the quote."
+      "No quote is available for this network and asset pair. Try another network or stablecoin, or refresh the quote.",
+      { preserveQuote }
     );
   }, [invoice, activeMilestone, address, fromChainId, fromTokenAddress, isExpired, requestQuote]);
 
@@ -778,7 +779,9 @@ function CheckoutInner({ slug }: { slug: string }) {
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <div>
-            <p className="font-semibold">Payment link unavailable</p>
+            <h1 className="font-display text-base font-semibold">
+              Payment link unavailable
+            </h1>
             <p className="mt-1">{invoiceError ?? "Invoice not found."}</p>
           </div>
         </div>
@@ -1216,7 +1219,15 @@ function CheckoutInner({ slug }: { slug: string }) {
                   <p className="leading-relaxed">
                     The recipient settles in IDRX (Indonesian Rupiah). Paying
                     from outside Indonesia? Choose USDC, USDT, or DAI on any
-                    supported network and Hira converts automatically.
+                    supported network and Hira converts automatically.{" "}
+                    <Link
+                      href="/help#idrx"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium underline"
+                    >
+                      How IDRX conversion works
+                    </Link>
                   </p>
                   <div
                     role="group"
@@ -1386,15 +1397,28 @@ function CheckoutInner({ slug }: { slug: string }) {
               ) : null}
 
               {/* Upfront Quote Breakdown + 45s Timer */}
-              {quoting ? (
-                <div className="flex items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-5 text-sm text-[var(--hira-ink-secondary)]">
+              {quoting && !quote ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-5 text-sm text-[var(--hira-ink-secondary)]"
+                >
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                   <span>Fetching live settlement quote...</span>
                 </div>
               ) : quote ? (
                 <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
                   <div className="flex items-center justify-between gap-2 pb-3">
-                    {quoteExpired ? (
+                    {quoting ? (
+                      <span
+                        role="status"
+                        aria-live="polite"
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--hira-ink-secondary)]"
+                      >
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                        Refreshing settlement quote...
+                      </span>
+                    ) : quoteExpired ? (
                       <span
                         role="alert"
                         className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--hira-status-error-fg)]"
@@ -1410,11 +1434,15 @@ function CheckoutInner({ slug }: { slug: string }) {
                     )}
                     <button
                       type="button"
-                      onClick={() => void fetchQuote()}
-                      className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] px-2 text-xs font-medium text-[var(--hira-ink)] hover:underline cursor-pointer"
+                      disabled={quoting}
+                      onClick={() => void fetchQuote(true)}
+                      className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] px-2 text-xs font-medium text-[var(--hira-ink)] hover:underline disabled:opacity-60 cursor-pointer"
                     >
-                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                      Refresh quote
+                      <RefreshCw
+                        className={cn("h-3 w-3", quoting && "animate-spin")}
+                        aria-hidden="true"
+                      />
+                      {quoting ? "Refreshing..." : "Refresh quote"}
                     </button>
                   </div>
 
@@ -1592,7 +1620,15 @@ function CheckoutInner({ slug }: { slug: string }) {
                             )}{" "}
                             {quote.fromToken.symbol}
                           </span>{" "}
-                          (one-time token permission, never unlimited).
+                          (one-time token permission, never unlimited).{" "}
+                          <Link
+                            href="/help#approvals"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-medium text-[var(--hira-ink)] underline"
+                          >
+                            How approvals work
+                          </Link>
                         </span>
                       </li>
                     ) : null}
@@ -1633,10 +1669,11 @@ function CheckoutInner({ slug }: { slug: string }) {
                   variant="primary"
                   size="lg"
                   className="w-full"
-                  onClick={() => void fetchQuote()}
+                  disabled={quoting}
+                  onClick={() => void fetchQuote(true)}
                 >
-                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                  Refresh quote
+                  <RefreshCw className={cn("h-4 w-4", quoting && "animate-spin")} aria-hidden="true" />
+                  {quoting ? "Refreshing quote..." : "Refresh quote"}
                 </Button>
               ) : null}
 

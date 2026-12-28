@@ -128,7 +128,7 @@ function TelegramMiniAppInner() {
         <div className="mx-auto flex max-w-lg items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-2.5">
             <HiraLogo size={24} priority />
-            <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-status-paid-fg)]">
+            <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-status-paid-fg)]">
               Mini App
             </span>
           </div>
@@ -246,12 +246,14 @@ function TelegramMiniAppInner() {
           </span>
           <ArrowRight className="h-4 w-4 text-[var(--hira-ink-muted)]" aria-hidden="true" />
         </Link>
+      </main>
 
-        <p className="mt-auto flex items-center justify-center gap-1.5 pt-2 text-center text-xs text-[var(--hira-ink-muted)]">
-          <ShieldCheck className="h-3.5 w-3.5 text-[var(--hira-accent)]" aria-hidden="true" />
+      <footer className="mx-auto w-full max-w-lg px-4 pb-5 pt-2">
+        <p className="flex items-center justify-center gap-1.5 text-center text-xs text-[var(--hira-ink-muted)]">
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[var(--hira-accent)]" aria-hidden="true" />
           Non-custodial settlement across Ethereum, Base, Arbitrum, Polygon, and BNB
         </p>
-      </main>
+      </footer>
     </div>
   );
 }

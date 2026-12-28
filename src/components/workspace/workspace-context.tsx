@@ -28,6 +28,10 @@ import {
   findPrivyEmbeddedEvmAddress,
   type WalletCandidate,
 } from "@/lib/privy-wallet";
+import {
+  readStoredWorkspaceMode,
+  writeStoredWorkspaceMode,
+} from "@/lib/workspace-mode";
 
 const VIEM_CHAIN_BY_ID = {
   1: mainnet,
@@ -74,26 +78,6 @@ export interface WorkspaceContextValue {
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
-const MODE_STORAGE_KEY = "hira_workspace_mode";
-
-function readStoredMode(): UserMode | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.sessionStorage.getItem(MODE_STORAGE_KEY);
-    return raw === "TALENT" || raw === "COMPANY" ? raw : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeStoredMode(mode: UserMode): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.setItem(MODE_STORAGE_KEY, mode);
-  } catch {
-    // Ignore storage quota / privacy mode errors.
-  }
-}
 
 function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -168,7 +152,7 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
       setDepositChainId(data.user.defaultPayoutChainId);
     }
     if (!modeInitializedRef.current) {
-      const stored = readStoredMode();
+      const stored = readStoredWorkspaceMode();
       setActiveModeState(stored ?? data.user.defaultMode);
       modeInitializedRef.current = true;
     }
@@ -208,7 +192,7 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
 
   const setActiveMode = useCallback((mode: UserMode) => {
     setActiveModeState(mode);
-    writeStoredMode(mode);
+    writeStoredWorkspaceMode(mode);
   }, []);
 
   const refreshUser = useCallback(async () => {
@@ -390,7 +374,9 @@ function WorkspaceProviderInner({ children }: { children: React.ReactNode }) {
             <div className="flex items-start gap-2.5 text-sm text-[var(--hira-status-error-fg)]">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <div>
-                <p className="font-semibold">Workspace could not load</p>
+                <h1 className="font-display text-base font-semibold">
+                  Workspace could not load
+                </h1>
                 <p className="mt-1 text-[var(--hira-ink-secondary)]">{error}</p>
               </div>
             </div>
@@ -463,14 +449,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           className="flex flex-1 items-center justify-center px-4"
         >
           <div className="hira-card max-w-md rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-sm text-[var(--hira-ink-secondary)]">
-            {process.env.NODE_ENV === "production" ? (
-              "Workspace sign-in is temporarily unavailable. Refresh the page or try again shortly."
-            ) : (
-              <>
-                Sign in requires Privy credentials in{" "}
-                <code className="font-mono text-xs">.env.local</code>.
-              </>
-            )}
+            <h1 className="font-display text-lg font-bold text-[var(--hira-ink)]">
+              Workspace sign-in unavailable
+            </h1>
+            <p className="mt-2">
+              {process.env.NODE_ENV === "production" ? (
+                "Workspace sign-in is temporarily unavailable. Refresh the page or try again shortly."
+              ) : (
+                <>
+                  Sign in requires Privy credentials in{" "}
+                  <code className="font-mono text-xs">.env.local</code>.
+                </>
+              )}
+            </p>
           </div>
         </main>
         <PublicFooter maxWidth="6xl" />

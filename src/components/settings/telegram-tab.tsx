@@ -33,6 +33,9 @@ export function SettingsTelegramTab({
 }: SettingsTelegramTabProps) {
   const [tgGenerating, setTgGenerating] = useState(false);
   const [tgChecking, setTgChecking] = useState(false);
+  const [tgDisconnecting, setTgDisconnecting] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [tgStatusMessage, setTgStatusMessage] = useState<string | null>(null);
   const [tgLink, setTgLink] = useState<TelegramLinkPayload | null>(null);
   const [tgError, setTgError] = useState<string | null>(null);
 
@@ -58,6 +61,8 @@ export function SettingsTelegramTab({
 
   async function handleGenerateTelegramLink() {
     setTgError(null);
+    setTgStatusMessage(null);
+    setConfirmDisconnect(false);
     setTgGenerating(true);
     try {
       const token = await getAccessToken();
@@ -84,6 +89,39 @@ export function SettingsTelegramTab({
       setTgError("Network error while generating Telegram link.");
     } finally {
       setTgGenerating(false);
+    }
+  }
+
+  async function handleDisconnectTelegram() {
+    setTgError(null);
+    setTgStatusMessage(null);
+    setTgDisconnecting(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        setTgError("Your session expired. Please sign in again.");
+        return;
+      }
+
+      const res = await fetch("/api/settings/telegram", {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        setTgError(data.error ?? "Unable to disconnect Telegram right now.");
+        return;
+      }
+
+      setTgLink(null);
+      setConfirmDisconnect(false);
+      await refreshUser();
+      setTgStatusMessage("Telegram alerts disconnected.");
+    } catch {
+      setTgError("Network error while disconnecting Telegram.");
+    } finally {
+      setTgDisconnecting(false);
     }
   }
 
@@ -141,11 +179,24 @@ export function SettingsTelegramTab({
             </div>
           ) : null}
 
+          {tgStatusMessage ? (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-3.5 py-3 text-sm text-[var(--hira-status-paid-fg)]"
+            >
+              <CheckCircle2
+                className="mt-0.5 h-4 w-4 shrink-0"
+                aria-hidden="true"
+              />
+              <span>{tgStatusMessage}</span>
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap items-center gap-3">
             <Button
               type="button"
               variant="primary"
-              disabled={tgGenerating}
+              disabled={tgGenerating || tgDisconnecting}
               onClick={handleGenerateTelegramLink}
             >
               {tgGenerating ? (
@@ -162,6 +213,21 @@ export function SettingsTelegramTab({
                 "Generate Telegram link"
               )}
             </Button>
+
+            {telegramConnected && !confirmDisconnect ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={tgGenerating || tgDisconnecting}
+                onClick={() => {
+                  setTgError(null);
+                  setTgStatusMessage(null);
+                  setConfirmDisconnect(true);
+                }}
+              >
+                Disconnect Telegram
+              </Button>
+            ) : null}
 
             {tgLink && !telegramConnected ? (
               <Button
@@ -184,6 +250,48 @@ export function SettingsTelegramTab({
               </Button>
             ) : null}
           </div>
+
+          {telegramConnected && confirmDisconnect ? (
+            <div
+              role="region"
+              aria-label="Confirm Telegram disconnect"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-3.5 text-xs text-[var(--hira-status-error-fg)]"
+            >
+              <span>
+                Stop sending settlement alerts to your linked Telegram chat?
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={tgDisconnecting}
+                  onClick={() => setConfirmDisconnect(false)}
+                >
+                  Keep connected
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={tgDisconnecting}
+                  onClick={() => void handleDisconnectTelegram()}
+                >
+                  {tgDisconnecting ? (
+                    <>
+                      <Loader2
+                        className="h-3.5 w-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                      Disconnecting...
+                    </>
+                  ) : (
+                    "Confirm disconnect"
+                  )}
+                </Button>
+              </div>
+            </div>
+          ) : null}
 
           {tgLink && !telegramConnected ? (
             <p role="status" className="text-xs text-[var(--hira-ink-muted)]">

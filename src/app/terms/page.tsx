@@ -3,7 +3,7 @@ import Link from "next/link";
 import { PublicDocShell } from "@/components/ui/public-doc-shell";
 
 export const metadata: Metadata = {
-  title: "Terms of Service | Hira",
+  title: "Terms of Service",
   description:
     "Terms of Service governing use of the Hira remote work workspace and non-custodial settlement software.",
 };
@@ -20,7 +20,7 @@ export default function TermsPage() {
         </p>
       </header>
 
-      <div className="mt-8 max-w-[68ch] space-y-7 text-sm leading-relaxed text-[var(--hira-ink-secondary)]">
+      <div className="mt-8 max-w-[58ch] space-y-7 text-sm leading-relaxed text-[var(--hira-ink-secondary)]">
         <section>
           <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
             1. Non-custodial software scope

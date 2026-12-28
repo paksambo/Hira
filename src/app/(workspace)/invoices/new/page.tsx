@@ -1351,12 +1351,24 @@ export default function NewInvoicePage() {
                           <Lock className="h-3.5 w-3.5 text-[var(--hira-accent)]" aria-hidden="true" />
                           Payment-gated handover (optional)
                         </span>
-                        <span className="text-[11px] text-[var(--hira-ink-muted)]">
+                        <span className="text-xs text-[var(--hira-ink-muted)]">
                           {ms.handoverUrl.trim() ? "Attached" : "Add link"}
                         </span>
                       </summary>
 
-                      <div className="grid grid-cols-1 gap-3 border-t border-[var(--hira-border)] pt-3 pb-2 sm:grid-cols-2">
+                      <p className="border-t border-[var(--hira-border)] pt-2.5 text-xs text-[var(--hira-ink-muted)]">
+                        Deliverable links stay encrypted until this milestone settles.{" "}
+                        <Link
+                          href="/help#handover"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-medium text-[var(--hira-ink-secondary)] underline hover:text-[var(--hira-ink)]"
+                        >
+                          How handover protection works
+                        </Link>
+                      </p>
+
+                      <div className="grid grid-cols-1 gap-3 pt-2.5 pb-2 sm:grid-cols-2">
                         <div>
                           <label
                             htmlFor={`ms-url-${ms.id}`}

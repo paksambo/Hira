@@ -13,7 +13,13 @@ import {
   isSupportedChainId,
   type SupportedChainId,
 } from "@/config/chains";
-import { getTokensForChain, type SupportedTokenSymbol } from "@/config/tokens";
+import {
+  getTokensForChain,
+  isRegionalToken,
+  type SupportedTokenSymbol,
+} from "@/config/tokens";
+import { useIdrxRate } from "@/hooks/use-idrx-rate";
+import { formatUsdApproxFromIdrxInput } from "@/lib/fx-format";
 import { formatCurrencyDisplay, parseTokenAmount } from "@/lib/money";
 import {
   resolveOpportunityDecimals,
@@ -82,6 +88,13 @@ export function ProposalSubmitDialog({
   }, [open, budgetMeta?.budgetChainId, budgetMeta?.budgetTokenSymbol]);
 
   const proposalAvailableTokens = getTokensForChain(proposalChainId);
+  const isProposalIdrx = isRegionalToken(proposalTokenSymbol);
+  const { idrxPerUsd: proposalIdrxPerUsd } = useIdrxRate(
+    open && isProposalIdrx
+  );
+  const proposalIdrxUsdApprox = isProposalIdrx
+    ? formatUsdApproxFromIdrxInput(proposedBudgetAmount, proposalIdrxPerUsd)
+    : null;
 
   async function handleSubmitProposal(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -193,7 +206,10 @@ export function ProposalSubmitDialog({
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (!submittingProposal) onClose();
+      }}
+      closedBy={submittingProposal ? "none" : "any"}
       ariaLabelledBy="send-proposal-title"
       className="w-[min(94vw,540px)] p-6"
     >
@@ -346,9 +362,14 @@ export function ProposalSubmitDialog({
                   }));
                 }
               }}
-              placeholder="1500"
+              placeholder={isProposalIdrx ? "10000000" : "1500"}
               className="tabular-money mt-1.5"
             />
+            {proposalIdrxUsdApprox ? (
+              <p className="tabular-money mt-1 text-xs text-[var(--hira-ink-muted)]">
+                Approx. {proposalIdrxUsdApprox} USD at live rate
+              </p>
+            ) : null}
             {proposalFieldErrors.proposedBudgetAmount ? (
               <p
                 id="proposal-budget-error"
@@ -639,7 +660,10 @@ export function HireMilestonesDialog({
   return (
     <Dialog
       open={proposal !== null}
-      onClose={onClose}
+      onClose={() => {
+        if (!hiringSubmitting) onClose();
+      }}
+      closedBy={hiringSubmitting ? "none" : "any"}
       ariaLabelledBy="hire-milestones-title"
       className="w-[min(94vw,600px)] p-6"
     >
@@ -795,7 +819,7 @@ export function HireMilestonesDialog({
                     {
                       id: `m-${Date.now()}`,
                       title: `Milestone ${prev.length + 1}`,
-                      amount: "250",
+                      amount: "",
                     },
                   ])
                 }
@@ -807,7 +831,19 @@ export function HireMilestonesDialog({
             ) : null}
           </div>
 
-          {hireMilestones.map((milestone, idx) => (
+          {hireMilestones.map((milestone, idx) => {
+            const titleMissing = milestone.title.trim().length === 0;
+            const amountInvalid = (() => {
+              const trimmed = milestone.amount.trim();
+              if (!trimmed) return Boolean(hireError);
+              try {
+                return parseTokenAmount(trimmed, hireDecimals) <= 0n;
+              } catch {
+                return true;
+              }
+            })();
+
+            return (
             <div
               key={milestone.id}
               className="flex flex-col gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-3 sm:flex-row sm:items-center"
@@ -817,6 +853,7 @@ export function HireMilestonesDialog({
               </span>
               <Input
                 aria-label={`Milestone ${idx + 1} title`}
+                aria-invalid={Boolean(hireError) && titleMissing ? "true" : "false"}
                 value={milestone.title}
                 onChange={(e) =>
                   setHireMilestones((prev) =>
@@ -830,6 +867,7 @@ export function HireMilestonesDialog({
               />
               <Input
                 aria-label={`Milestone ${idx + 1} amount`}
+                aria-invalid={amountInvalid ? "true" : "false"}
                 type="text"
                 inputMode="decimal"
                 value={milestone.amount}
@@ -840,7 +878,7 @@ export function HireMilestonesDialog({
                     )
                   )
                 }
-                placeholder="500"
+                placeholder={isRegionalToken(hireTokenSymbol) ? "5000000" : "500"}
                 className="tabular-money min-h-11 w-full text-base sm:w-28 md:text-sm"
               />
               {hireMilestones.length > 2 ? (
@@ -858,7 +896,8 @@ export function HireMilestonesDialog({
                 </button>
               ) : null}
             </div>
-          ))}
+            );
+          })}
         </div>
 
         <div className="flex items-center justify-end gap-3 border-t border-[var(--hira-border)] pt-4">

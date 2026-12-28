@@ -146,7 +146,7 @@ export default function HomePage() {
                     <span className="tabular-money block text-sm font-semibold text-[var(--hira-vault-fg)]">
                       400.00 USDC
                     </span>
-                    <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--hira-promo-accent)]">
+                    <span className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-[var(--hira-promo-accent)]">
                       <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                       Settled
                     </span>
@@ -157,7 +157,7 @@ export default function HomePage() {
                     <FileCheck2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     Deliverable unlocked
                   </span>
-                  <span className="tabular-money text-[11px] text-[var(--hira-vault-muted)]">
+                  <span className="tabular-money text-xs text-[var(--hira-vault-muted)]">
                     PDF receipt · SHA-256
                   </span>
                 </div>
@@ -177,7 +177,7 @@ export default function HomePage() {
                     <span className="tabular-money block text-sm font-semibold text-[var(--hira-vault-fg)]">
                       600.00 USDC
                     </span>
-                    <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--hira-vault-muted)]">
+                    <span className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-[var(--hira-vault-muted)]">
                       <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                       Locked
                     </span>
@@ -204,7 +204,7 @@ export default function HomePage() {
                 {(["USDC", "USDT", "DAI", "IDRX"] as const).map((sym) => (
                   <span
                     key={sym}
-                    className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--hira-vault-fg)]"
+                    className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-vault-fg)]"
                   >
                     <TokenIcon symbol={sym} size={14} />
                     {sym}

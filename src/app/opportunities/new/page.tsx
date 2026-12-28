@@ -32,6 +32,7 @@ import {
 import type { OpportunityCategory, UserMode } from "@/db/schema";
 import { useIdrxRate } from "@/hooks/use-idrx-rate";
 import { formatUsdApproxFromIdrxInput } from "@/lib/fx-format";
+import { readStoredWorkspaceMode } from "@/lib/workspace-mode";
 import { parseTokenAmount } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -59,12 +60,29 @@ function NewOpportunityShell({ children }: { children: React.ReactNode }) {
   );
 }
 
+const OPPORTUNITY_DRAFT_STORAGE_KEY = "hira_opportunity_draft_v1";
+
+interface OpportunityFormDraft {
+  jobType: NativeJobType;
+  category: OpportunityCategory;
+  title: string;
+  companyName: string;
+  description: string;
+  tagsRaw: string;
+  budgetAmount: string;
+  chainId: SupportedChainId;
+  tokenSymbol: SupportedTokenSymbol;
+  deadlineAt: string;
+  verifyFunds: boolean;
+}
+
 function NewOpportunityInner() {
   const router = useRouter();
   const { ready, authenticated, getAccessToken } = usePrivy();
 
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [userMode, setUserMode] = useState<UserMode | null>(null);
+  const [draftRestored, setDraftRestored] = useState(false);
 
   const [jobType, setJobType] = useState<NativeJobType>("BOUNTY");
   const [category, setCategory] = useState<OpportunityCategory>("TECH");
@@ -77,6 +95,123 @@ function NewOpportunityInner() {
   const [tokenSymbol, setTokenSymbol] = useState<SupportedTokenSymbol>("USDC");
   const [deadlineAt, setDeadlineAt] = useState("");
   const [verifyFunds, setVerifyFunds] = useState(true);
+
+  const draftLoadedRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(OPPORTUNITY_DRAFT_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<OpportunityFormDraft>;
+        const hasContent = Boolean(
+          parsed.title?.trim() ||
+            parsed.description?.trim() ||
+            parsed.budgetAmount?.trim() ||
+            parsed.tagsRaw?.trim()
+        );
+        if (hasContent) {
+          if (parsed.jobType === "BOUNTY" || parsed.jobType === "CONTRACT") {
+            setJobType(parsed.jobType);
+          }
+          if (parsed.category === "TECH" || parsed.category === "NON_TECH") {
+            setCategory(parsed.category);
+          }
+          if (typeof parsed.title === "string") setTitle(parsed.title);
+          if (typeof parsed.companyName === "string") setCompanyName(parsed.companyName);
+          if (typeof parsed.description === "string") setDescription(parsed.description);
+          if (typeof parsed.tagsRaw === "string") setTagsRaw(parsed.tagsRaw);
+          if (typeof parsed.budgetAmount === "string") setBudgetAmount(parsed.budgetAmount);
+          if (typeof parsed.chainId === "number") {
+            const tokens = getTokensForChain(parsed.chainId as SupportedChainId);
+            if (tokens.length > 0) {
+              setChainId(parsed.chainId as SupportedChainId);
+              if (
+                typeof parsed.tokenSymbol === "string" &&
+                tokens.some((t) => t.symbol === parsed.tokenSymbol)
+              ) {
+                setTokenSymbol(parsed.tokenSymbol as SupportedTokenSymbol);
+              }
+            }
+          }
+          if (typeof parsed.deadlineAt === "string") setDeadlineAt(parsed.deadlineAt);
+          if (typeof parsed.verifyFunds === "boolean") setVerifyFunds(parsed.verifyFunds);
+          setDraftRestored(true);
+        }
+      }
+    } catch {
+      // Ignore corrupt or unavailable sessionStorage.
+    } finally {
+      draftLoadedRef.current = true;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!draftLoadedRef.current) return;
+    try {
+      const hasContent = Boolean(
+        title.trim() ||
+          description.trim() ||
+          budgetAmount.trim() ||
+          tagsRaw.trim()
+      );
+      if (!hasContent) {
+        window.sessionStorage.removeItem(OPPORTUNITY_DRAFT_STORAGE_KEY);
+        return;
+      }
+      const draft: OpportunityFormDraft = {
+        jobType,
+        category,
+        title,
+        companyName,
+        description,
+        tagsRaw,
+        budgetAmount,
+        chainId,
+        tokenSymbol,
+        deadlineAt,
+        verifyFunds,
+      };
+      window.sessionStorage.setItem(
+        OPPORTUNITY_DRAFT_STORAGE_KEY,
+        JSON.stringify(draft)
+      );
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }, [
+    jobType,
+    category,
+    title,
+    companyName,
+    description,
+    tagsRaw,
+    budgetAmount,
+    chainId,
+    tokenSymbol,
+    deadlineAt,
+    verifyFunds,
+  ]);
+
+  function handleDiscardDraft() {
+    setJobType("BOUNTY");
+    setCategory("TECH");
+    setTitle("");
+    setDescription("");
+    setTagsRaw("");
+    setBudgetAmount("");
+    setChainId(8453);
+    setTokenSymbol("USDC");
+    setDeadlineAt("");
+    setVerifyFunds(true);
+    setFieldErrors({});
+    setFormError(null);
+    setDraftRestored(false);
+    try {
+      window.sessionStorage.removeItem(OPPORTUNITY_DRAFT_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -134,7 +269,7 @@ function NewOpportunityInner() {
           };
         };
         if (!cancelled && data.user) {
-          setUserMode(data.user.defaultMode);
+          setUserMode(readStoredWorkspaceMode() ?? data.user.defaultMode);
           if (data.user.displayName) {
             setCompanyName((prev) => prev || data.user!.displayName || "");
           }
@@ -155,60 +290,40 @@ function NewOpportunityInner() {
     setFormError(null);
     setFieldErrors({});
 
+    const nextErrors: {
+      companyName?: string;
+      title?: string;
+      description?: string;
+      budgetAmount?: string;
+      deadlineAt?: string;
+    } = {};
+
     if (companyName.trim().length < 2) {
-      const msg = "Enter your company or organization name.";
-      setFieldErrors({ companyName: msg });
-      setFormError(msg);
-      companyRef.current?.focus();
-      return;
+      nextErrors.companyName = "Enter your company or organization name.";
     }
     if (title.trim().length < 4) {
-      const msg = "Enter a clear opportunity title (at least 4 characters).";
-      setFieldErrors({ title: msg });
-      setFormError(msg);
-      titleRef.current?.focus();
-      return;
+      nextErrors.title = "Enter a clear opportunity title (at least 4 characters).";
     }
     if (description.trim().length < 20) {
-      const msg =
+      nextErrors.description =
         "Provide a clear brief and acceptance expectations (at least 20 characters).";
-      setFieldErrors({ description: msg });
-      setFormError(msg);
-      descriptionRef.current?.focus();
-      return;
     }
 
     const selectedToken = availableTokens.find((t) => t.symbol === tokenSymbol);
-    if (!selectedToken) {
-      setFormError("Select a supported settlement asset.");
-      requestAnimationFrame(() => formErrorRef.current?.focus());
-      return;
-    }
-
     const trimmedBudget = budgetAmount.trim();
-    if (!trimmedBudget) {
-      const msg = "Enter a reward or target budget amount.";
-      setFieldErrors({ budgetAmount: msg });
-      setFormError(msg);
-      budgetRef.current?.focus();
-      return;
-    }
-
-    try {
-      const units = parseTokenAmount(trimmedBudget, selectedToken.decimals);
-      if (units <= 0n) {
-        const msg = "Budget amount must be greater than zero.";
-        setFieldErrors({ budgetAmount: msg });
-        setFormError(msg);
-        budgetRef.current?.focus();
-        return;
+    if (!selectedToken) {
+      nextErrors.budgetAmount = "Select a supported settlement asset.";
+    } else if (!trimmedBudget) {
+      nextErrors.budgetAmount = "Enter a reward or target budget amount.";
+    } else {
+      try {
+        const units = parseTokenAmount(trimmedBudget, selectedToken.decimals);
+        if (units <= 0n) {
+          nextErrors.budgetAmount = "Budget amount must be greater than zero.";
+        }
+      } catch {
+        nextErrors.budgetAmount = `Enter a valid ${selectedToken.symbol} amount (up to ${selectedToken.decimals} decimals).`;
       }
-    } catch {
-      const msg = `Enter a valid ${selectedToken.symbol} amount (up to ${selectedToken.decimals} decimals).`;
-      setFieldErrors({ budgetAmount: msg });
-      setFormError(msg);
-      budgetRef.current?.focus();
-      return;
     }
 
     let serializedDeadline: string | undefined;
@@ -218,13 +333,27 @@ function NewOpportunityInner() {
         !Number.isFinite(localEndOfDay.getTime()) ||
         localEndOfDay.getTime() <= Date.now()
       ) {
-        const msg = "Deadline must be today or a future date.";
-        setFieldErrors({ deadlineAt: msg });
-        setFormError(msg);
-        deadlineRef.current?.focus();
-        return;
+        nextErrors.deadlineAt = "Deadline must be today or a future date.";
+      } else {
+        serializedDeadline = localEndOfDay.toISOString();
       }
-      serializedDeadline = localEndOfDay.toISOString();
+    }
+
+    const errorCount = Object.keys(nextErrors).length;
+    if (errorCount > 0) {
+      setFieldErrors(nextErrors);
+      setFormError(
+        errorCount === 1
+          ? (Object.values(nextErrors)[0] ?? "Check the highlighted field.")
+          : `Please fix the ${errorCount} highlighted fields below before publishing.`
+      );
+      if (nextErrors.companyName) companyRef.current?.focus();
+      else if (nextErrors.title) titleRef.current?.focus();
+      else if (nextErrors.description) descriptionRef.current?.focus();
+      else if (nextErrors.budgetAmount) budgetRef.current?.focus();
+      else if (nextErrors.deadlineAt) deadlineRef.current?.focus();
+      else requestAnimationFrame(() => formErrorRef.current?.focus());
+      return;
     }
 
     const tags = tagsRaw
@@ -275,6 +404,11 @@ function NewOpportunityInner() {
         return;
       }
 
+      try {
+        window.sessionStorage.removeItem(OPPORTUNITY_DRAFT_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors.
+      }
       router.push(`/opportunities/${data.opportunity.id}`);
     } catch {
       setFormError("Network error while publishing opportunity. Please try again.");
@@ -326,6 +460,22 @@ function NewOpportunityInner() {
         <p className="mt-1.5 text-sm text-[var(--hira-ink-secondary)]">
           Launch a bounty for preview-protected submissions or a contract for proposals and sequential milestones.
         </p>
+
+        {draftRestored ? (
+          <div
+            role="status"
+            className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2 text-xs text-[var(--hira-ink-secondary)]"
+          >
+            <span>Restored your unsaved opportunity draft from this session.</span>
+            <button
+              type="button"
+              onClick={handleDiscardDraft}
+              className="inline-flex min-h-11 cursor-pointer items-center font-medium text-[var(--hira-ink)] underline"
+            >
+              Discard draft
+            </button>
+          </div>
+        ) : null}
 
         {userMode === "TALENT" ? (
           <div className="mt-4 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-pending-border)] bg-[var(--hira-status-pending-bg)] px-3.5 py-2.5 text-xs text-[var(--hira-status-pending-fg)]">
@@ -791,14 +941,19 @@ export default function NewOpportunityPage() {
     return (
       <NewOpportunityShell>
         <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 text-sm text-[var(--hira-ink-secondary)]">
-          {process.env.NODE_ENV === "production" ? (
-            "Posting opportunities is temporarily unavailable. Refresh the page or try again shortly."
-          ) : (
-            <>
-              Configure Privy credentials in{" "}
-              <code className="font-mono text-xs">.env.local</code> to post opportunities.
-            </>
-          )}
+          <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
+            Post an opportunity
+          </h1>
+          <p className="mt-3">
+            {process.env.NODE_ENV === "production" ? (
+              "Posting opportunities is temporarily unavailable. Refresh the page or try again shortly."
+            ) : (
+              <>
+                Configure Privy credentials in{" "}
+                <code className="font-mono text-xs">.env.local</code> to post opportunities.
+              </>
+            )}
+          </p>
         </div>
       </NewOpportunityShell>
     );

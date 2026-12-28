@@ -8,27 +8,19 @@ import { HiraLogo } from "@/components/ui/hira-logo";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import type { UserMode } from "@/db/schema";
 import { cn } from "@/lib/utils";
+import {
+  readStoredWorkspaceMode,
+  writeStoredWorkspaceMode,
+} from "@/lib/workspace-mode";
 
 interface CachedSessionMode {
   mode: UserMode;
   displayName?: string | null;
 }
 
-const MODE_CACHE_KEY = "hira-header-session-mode";
-
-function readCachedMode(): CachedSessionMode | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.sessionStorage.getItem(MODE_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CachedSessionMode>;
-    if (parsed.mode === "TALENT" || parsed.mode === "COMPANY") {
-      return { mode: parsed.mode, displayName: parsed.displayName ?? null };
-    }
-    return null;
-  } catch {
-    return null;
-  }
+function readInitialMode(): CachedSessionMode | null {
+  const stored = readStoredWorkspaceMode();
+  return stored ? { mode: stored, displayName: null } : null;
 }
 
 export interface OpportunitiesHeaderProps {
@@ -43,7 +35,7 @@ export function OpportunitiesHeader({
   const { ready, authenticated, getAccessToken } = usePrivySession();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sessionMode, setSessionMode] = useState<CachedSessionMode | null>(
-    () => readCachedMode()
+    () => readInitialMode()
   );
   const mobileMenuTriggerRef = useRef<HTMLButtonElement>(null);
 
@@ -62,20 +54,22 @@ export function OpportunitiesHeader({
         });
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as {
-          user?: { activeMode?: UserMode; displayName?: string | null };
+          user?: {
+            activeMode?: UserMode;
+            defaultMode?: UserMode;
+            displayName?: string | null;
+          };
         };
-        const mode = data.user?.activeMode;
-        if (mode === "TALENT" || mode === "COMPANY") {
+        const storedMode = readStoredWorkspaceMode();
+        const resolvedMode =
+          storedMode ?? data.user?.activeMode ?? data.user?.defaultMode;
+        if (resolvedMode === "TALENT" || resolvedMode === "COMPANY") {
           const next: CachedSessionMode = {
-            mode,
+            mode: resolvedMode,
             displayName: data.user?.displayName ?? null,
           };
           setSessionMode(next);
-          try {
-            window.sessionStorage.setItem(MODE_CACHE_KEY, JSON.stringify(next));
-          } catch {
-            // Ignore storage errors.
-          }
+          writeStoredWorkspaceMode(resolvedMode);
         }
       } catch {
         // Non-blocking enhancement; header still renders core links.
@@ -162,7 +156,7 @@ export function OpportunitiesHeader({
                 href={item.href}
                 aria-current={item.active ? "page" : undefined}
                 className={cn(
-                  "inline-flex min-h-11 items-center whitespace-nowrap text-sm transition-colors",
+                  "inline-flex min-h-11 min-w-11 items-center justify-center px-1.5 whitespace-nowrap text-sm transition-colors",
                   item.active
                     ? "font-semibold text-[var(--hira-ink)]"
                     : "font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"

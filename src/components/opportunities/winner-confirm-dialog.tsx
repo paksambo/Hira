@@ -133,6 +133,7 @@ export function WinnerConfirmDialog({
     <Dialog
       open={submission !== null}
       onClose={handleClose}
+      closedBy={selectingWinnerId !== null ? "none" : "any"}
       ariaLabelledBy="confirm-winner-title"
       className="w-[min(94vw,540px)] p-6"
     >
@@ -176,7 +177,7 @@ export function WinnerConfirmDialog({
               </div>
               {budgetUnits ? (
                 <div className="shrink-0 text-right">
-                  <span className="block text-[11px] text-[var(--hira-ink-muted)]">
+                  <span className="block text-xs text-[var(--hira-ink-muted)]">
                     Bounty reward
                   </span>
                   <span className="tabular-money inline-flex items-center gap-1 text-sm font-semibold text-[var(--hira-ink)]">

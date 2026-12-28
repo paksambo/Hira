@@ -9,7 +9,6 @@ import {
   Bot,
   CheckCircle2,
   CreditCard,
-  FilePlus2,
   FileText,
   Loader2,
   Plus,
@@ -794,26 +793,10 @@ export default function DashboardPage() {
           >
             <div>
               <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-                Alerts &amp; security
+                Alerts &amp; automation
               </h2>
 
               <div className="mt-4 space-y-2.5">
-                <Link
-                  href="/settings?tab=wallet"
-                  className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs hover:bg-[var(--hira-subtle)]"
-                >
-                  <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
-                    <ShieldCheck
-                      className="h-3.5 w-3.5 text-[var(--hira-accent)]"
-                      aria-hidden="true"
-                    />
-                    Wallet &amp; security
-                  </span>
-                  <span className="text-[var(--hira-ink-secondary)]">
-                    View settings
-                  </span>
-                </Link>
-
                 <Link
                   href="/settings?tab=telegram"
                   className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs hover:bg-[var(--hira-subtle)]"
@@ -958,45 +941,57 @@ export default function DashboardPage() {
           >
             <div>
               <h2 className="font-display text-base font-semibold text-[var(--hira-ink)]">
-                Payout &amp; hiring shortcuts
+                Payables &amp; workspace tools
               </h2>
               <p className="mt-0.5 text-xs text-[var(--hira-ink-muted)]">
-                Fund your wallet, pay contractors, or publish a verified role.
+                Review open contractor invoices, settlement alerts, and agent access.
               </p>
 
-              <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Link
-                  href="/send"
-                  className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-3 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
-                >
-                  <Wallet className="h-4 w-4" aria-hidden="true" />
-                  Wallet &amp; Send
-                </Link>
-
-                <Link
-                  href="/opportunities/new"
-                  className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-4 py-3 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
-                >
-                  <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-                  Post opportunity
-                </Link>
-
+              <div className="mt-4 space-y-2.5">
                 <Link
                   href="/invoices?tab=payables"
-                  className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-4 py-3 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                  className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs hover:bg-[var(--hira-subtle)]"
                 >
-                  <FileText className="h-4 w-4" aria-hidden="true" />
-                  Open payables
+                  <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
+                    <FileText className="h-3.5 w-3.5 text-[var(--hira-ink-muted)]" aria-hidden="true" />
+                    Open payables
+                  </span>
+                  <span className="tabular-money text-[var(--hira-ink-secondary)]">
+                    {companyMetrics.pendingList.length} pending
+                  </span>
                 </Link>
 
-                <button
-                  type="button"
-                  onClick={() => openDeposit()}
-                  className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-4 py-3 text-sm font-medium text-[var(--hira-ink)] hover:bg-[var(--hira-subtle)]"
+                <Link
+                  href="/settings?tab=telegram"
+                  className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs hover:bg-[var(--hira-subtle)]"
                 >
-                  <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
-                  Deposit funds
-                </button>
+                  <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
+                    <span
+                      className={cn(
+                        "h-2 w-2 rounded-full",
+                        user.telegramConnected
+                          ? "bg-[var(--hira-accent)]"
+                          : "bg-[var(--hira-indicator-idle)]"
+                      )}
+                      aria-hidden="true"
+                    />
+                    Telegram alerts
+                  </span>
+                  <span className="text-[var(--hira-ink-secondary)]">
+                    {user.telegramConnected ? "Connected" : "Set up"}
+                  </span>
+                </Link>
+
+                <Link
+                  href="/settings?tab=agent"
+                  className="flex min-h-11 items-center justify-between rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs hover:bg-[var(--hira-subtle)]"
+                >
+                  <span className="flex items-center gap-2 font-medium text-[var(--hira-ink)]">
+                    <Bot className="h-3.5 w-3.5 text-[var(--hira-ink-muted)]" aria-hidden="true" />
+                    Connect AI agent
+                  </span>
+                  <span className="text-[var(--hira-ink-secondary)]">SKILL.md</span>
+                </Link>
               </div>
             </div>
 

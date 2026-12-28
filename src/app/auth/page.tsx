@@ -141,12 +141,12 @@ function AuthInner() {
 
   return (
     <AuthShell>
-      <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)]">
-        <HiraLogo size={26} variant="icon" />
+      <div className="flex items-center gap-3">
+        <HiraLogo size={28} variant="icon" />
+        <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
+          Sign in to Hira
+        </h1>
       </div>
-      <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
-        Sign in to Hira
-      </h1>
       <p className="mt-2 text-sm text-[var(--hira-ink-secondary)]">
         One workspace for global remote work and non-custodial stablecoin payouts.
       </p>
@@ -216,7 +216,7 @@ function AuthInner() {
                 : "Continue with Google or email"}
             </Button>
 
-            <p className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3 py-2 text-xs leading-relaxed text-[var(--hira-ink-secondary)]">
+            <p className="px-0.5 text-xs leading-relaxed text-[var(--hira-ink-secondary)]">
               Google or email automatically creates a built-in non-custodial wallet, with no browser extension needed.
             </p>
 
@@ -272,12 +272,12 @@ function AuthInner() {
 function UnconfiguredNotice() {
   return (
     <AuthShell>
-      <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)]">
-        <HiraLogo size={26} variant="icon" />
+      <div className="flex items-center gap-3">
+        <HiraLogo size={28} variant="icon" />
+        <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
+          Sign in to Hira
+        </h1>
       </div>
-      <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
-        Sign in to Hira
-      </h1>
       <div
         role="alert"
         className="mt-5 flex items-start gap-2.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-status-pending-border)] bg-[var(--hira-status-pending-bg)] px-3.5 py-3 text-sm text-[var(--hira-status-pending-fg)]"
@@ -302,23 +302,26 @@ function UnconfiguredNotice() {
 function AuthLoadingShell() {
   return (
     <AuthShell>
-      <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)]">
-        <HiraLogo size={26} variant="icon" />
+      <div className="flex items-center gap-3">
+        <HiraLogo size={28} variant="icon" />
+        <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
+          Sign in to Hira
+        </h1>
       </div>
-      <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
-        Sign in to Hira
-      </h1>
       <p className="mt-2 text-sm text-[var(--hira-ink-secondary)]">
         One workspace for global remote work and non-custodial stablecoin payouts.
       </p>
       <div className="mt-6 space-y-3">
         <Button variant="primary" size="lg" className="w-full" disabled>
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          Continue with wallet
-        </Button>
-        <Button variant="outline" size="lg" className="w-full" disabled>
-          <Mail className="h-4 w-4" aria-hidden="true" />
           Continue with Google or email
+        </Button>
+        <p className="px-0.5 text-xs leading-relaxed text-[var(--hira-ink-secondary)]">
+          Google or email automatically creates a built-in non-custodial wallet, with no browser extension needed.
+        </p>
+        <Button variant="outline" size="lg" className="w-full" disabled>
+          <Wallet className="h-4 w-4" aria-hidden="true" />
+          Continue with external wallet
         </Button>
       </div>
       <div className="mt-6 space-y-2 border-t border-[var(--hira-border)] pt-5 text-xs leading-relaxed text-[var(--hira-ink-muted)]">

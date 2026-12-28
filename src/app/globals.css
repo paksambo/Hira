@@ -258,6 +258,10 @@
     text-wrap: balance;
   }
 
+  p {
+    text-wrap: pretty;
+  }
+
   a {
     text-underline-offset: 0.2em;
   }

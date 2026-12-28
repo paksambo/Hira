@@ -133,6 +133,7 @@ export default function ManageAssetsPage() {
   const [fromTokenAddress, setFromTokenAddress] = useState<string>(
     getTokensForChain(initialChain)[0]?.address ?? ""
   );
+  const [differentDestination, setDifferentDestination] = useState(false);
   const [toChainId, setToChainId] = useState<SupportedChainId>(initialChain);
   const [toTokenAddress, setToTokenAddress] = useState<string>(
     getTokensForChain(initialChain)[0]?.address ?? ""
@@ -330,7 +331,7 @@ export default function ManageAssetsPage() {
     milestoneId: string;
   } | null>(null);
 
-  const fetchDirectQuote = useCallback(async () => {
+  const fetchDirectQuote = useCallback(async (preserveQuote = false) => {
     setFormError(null);
     setFieldErrors({});
     setQuoteError(null);
@@ -341,18 +342,28 @@ export default function ManageAssetsPage() {
       requestAnimationFrame(() => formErrorRef.current?.focus());
       return;
     }
+
+    const nextFieldErrors: { recipientAddress?: string; amountInput?: string } = {};
     if (!isAddress(recipientAddress.trim())) {
-      const msg = "Enter a valid recipient EVM wallet address.";
-      setFieldErrors({ recipientAddress: msg });
-      setFormError(msg);
-      recipientRef.current?.focus();
-      return;
+      nextFieldErrors.recipientAddress =
+        "Enter a valid recipient wallet address (0x...).";
     }
     if (!parsedTargetUnits || !selectedToToken) {
-      const msg = "Enter a valid positive amount to send.";
-      setFieldErrors({ amountInput: msg });
-      setFormError(msg);
-      amountRef.current?.focus();
+      nextFieldErrors.amountInput = "Enter a valid positive amount to send.";
+    }
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setFormError(
+        nextFieldErrors.recipientAddress && nextFieldErrors.amountInput
+          ? "Fix the 2 highlighted fields before previewing a quote."
+          : (nextFieldErrors.recipientAddress ?? nextFieldErrors.amountInput ?? null)
+      );
+      if (nextFieldErrors.recipientAddress) {
+        recipientRef.current?.focus();
+      } else {
+        amountRef.current?.focus();
+      }
       return;
     }
 
@@ -363,10 +374,11 @@ export default function ManageAssetsPage() {
         fromTokenAddress,
         toAddress: recipientAddress.trim(),
         toChainId,
-        toTokenAddress: selectedToToken.address,
+        toTokenAddress: selectedToToken!.address,
         toAmountUnits: parsedTargetUnits,
       },
-      "Unable to fetch quote for this transfer."
+      "Unable to fetch quote for this transfer.",
+      { preserveQuote }
     );
   }, [
     isConnected,
@@ -635,6 +647,7 @@ export default function ManageAssetsPage() {
   function selectAssetForSend(token: TokenConfig) {
     setFromChainId(token.chainId);
     setFromTokenAddress(token.address);
+    setDifferentDestination(false);
     setToChainId(token.chainId);
     setToTokenAddress(token.address);
     setQuote(null);
@@ -1217,7 +1230,7 @@ export default function ManageAssetsPage() {
                 ) : null}
                 {recentRecipients.length > 0 ? (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-medium text-[var(--hira-ink-muted)]">
+                    <span className="text-xs font-medium text-[var(--hira-ink-muted)]">
                       Recent:
                     </span>
                     {recentRecipients.map((addr) => (
@@ -1270,15 +1283,20 @@ export default function ManageAssetsPage() {
                     htmlFor="send-from-chain"
                     className="block text-xs font-medium text-[var(--hira-ink)]"
                   >
-                    From network
+                    {differentDestination ? "From network" : "Network"}
                   </label>
                   <Select
                     id="send-from-chain"
                     value={fromChainId}
                     onChange={(e) => {
                       const next = Number(e.target.value) as SupportedChainId;
+                      const nextToken = getTokensForChain(next)[0]?.address ?? "";
                       setFromChainId(next);
-                      setFromTokenAddress(getTokensForChain(next)[0]?.address ?? "");
+                      setFromTokenAddress(nextToken);
+                      if (!differentDestination) {
+                        setToChainId(next);
+                        setToTokenAddress(nextToken);
+                      }
                       setQuote(null);
                     }}
                     className="mt-1.5"
@@ -1296,7 +1314,7 @@ export default function ManageAssetsPage() {
                     htmlFor="send-from-token"
                     className="block text-xs font-medium text-[var(--hira-ink)]"
                   >
-                    From asset
+                    {differentDestination ? "From asset" : "Asset"}
                   </label>
                   <div className="relative mt-1.5">
                     {selectedFromToken ? (
@@ -1308,7 +1326,12 @@ export default function ManageAssetsPage() {
                       id="send-from-token"
                       value={fromTokenAddress}
                       onChange={(e) => {
-                        setFromTokenAddress(e.target.value);
+                        const nextAddr = e.target.value;
+                        setFromTokenAddress(nextAddr);
+                        if (!differentDestination) {
+                          setToChainId(fromChainId);
+                          setToTokenAddress(nextAddr);
+                        }
                         setQuote(null);
                       }}
                       className="pl-9"
@@ -1323,64 +1346,89 @@ export default function ManageAssetsPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="send-to-chain"
-                    className="block text-xs font-medium text-[var(--hira-ink)]"
-                  >
-                    To network
-                  </label>
-                  <Select
-                    id="send-to-chain"
-                    value={toChainId}
-                    onChange={(e) => {
-                      const next = Number(e.target.value) as SupportedChainId;
-                      setToChainId(next);
-                      setToTokenAddress(getTokensForChain(next)[0]?.address ?? "");
-                      setQuote(null);
-                    }}
-                    className="mt-1.5"
-                  >
-                    {CHAIN_LIST.map((chain) => (
-                      <option key={chain.id} value={chain.id}>
-                        {chain.name}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
+              <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3 py-2 text-xs text-[var(--hira-ink-secondary)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-accent-text)]">
+                <input
+                  type="checkbox"
+                  checked={differentDestination}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setDifferentDestination(checked);
+                    if (!checked) {
+                      setToChainId(fromChainId);
+                      setToTokenAddress(fromTokenAddress);
+                    }
+                    setQuote(null);
+                  }}
+                  className="h-4 w-4 rounded accent-[var(--hira-accent-bg)]"
+                />
+                <span>
+                  Convert asset or bridge to another network{" "}
+                  <span className="text-[var(--hira-ink-muted)]">
+                    (0.3% routing fee; off = 0% direct transfer)
+                  </span>
+                </span>
+              </label>
 
-                <div>
-                  <label
-                    htmlFor="send-to-token"
-                    className="block text-xs font-medium text-[var(--hira-ink)]"
-                  >
-                    Recipient asset
-                  </label>
-                  <div className="relative mt-1.5">
-                    {selectedToToken ? (
-                      <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2">
-                        <TokenIcon symbol={selectedToToken.symbol} size={18} />
-                      </span>
-                    ) : null}
+              {differentDestination ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="send-to-chain"
+                      className="block text-xs font-medium text-[var(--hira-ink)]"
+                    >
+                      To network
+                    </label>
                     <Select
-                      id="send-to-token"
-                      value={toTokenAddress}
+                      id="send-to-chain"
+                      value={toChainId}
                       onChange={(e) => {
-                        setToTokenAddress(e.target.value);
+                        const next = Number(e.target.value) as SupportedChainId;
+                        setToChainId(next);
+                        setToTokenAddress(getTokensForChain(next)[0]?.address ?? "");
                         setQuote(null);
                       }}
-                      className="pl-9"
+                      className="mt-1.5"
                     >
-                      {toTokens.map((token) => (
-                        <option key={token.address} value={token.address}>
-                          {formatTokenOptionLabel(token)}
+                      {CHAIN_LIST.map((chain) => (
+                        <option key={chain.id} value={chain.id}>
+                          {chain.name}
                         </option>
                       ))}
                     </Select>
                   </div>
+
+                  <div>
+                    <label
+                      htmlFor="send-to-token"
+                      className="block text-xs font-medium text-[var(--hira-ink)]"
+                    >
+                      Recipient asset
+                    </label>
+                    <div className="relative mt-1.5">
+                      {selectedToToken ? (
+                        <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2">
+                          <TokenIcon symbol={selectedToToken.symbol} size={18} />
+                        </span>
+                      ) : null}
+                      <Select
+                        id="send-to-token"
+                        value={toTokenAddress}
+                        onChange={(e) => {
+                          setToTokenAddress(e.target.value);
+                          setQuote(null);
+                        }}
+                        className="pl-9"
+                      >
+                        {toTokens.map((token) => (
+                          <option key={token.address} value={token.address}>
+                            {formatTokenOptionLabel(token)}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  </div>
                 </div>
-              </div>
+              ) : null}
 
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -1496,10 +1544,10 @@ export default function ManageAssetsPage() {
                   onClick={() => void fetchDirectQuote()}
                 >
                   {quoting ? (
-                    <>
+                    <span role="status" aria-live="polite" className="inline-flex items-center gap-2">
                       <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                       Fetching live quote...
-                    </>
+                    </span>
                   ) : (
                     <>
                       <Send className="h-4 w-4" aria-hidden="true" />
@@ -1511,7 +1559,16 @@ export default function ManageAssetsPage() {
                 <div className="space-y-3">
                   <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
                     <div className="flex items-center justify-between gap-2 pb-2.5 text-xs">
-                      {quoteExpired ? (
+                      {quoting ? (
+                        <span
+                          role="status"
+                          aria-live="polite"
+                          className="inline-flex items-center gap-1.5 font-medium text-[var(--hira-ink-secondary)]"
+                        >
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                          Refreshing live quote...
+                        </span>
+                      ) : quoteExpired ? (
                         <span
                           role="alert"
                           className="inline-flex items-center gap-1.5 font-semibold text-[var(--hira-status-error-fg)]"
@@ -1527,11 +1584,12 @@ export default function ManageAssetsPage() {
                       )}
                       <button
                         type="button"
-                        onClick={() => void fetchDirectQuote()}
-                        className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] px-2 font-medium text-[var(--hira-ink)] hover:underline cursor-pointer"
+                        disabled={quoting}
+                        onClick={() => void fetchDirectQuote(true)}
+                        className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] px-2 font-medium text-[var(--hira-ink)] hover:underline disabled:opacity-60 cursor-pointer"
                       >
-                        <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                        Refresh
+                        <RefreshCw className={cn("h-3 w-3", quoting && "animate-spin")} aria-hidden="true" />
+                        {quoting ? "Refreshing..." : "Refresh"}
                       </button>
                     </div>
 
@@ -1676,10 +1734,11 @@ export default function ManageAssetsPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => void fetchDirectQuote()}
+                        disabled={quoting}
+                        onClick={() => void fetchDirectQuote(true)}
                       >
-                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                        Refresh quote
+                        <RefreshCw className={cn("h-3.5 w-3.5", quoting && "animate-spin")} aria-hidden="true" />
+                        {quoting ? "Refreshing..." : "Refresh quote"}
                       </Button>
                     </div>
                   ) : null}
@@ -1707,7 +1766,15 @@ export default function ManageAssetsPage() {
                               )}{" "}
                               {quote.fromToken.symbol}
                             </span>
-                            .
+                            .{" "}
+                            <Link
+                              href="/help#approvals"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-medium text-[var(--hira-ink)] underline"
+                            >
+                              How approvals work
+                            </Link>
                           </li>
                         ) : null}
                         <li>

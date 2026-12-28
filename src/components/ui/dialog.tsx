@@ -101,6 +101,13 @@ export function Dialog({
   }
 
   function handleNativeClose() {
+    if (closedBy === "none" && open) {
+      const dialog = dialogRef.current;
+      if (dialog && !dialog.open) {
+        dialog.showModal();
+      }
+      return;
+    }
     if (wasOpenRef.current) {
       wasOpenRef.current = false;
       onCloseRef.current();

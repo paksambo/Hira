@@ -668,13 +668,15 @@ export default function OpportunitiesPage() {
                       )}
                     >
                       <div>
-                        <div className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--hira-radius-control)] bg-[var(--hira-promo-surface)] text-[var(--hira-promo-accent)]">
-                          <ActionIcon className="h-4 w-4" aria-hidden="true" />
+                        <div className="flex items-center gap-2.5">
+                          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--hira-radius-control)] bg-[var(--hira-promo-surface)] text-[var(--hira-promo-accent)]">
+                            <ActionIcon className="h-4 w-4" aria-hidden="true" />
+                          </span>
+                          <h2 className="font-display text-lg font-semibold text-[var(--hira-promo-fg)]">
+                            {entry.card.title}
+                          </h2>
                         </div>
-                        <h2 className="mt-4 font-display text-lg font-semibold text-[var(--hira-promo-fg)]">
-                          {entry.card.title}
-                        </h2>
-                        <p className="mt-1.5 text-sm leading-relaxed text-[var(--hira-promo-muted)]">
+                        <p className="mt-2.5 text-sm leading-relaxed text-[var(--hira-promo-muted)]">
                           {entry.card.description}
                         </p>
                       </div>

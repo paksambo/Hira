@@ -194,7 +194,10 @@ export function BountySubmitDialog({
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (!submittingWork) onClose();
+      }}
+      closedBy={submittingWork ? "none" : "any"}
       ariaLabelledBy="submit-work-title"
       className="w-[min(94vw,620px)] p-6"
     >

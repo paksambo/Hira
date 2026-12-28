@@ -43,8 +43,8 @@ export function PublicDocShell({ activePath, children }: PublicDocShellProps) {
                   aria-current={active ? "page" : undefined}
                   className={
                     active
-                      ? "inline-flex min-h-11 items-center px-2 text-sm font-semibold text-[var(--hira-ink)]"
-                      : "inline-flex min-h-11 items-center px-2 text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
+                      ? "inline-flex min-h-11 min-w-11 items-center justify-center px-2.5 text-sm font-semibold text-[var(--hira-ink)]"
+                      : "inline-flex min-h-11 min-w-11 items-center justify-center px-2.5 text-sm font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
                   }
                 >
                   {item.label}

@@ -406,7 +406,7 @@ Content-Type: application/json`}</code>
                       {ep.path}
                     </code>
                   </div>
-                  <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[var(--hira-ink-secondary)]">
+                  <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2.5 py-0.5 font-mono text-xs font-medium text-[var(--hira-ink-secondary)]">
                     scope: {ep.scope}
                   </span>
                 </div>

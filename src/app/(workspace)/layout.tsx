@@ -257,7 +257,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
                 {formatShortWallet(user.walletAddress)}
               </span>
             </CopyButton>
-            <span className="shrink-0 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--hira-vault-muted)]">
+            <span className="shrink-0 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2 py-0.5 text-xs font-medium text-[var(--hira-vault-muted)]">
               {isEmbeddedWallet ? "Built-in" : "External"}
             </span>
           </div>

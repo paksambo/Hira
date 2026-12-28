@@ -310,8 +310,13 @@ function OpportunityDetailInner({
             role="alert"
             className="rounded-[var(--hira-radius-card)] border border-[var(--hira-status-error-border)] bg-[var(--hira-status-error-bg)] p-6 text-sm text-[var(--hira-status-error-fg)]"
           >
-            <p className="font-semibold">{error ?? "Opportunity not found."}</p>
-            <Link href="/opportunities" className="mt-3 inline-block underline">
+            <h1 className="font-display text-lg font-semibold">
+              {error ?? "Opportunity not found."}
+            </h1>
+            <Link
+              href="/opportunities"
+              className="mt-3 inline-flex min-h-11 items-center underline"
+            >
               Return to opportunities
             </Link>
           </div>

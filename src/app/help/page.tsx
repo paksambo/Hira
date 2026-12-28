@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { HelpTopicsFilter } from "@/components/help/help-topics-filter";
 import { PublicDocShell } from "@/components/ui/public-doc-shell";
 
 export const metadata: Metadata = {
-  title: "Help & Settlement Guide | Hira",
+  title: "Help & Settlement Guide",
   description:
     "Plain-English guide to Hira's non-custodial wallet, fee model, exact ERC-20 approvals, IDRX conversion, and payment-gated deliverable handover.",
 };
@@ -71,42 +72,7 @@ const HELP_SECTIONS = [
 export default function HelpPage() {
   return (
     <PublicDocShell activePath="/help">
-      <header className="border-b border-[var(--hira-border)] pb-6">
-        <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--hira-ink)] sm:text-3xl">
-          Help &amp; settlement guide
-        </h1>
-        <p className="mt-2 max-w-[65ch] text-sm leading-relaxed text-[var(--hira-ink-secondary)]">
-          How wallets, fees, exact approvals, IDRX conversion, and payment-gated
-          deliverables work in Hira.
-        </p>
-
-        <nav aria-label="Help topics" className="mt-4 flex flex-wrap gap-2">
-          {HELP_SECTIONS.map((section) => (
-            <a
-              key={section.id}
-              href={`#${section.id}`}
-              className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3 text-xs font-medium text-[var(--hira-ink-secondary)] hover:bg-[var(--hira-subtle)] hover:text-[var(--hira-ink)]"
-            >
-              {section.title.split(":")[0]}
-            </a>
-          ))}
-        </nav>
-      </header>
-
-      <div className="mt-8 space-y-8">
-        {HELP_SECTIONS.map((section) => (
-          <section key={section.id} id={section.id} className="scroll-mt-8">
-            <h2 className="font-display text-lg font-semibold text-[var(--hira-ink)]">
-              {section.title}
-            </h2>
-            <div className="mt-2.5 max-w-[68ch] space-y-2.5 text-sm leading-relaxed text-[var(--hira-ink-secondary)]">
-              {section.body.map((paragraph) => (
-                <p key={paragraph}>{paragraph}</p>
-              ))}
-            </div>
-          </section>
-        ))}
-      </div>
+      <HelpTopicsFilter sections={HELP_SECTIONS} />
 
       <section className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hira-border)] pt-6 text-xs text-[var(--hira-ink-secondary)]">
         <span>

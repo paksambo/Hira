@@ -27,6 +27,9 @@ function isStaticPublicRoute(pathname: string): boolean {
   return (
     pathname === "/" ||
     pathname === "/agent-spec" ||
+    pathname === "/help" ||
+    pathname === "/terms" ||
+    pathname === "/privacy" ||
     pathname === "/tg" ||
     pathname.startsWith("/tg/")
   );
