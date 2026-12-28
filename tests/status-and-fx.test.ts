@@ -21,7 +21,7 @@ import {
   getOpportunityEntityStatusMeta,
   pluralize,
 } from "@/lib/status";
-import { formatWalletError } from "@/lib/web3-errors";
+import { formatWalletError } from "@/lib/wallet-errors";
 
 describe("status formatting helpers", () => {
   it("formats invoice, milestone, attempt, and opportunity status labels consistently", () => {
@@ -186,7 +186,7 @@ describe("money currency formatting & scaling", () => {
   });
 });
 
-describe("web3-errors formatWalletError", () => {
+describe("wallet-errors formatWalletError", () => {
   it("maps user rejections, insufficient balance, and network switch rejections to clear messages", () => {
     expect(
       formatWalletError(
