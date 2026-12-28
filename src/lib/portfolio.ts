@@ -1,4 +1,5 @@
 import type { TokenConfig } from "@/config/tokens";
+import { scaleTokenUnits } from "@/lib/money";
 
 export interface PortfolioTokenHolding {
   readonly token: TokenConfig;
@@ -19,11 +20,7 @@ export function scaleUnits(
   fromDecimals: number,
   toDecimals: number
 ): bigint {
-  if (fromDecimals === toDecimals) return units;
-  if (fromDecimals > toDecimals) {
-    return units / 10n ** BigInt(fromDecimals - toDecimals);
-  }
-  return units * 10n ** BigInt(toDecimals - fromDecimals);
+  return scaleTokenUnits(units, fromDecimals, toDecimals, "floor");
 }
 
 export function summarizePortfolio(

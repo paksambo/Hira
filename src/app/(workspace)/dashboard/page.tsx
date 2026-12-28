@@ -15,7 +15,6 @@ import {
   Plus,
   Receipt,
   RefreshCw,
-  Send,
   ShieldCheck,
   Wallet,
   X,
@@ -37,7 +36,12 @@ import type {
 } from "@/db/schema";
 import { useIdrxRate } from "@/hooks/use-idrx-rate";
 import { formatUsdApproxFromIdrxUnits } from "@/lib/fx-format";
-import { formatTokenAmount, scaleTokenUnits, toBigIntUnits } from "@/lib/money";
+import {
+  formatCurrencyDisplay,
+  formatTokenAmount,
+  scaleTokenUnits,
+  toBigIntUnits,
+} from "@/lib/money";
 import { formatShortWallet } from "@/lib/privy-wallet";
 import { formatJobTypeLabel, getInvoiceStatusMeta } from "@/lib/status";
 import { cn } from "@/lib/utils";
@@ -93,19 +97,13 @@ interface InvoiceStats {
   activeCount: number;
 }
 
-function scaleUnitsTo6(units: bigint, decimals: number): bigint {
-  if (decimals === 6) return units;
-  if (decimals > 6) return units / 10n ** BigInt(decimals - 6);
-  return units * 10n ** BigInt(6 - decimals);
-}
-
 function sumUsdEquivalent6(invoices: readonly DashboardInvoice[]): bigint {
   let total = 0n;
   for (const inv of invoices) {
     if (inv.targetTokenSymbol === "IDRX") continue;
     try {
       const raw = toBigIntUnits(inv.totalAmountUnits);
-      total += scaleUnitsTo6(raw, inv.targetTokenDecimals);
+      total += scaleTokenUnits(raw, inv.targetTokenDecimals, 6, "floor");
     } catch {
       // Skip malformed unit strings safely.
     }
@@ -419,11 +417,7 @@ export default function DashboardPage() {
                 <span className="font-display text-sm font-semibold text-[var(--hira-vault-fg)]">
                   Hira Wallet
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-vault-fg)]">
-                  <span
-                    className="h-1.5 w-1.5 rounded-full bg-[var(--hira-promo-accent)]"
-                    aria-hidden="true"
-                  />
+                <span className="inline-flex items-center rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-vault-fg)]">
                   {isEmbeddedWallet ? "Built-in wallet" : "External wallet"}
                 </span>
                 {payoutChain && user.defaultPayoutToken ? (
@@ -457,7 +451,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:flex xl:flex-wrap xl:items-center">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:flex xl:flex-wrap xl:items-center">
             <button
               type="button"
               onClick={() => openDeposit()}
@@ -486,7 +480,7 @@ export default function DashboardPage() {
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-3.5 py-2 text-xs font-medium text-[var(--hira-vault-fg)] transition-[border-color,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-[var(--hira-promo-accent)] active:scale-[0.985]"
             >
               <Wallet className="h-4 w-4" aria-hidden="true" />
-              Manage assets
+              Wallet &amp; Send
             </Link>
 
             <Link
@@ -495,23 +489,6 @@ export default function DashboardPage() {
             >
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               Wallet security
-            </Link>
-
-            <Link
-              href={activeMode === "COMPANY" ? "/opportunities/new" : "/invoices/new"}
-              className="col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-white px-4 py-2 text-xs font-semibold text-[#0B0D0E] transition-colors hover:bg-zinc-200 sm:col-span-2 xl:col-span-1"
-            >
-              {activeMode === "COMPANY" ? (
-                <>
-                  <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-                  Post opportunity
-                </>
-              ) : (
-                <>
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  New invoice
-                </>
-              )}
             </Link>
           </div>
         </div>
@@ -992,8 +969,8 @@ export default function DashboardPage() {
                   href="/send"
                   className="flex min-h-12 items-center justify-center gap-2 rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-3 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
                 >
-                  <Send className="h-4 w-4" aria-hidden="true" />
-                  Manage assets
+                  <Wallet className="h-4 w-4" aria-hidden="true" />
+                  Wallet &amp; Send
                 </Link>
 
                 <Link
@@ -1083,10 +1060,10 @@ export default function DashboardPage() {
                       <div className="flex items-center gap-3">
                         <span className="tabular-money inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--hira-ink)]">
                           <TokenIcon symbol={inv.targetTokenSymbol} size={16} />
-                          {formatTokenAmount(
+                          {formatCurrencyDisplay(
                             inv.totalAmountUnits,
                             inv.targetTokenDecimals,
-                            inv.targetTokenSymbol === "IDRX" ? 0 : 2
+                            inv.targetTokenSymbol
                           )}{" "}
                           {inv.targetTokenSymbol}
                         </span>
@@ -1217,7 +1194,7 @@ export default function DashboardPage() {
                     )}
                     aria-hidden="true"
                   />
-                  Telegram Alerts
+                  Telegram alerts
                 </span>
                 <span className="text-[var(--hira-ink-secondary)]">
                   {user.telegramConnected ? "Connected" : "Set up"}

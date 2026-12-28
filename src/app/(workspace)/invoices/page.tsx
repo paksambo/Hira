@@ -2,12 +2,13 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowUpRight,
   Ban,
   CheckCircle2,
+  Copy,
   FileText,
   Loader2,
   Lock,
@@ -30,6 +31,7 @@ import type {
   MilestoneStatus,
   PaymentType,
 } from "@/db/schema";
+import { useSearchShortcut } from "@/hooks/use-search-shortcut";
 import { formatTokenAmount } from "@/lib/money";
 import { getInvoiceStatusMeta } from "@/lib/status";
 import { cn } from "@/lib/utils";
@@ -62,8 +64,10 @@ interface InvoiceListItem {
 type InvoiceTab = "created" | "payables";
 
 const INVOICE_TABS: readonly InvoiceTab[] = ["created", "payables"];
+const INVOICE_DRAFT_STORAGE_KEY = "hira:invoice-draft:v1";
 
 function InvoicesInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
   const { activeMode, getAccessToken } = useWorkspace();
@@ -77,8 +81,52 @@ function InvoicesInner() {
   useEffect(() => {
     if (tabParam === "payables" || tabParam === "created") {
       setTab(tabParam);
+    } else {
+      setTab(activeMode === "COMPANY" ? "payables" : "created");
     }
-  }, [tabParam]);
+  }, [tabParam, activeMode]);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  useSearchShortcut(searchInputRef);
+
+  function handleDuplicateInvoice(inv: InvoiceListItem) {
+    try {
+      const decimals = inv.targetTokenDecimals;
+      const draft = {
+        duplicatedFrom: inv.title,
+        paymentType: inv.paymentType,
+        title: `${inv.title} (Copy)`.slice(0, 120),
+        description: "",
+        recipientAddress: inv.recipientAddress,
+        targetChainId: inv.targetChainId,
+        targetTokenSymbol: inv.targetTokenSymbol,
+        expiryDays: 7,
+        fullAmount:
+          inv.paymentType === "FULL"
+            ? formatTokenAmount(inv.totalAmountUnits, decimals, decimals)
+            : "",
+        fullHandoverUrl: "",
+        fullHandoverNote: "",
+        milestones:
+          inv.paymentType === "MILESTONE" && inv.milestones && inv.milestones.length >= 2
+            ? inv.milestones.slice(0, 5).map((m, idx) => ({
+                id: `dup-${Date.now()}-${idx}`,
+                title: m.title,
+                amount: formatTokenAmount(m.amountUnits, decimals, decimals),
+                handoverUrl: "",
+                handoverNote: "",
+              }))
+            : undefined,
+      };
+      window.sessionStorage.setItem(
+        INVOICE_DRAFT_STORAGE_KEY,
+        JSON.stringify(draft)
+      );
+    } catch {
+      // Ignore storage failures and continue to /invoices/new.
+    }
+    router.push("/invoices/new?duplicated=1");
+  }
 
   const [created, setCreated] = useState<InvoiceListItem[]>([]);
   const [payables, setPayables] = useState<InvoiceListItem[]>([]);
@@ -300,9 +348,10 @@ function InvoicesInner() {
               aria-hidden="true"
             />
             <Input
+              ref={searchInputRef}
               type="search"
               aria-label="Filter invoices"
-              placeholder="Search title or asset..."
+              placeholder="Search title or asset (/)..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="min-h-11 pl-9 text-base md:text-sm"
@@ -461,6 +510,17 @@ function InvoicesInner() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      {tab === "created" && inv.mode !== "DIRECT_SEND" ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleDuplicateInvoice(inv)}
+                        >
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          Duplicate
+                        </Button>
+                      ) : null}
+
                       {canCancel ? (
                         <Button
                           variant="outline"

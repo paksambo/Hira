@@ -25,13 +25,9 @@ import { erc20Abi, isAddress } from "viem";
 import {
   useAccount,
   useBalance,
-  usePublicClient,
-  useReadContract,
   useReadContracts,
   useSendTransaction,
   useSignMessage,
-  useSwitchChain,
-  useWriteContract,
 } from "wagmi";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -57,39 +53,24 @@ import {
 import type { PaymentAttemptStatus } from "@/db/schema";
 import { useIdrxRate } from "@/hooks/use-idrx-rate";
 import {
+  usePaymentExecution,
+  usePaymentStatusPolling,
+} from "@/hooks/use-payment-execution";
+import {
   formatQuotedExchangeRate,
   formatUsdApproxFromIdrxUnits,
 } from "@/lib/fx-format";
-import { applyFeeBps, formatTokenAmount, parseTokenAmount } from "@/lib/money";
+import {
+  formatCurrencyDisplay,
+  formatTokenAmount,
+  parseTokenAmount,
+} from "@/lib/money";
 import { buildPaymentTrackingMessage } from "@/lib/payment-verification";
 import { summarizePortfolio } from "@/lib/portfolio";
 import { formatShortWallet, getNativeGasSymbol } from "@/lib/privy-wallet";
 import { formatFeePercentage } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import { formatWalletError } from "@/lib/wallet-errors";
-
-interface QuotePayload {
-  tool: string;
-  fromChainId: SupportedChainId;
-  toChainId: SupportedChainId;
-  fromToken: TokenConfig;
-  toToken: TokenConfig;
-  fromAmountUnits: string;
-  toAmountUnits: string;
-  minAmountOutUnits: string;
-  approvalAddress: string;
-  executionDurationSeconds: number;
-  priceImpactPct: number;
-  platformFeeBps?: number;
-  gasCosts?: Array<{ amountUSD?: string }>;
-  transactionRequest?: {
-    to?: string;
-    data?: string;
-    value?: string | number | bigint;
-    chainId?: number;
-  };
-  expiresAt: string;
-}
 
 export default function ManageAssetsPage() {
   const {
@@ -105,8 +86,6 @@ export default function ManageAssetsPage() {
   } = useWorkspace();
   const { ready, authenticated, login, connectWallet } = usePrivy();
   const { address, isConnected, chainId: walletChainId } = useAccount();
-  const { switchChainAsync } = useSwitchChain();
-  const { writeContractAsync } = useWriteContract();
   const { sendTransactionAsync } = useSendTransaction();
   const { signMessageAsync } = useSignMessage();
 
@@ -117,6 +96,25 @@ export default function ManageAssetsPage() {
 
   const [chainFilter, setChainFilter] = useState<"ALL" | SupportedChainId>("ALL");
   const [hideZeroBalances, setHideZeroBalances] = useState(false);
+  const hideZeroInitializedRef = useRef(false);
+  const [recentRecipients, setRecentRecipients] = useState<string[]>([]);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("hira:recent-recipients:v1");
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        setRecentRecipients(
+          parsed
+            .filter((item): item is string => typeof item === "string" && isAddress(item))
+            .slice(0, 4)
+        );
+      }
+    } catch {
+      // Ignore storage read errors.
+    }
+  }, []);
 
   const defaultTransferNote =
     activeMode === "COMPANY" ? "Contractor payout" : "Wallet withdrawal";
@@ -250,16 +248,32 @@ export default function ManageAssetsPage() {
     [portfolio.holdings, fromChainId, fromTokenAddress]
   );
 
-  const publicClient = usePublicClient({ chainId: fromChainId });
   const { idrxPerUsd } = useIdrxRate(true);
 
-  const [quote, setQuote] = useState<QuotePayload | null>(null);
-  const [quoting, setQuoting] = useState(false);
-  const [quoteError, setQuoteError] = useState<{
-    code?: string;
-    message: string;
-  } | null>(null);
-  const [secondsLeft, setSecondsLeft] = useState(0);
+  const {
+    publicClient,
+    quote,
+    setQuote,
+    quoting,
+    quoteError,
+    setQuoteError,
+    secondsLeft,
+    quoteExpired,
+    approvalSpender,
+    requiredInputUnits,
+    needsApproval,
+    lowTimeForApproval,
+    gasUsd,
+    formattedFeeAmount,
+    requestQuote,
+    ensureActiveChain,
+    approveExact,
+  } = usePaymentExecution({
+    address,
+    walletChainId,
+    fromChainId,
+    fromTokenAddress,
+  });
 
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{
@@ -280,71 +294,25 @@ export default function ManageAssetsPage() {
     destTxHash: string | null;
   } | null>(null);
 
-  useEffect(() => {
-    if (!quote) {
-      setSecondsLeft(0);
-      return;
-    }
-    const targetMs = new Date(quote.expiresAt).getTime();
-    const tick = () => {
-      setSecondsLeft(Math.max(0, Math.ceil((targetMs - Date.now()) / 1000)));
-    };
-    tick();
-    const id = window.setInterval(tick, 1000);
-    return () => window.clearInterval(id);
-  }, [quote]);
-
-  useEffect(() => {
-    if (!attemptId || !invoiceSlug) return;
-    if (
-      attemptStatus &&
-      attemptStatus !== "SUBMITTED" &&
-      attemptStatus !== "BRIDGING"
-    ) {
-      return;
-    }
-
-    let cancelled = false;
-    async function poll() {
-      try {
-        const res = await fetch(
-          `/api/payments/${encodeURIComponent(attemptId!)}/status?slug=${encodeURIComponent(invoiceSlug!)}`,
-          { cache: "no-store" }
-        );
-        if (!res.ok) return;
-        const data = (await res.json()) as {
-          attempt?: {
-            status: PaymentAttemptStatus;
-            sourceTxHash: string;
-            destTxHash: string | null;
-            failureReason: string | null;
-          };
-        };
-        if (cancelled || !data.attempt) return;
-        setAttemptStatus(data.attempt.status);
-        setTxHashes({
-          sourceTxHash: data.attempt.sourceTxHash,
-          destTxHash: data.attempt.destTxHash,
-        });
-        if (data.attempt.status === "COMPLETED") {
-          void refetchPortfolio();
-          void refetchNativeBalance();
-        }
-        if (data.attempt.status === "FAILED" && data.attempt.failureReason) {
-          setTxError(data.attempt.failureReason);
-        }
-      } catch {
-        // Ignore transient polling failures.
+  usePaymentStatusPolling({
+    attemptId,
+    slug: invoiceSlug,
+    status: attemptStatus,
+    onUpdate: (attempt) => {
+      setAttemptStatus(attempt.status);
+      setTxHashes({
+        sourceTxHash: attempt.sourceTxHash,
+        destTxHash: attempt.destTxHash,
+      });
+      if (attempt.status === "COMPLETED") {
+        void refetchPortfolio();
+        void refetchNativeBalance();
       }
-    }
-
-    void poll();
-    const id = window.setInterval(poll, 3000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, [attemptId, invoiceSlug, attemptStatus, refetchPortfolio, refetchNativeBalance]);
+      if (attempt.status === "FAILED" && attempt.failureReason) {
+        setTxError(attempt.failureReason);
+      }
+    },
+  });
 
   const parsedTargetUnits = useMemo(() => {
     if (!selectedToToken || !amountInput.trim()) return null;
@@ -356,19 +324,11 @@ export default function ManageAssetsPage() {
     }
   }, [amountInput, selectedToToken]);
 
-  const quoteRequestIdRef = useRef(0);
-  const quoteAbortRef = useRef<AbortController | null>(null);
   const draftDirectInvoiceRef = useRef<{
     fingerprint: string;
     slug: string;
     milestoneId: string;
   } | null>(null);
-
-  useEffect(() => {
-    return () => {
-      quoteAbortRef.current?.abort();
-    };
-  }, []);
 
   const fetchDirectQuote = useCallback(async () => {
     setFormError(null);
@@ -396,64 +356,18 @@ export default function ManageAssetsPage() {
       return;
     }
 
-    quoteAbortRef.current?.abort();
-    const controller = new AbortController();
-    quoteAbortRef.current = controller;
-    const requestId = ++quoteRequestIdRef.current;
-
-    setQuote(null);
-    setQuoting(true);
-    try {
-      const res = await fetch("/api/quote", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          fromAddress: address,
-          fromChainId,
-          fromTokenAddress,
-          toAddress: recipientAddress.trim(),
-          toChainId,
-          toTokenAddress: selectedToToken.address,
-          toAmountUnits: parsedTargetUnits,
-        }),
-      });
-      const data = (await res.json()) as {
-        quote?: QuotePayload;
-        code?: string;
-        error?: string;
-        message?: string;
-      };
-      if (controller.signal.aborted || requestId !== quoteRequestIdRef.current) {
-        return;
-      }
-
-      if (!res.ok || !data.quote) {
-        setQuote(null);
-        setQuoteError({
-          code: data.code,
-          message:
-            data.error ??
-            data.message ??
-            "Unable to fetch quote for this transfer.",
-        });
-        return;
-      }
-
-      setQuote(data.quote);
-    } catch {
-      if (controller.signal.aborted || requestId !== quoteRequestIdRef.current) {
-        return;
-      }
-      setQuote(null);
-      setQuoteError({
-        message: "Network error while requesting live quote.",
-      });
-    } finally {
-      if (requestId === quoteRequestIdRef.current) {
-        setQuoting(false);
-      }
-    }
+    await requestQuote(
+      {
+        fromAddress: address,
+        fromChainId,
+        fromTokenAddress,
+        toAddress: recipientAddress.trim(),
+        toChainId,
+        toTokenAddress: selectedToToken.address,
+        toAmountUnits: parsedTargetUnits,
+      },
+      "Unable to fetch quote for this transfer."
+    );
   }, [
     isConnected,
     address,
@@ -463,36 +377,10 @@ export default function ManageAssetsPage() {
     fromChainId,
     fromTokenAddress,
     toChainId,
+    requestQuote,
+    setQuoteError,
   ]);
 
-  const approvalSpender =
-    quote?.approvalAddress && isAddress(quote.approvalAddress)
-      ? (quote.approvalAddress as `0x${string}`)
-      : undefined;
-
-  const { data: currentAllowance, refetch: refetchAllowance } = useReadContract(
-    {
-      address: fromTokenAddress as `0x${string}`,
-      abi: erc20Abi,
-      functionName: "allowance",
-      args:
-        address && approvalSpender
-          ? [address as `0x${string}`, approvalSpender]
-          : undefined,
-      chainId: fromChainId,
-      query: {
-        enabled: Boolean(
-          address &&
-            approvalSpender &&
-            isAddress(fromTokenAddress) &&
-            quote &&
-            secondsLeft > 0
-        ),
-      },
-    }
-  );
-
-  const requiredInputUnits = quote ? BigInt(quote.fromAmountUnits) : 0n;
   const hasInsufficientBalance = Boolean(
     isConnected &&
       quote &&
@@ -506,12 +394,6 @@ export default function ManageAssetsPage() {
       address &&
       user.walletAddress.toLowerCase() !== address.toLowerCase()
   );
-  const needsApproval = Boolean(
-    quote &&
-      approvalSpender &&
-      approvalSpender !== "0x0000000000000000000000000000000000000000" &&
-      (currentAllowance === undefined || currentAllowance < requiredInputUnits)
-  );
 
   function handleConnect() {
     if (!ready) return;
@@ -519,51 +401,15 @@ export default function ManageAssetsPage() {
     else login({ loginMethods: ["wallet", "google", "email"] });
   }
 
-  async function ensureActiveChain(chainId: SupportedChainId) {
-    if (walletChainId !== chainId) {
-      await switchChainAsync({ chainId });
-    }
-  }
-
   async function handleApproveExact() {
     if (!quote || !approvalSpender || secondsLeft <= 0 || hasInsufficientBalance) return;
     setTxError(null);
     setTxStage("APPROVING");
     try {
-      await ensureActiveChain(quote.fromChainId);
-
-      // Ethereum Mainnet USDT reverts on approve(spender, newAmount) if currentAllowance > 0n.
-      if (
-        quote.fromChainId === 1 &&
-        quote.fromToken.symbol === "USDT" &&
-        typeof currentAllowance === "bigint" &&
-        currentAllowance > 0n
-      ) {
-        const resetHash = await writeContractAsync({
-          address: quote.fromToken.address,
-          abi: erc20Abi,
-          functionName: "approve",
-          args: [approvalSpender, 0n],
-          chainId: quote.fromChainId,
-        });
-        if (publicClient) {
-          await publicClient.waitForTransactionReceipt({ hash: resetHash });
-        }
+      const result = await approveExact();
+      if (!result.ok && result.error) {
+        setTxError(result.error);
       }
-
-      const approveHash = await writeContractAsync({
-        address: quote.fromToken.address,
-        abi: erc20Abi,
-        functionName: "approve",
-        args: [approvalSpender, BigInt(quote.fromAmountUnits)],
-        chainId: quote.fromChainId,
-      });
-      if (publicClient) {
-        await publicClient.waitForTransactionReceipt({ hash: approveHash });
-      }
-      await refetchAllowance();
-    } catch (err) {
-      setTxError(formatWalletError(err, "approve"));
     } finally {
       setTxStage("IDLE");
     }
@@ -749,6 +595,21 @@ export default function ManageAssetsPage() {
       }
 
       draftDirectInvoiceRef.current = null;
+      const cleanRecipient = recipientAddress.trim();
+      if (isAddress(cleanRecipient)) {
+        setRecentRecipients((prev) => {
+          const next = [
+            cleanRecipient,
+            ...prev.filter((addr) => addr.toLowerCase() !== cleanRecipient.toLowerCase()),
+          ].slice(0, 4);
+          try {
+            window.localStorage.setItem("hira:recent-recipients:v1", JSON.stringify(next));
+          } catch {
+            // Ignore storage write errors.
+          }
+          return next;
+        });
+      }
       setAttemptId(trackData.attempt.id);
       setAttemptStatus(trackData.attempt.status);
       setTxHashes({ sourceTxHash, destTxHash: null });
@@ -803,35 +664,27 @@ export default function ManageAssetsPage() {
     void refetchNativeBalance();
   }
 
-  const quoteExpired = Boolean(quote && secondsLeft <= 0);
   const isTrackingLive =
     attemptStatus === "SUBMITTED" || attemptStatus === "BRIDGING";
-  const gasUsd = quote?.gasCosts?.reduce(
-    (sum, item) => sum + (Number(item.amountUSD ?? 0) || 0),
-    0
-  );
   const activeGasChain = getChainConfig(activeGasChainId);
   const activeGasSymbol = getNativeGasSymbol(activeGasChainId);
   const fromChainConfig = getChainConfig(fromChainId);
   const toChainConfig = getChainConfig(toChainId);
-  const formattedFeeAmount =
-    quote && (quote.platformFeeBps ?? 0) > 0
-      ? formatTokenAmount(
-          applyFeeBps(quote.fromAmountUnits, quote.platformFeeBps ?? 0).feeUnits,
-          quote.fromToken.decimals,
-          isRegionalToken(quote.fromToken) ? 0 : 4
-        )
-      : null;
-  const lowTimeForApproval = Boolean(
-    needsApproval && !quoteExpired && secondsLeft > 0 && secondsLeft < 15
-  );
+
+  useEffect(() => {
+    if (hideZeroInitializedRef.current || portfolioLoading) return;
+    if (portfolio.nonZeroCount > 0) {
+      hideZeroInitializedRef.current = true;
+      setHideZeroBalances(true);
+    }
+  }, [portfolioLoading, portfolio.nonZeroCount]);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)] sm:text-3xl">
-            Manage assets
+            Wallet &amp; Send
           </h1>
           <p className="mt-1 text-sm text-[var(--hira-ink-secondary)]">
             Track balances across Ethereum, Base, Arbitrum, Polygon, and BNB,
@@ -865,11 +718,7 @@ export default function ManageAssetsPage() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
           <div className="space-y-3 lg:col-span-7">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-3 py-1 text-xs font-medium text-[var(--hira-vault-fg)]">
-                <span
-                  className="h-2 w-2 rounded-full bg-[var(--hira-promo-accent)]"
-                  aria-hidden="true"
-                />
+              <span className="inline-flex items-center rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-3 py-1 text-xs font-medium text-[var(--hira-vault-fg)]">
                 {isActiveWalletEmbedded ? "Built-in wallet" : "External wallet"}
               </span>
 
@@ -1042,7 +891,10 @@ export default function ManageAssetsPage() {
                 id="hide-zero-assets"
                 type="checkbox"
                 checked={hideZeroBalances}
-                onChange={(e) => setHideZeroBalances(e.target.checked)}
+                onChange={(e) => {
+                  hideZeroInitializedRef.current = true;
+                  setHideZeroBalances(e.target.checked);
+                }}
                 className="h-4 w-4"
               />
               Hide zero balances
@@ -1194,10 +1046,11 @@ export default function ManageAssetsPage() {
                     <div className="flex flex-wrap items-center gap-3 sm:gap-4">
                       <div className="text-right">
                         <span className="tabular-money block text-sm font-semibold text-[var(--hira-ink)]">
-                          {formatTokenAmount(
+                          {formatCurrencyDisplay(
                             holding.balanceUnits,
                             holding.token.decimals,
-                            holding.token.peggedCurrency === "IDR" ? 0 : 4
+                            holding.token.symbol,
+                            4
                           )}{" "}
                           {holding.token.symbol}
                         </span>
@@ -1253,11 +1106,7 @@ export default function ManageAssetsPage() {
                 Non-custodial transfer: 0% direct transfers · 0.3% swaps &amp; bridges
               </p>
             </div>
-            <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-status-paid-fg)]">
-              <span
-                className="h-1.5 w-1.5 rounded-full bg-[var(--hira-accent)]"
-                aria-hidden="true"
-              />
+            <span className="inline-flex items-center rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-status-paid-fg)]">
               {fromChainConfig?.shortName ?? fromChainId} to{" "}
               {toChainConfig?.shortName ?? toChainId}
             </span>
@@ -1365,6 +1214,32 @@ export default function ManageAssetsPage() {
                   >
                     {fieldErrors.recipientAddress}
                   </p>
+                ) : null}
+                {recentRecipients.length > 0 ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-[var(--hira-ink-muted)]">
+                      Recent:
+                    </span>
+                    {recentRecipients.map((addr) => (
+                      <button
+                        key={addr}
+                        type="button"
+                        onClick={() => {
+                          setRecipientAddress(addr);
+                          setQuote(null);
+                          if (fieldErrors.recipientAddress) {
+                            setFieldErrors((prev) => ({
+                              ...prev,
+                              recipientAddress: undefined,
+                            }));
+                          }
+                        }}
+                        className="tabular-money inline-flex min-h-11 items-center rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-2.5 text-xs font-medium text-[var(--hira-ink-secondary)] hover:border-[var(--hira-border-hover)] hover:text-[var(--hira-ink)]"
+                      >
+                        {formatShortWallet(addr)}
+                      </button>
+                    ))}
+                  </div>
                 ) : null}
               </div>
 

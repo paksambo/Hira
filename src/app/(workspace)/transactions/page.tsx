@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
   Download,
   ExternalLink,
+  FileSpreadsheet,
   Loader2,
   RefreshCw,
   Search,
@@ -19,7 +20,8 @@ import { TokenIcon } from "@/components/ui/token-icon";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { getChainConfig } from "@/config/chains";
 import type { InvoiceMode, MilestoneStatus, PaymentAttemptStatus, PaymentType } from "@/db/schema";
-import { formatTokenAmount } from "@/lib/money";
+import { useSearchShortcut } from "@/hooks/use-search-shortcut";
+import { formatCurrencyDisplay } from "@/lib/money";
 import { formatRouteFeeText, getAttemptStatusMeta } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
@@ -70,6 +72,81 @@ function shortenHash(hash: string): string {
   return `${hash.slice(0, 8)}...${hash.slice(-6)}`;
 }
 
+function escapeCsvCell(value: string): string {
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+function buildTransactionsCsv(rows: TransactionRecord[]): string {
+  const header = [
+    "Date (UTC)",
+    "Direction",
+    "Status",
+    "Invoice Title",
+    "Invoice Slug",
+    "Milestone",
+    "Paid Amount",
+    "Paid Token",
+    "Source Network",
+    "Settled Amount",
+    "Settled Token",
+    "Destination Network",
+    "Hira Fee (bps)",
+    "Route",
+    "Sender Address",
+    "Recipient Address",
+    "Source Tx Hash",
+    "Destination Tx Hash",
+  ];
+  const lines = [header.map(escapeCsvCell).join(",")];
+  for (const tx of rows) {
+    const sourceChain = getChainConfig(tx.sourceChainId)?.shortName ?? String(tx.sourceChainId);
+    const targetChain =
+      getChainConfig(tx.invoice.targetChainId)?.shortName ??
+      String(tx.invoice.targetChainId);
+    const paidAmount = formatCurrencyDisplay(
+      tx.sourceAmountUnits,
+      tx.sourceTokenDecimals,
+      tx.sourceTokenSymbol,
+      6
+    );
+    const settledAmount = formatCurrencyDisplay(
+      tx.milestone.amountUnits,
+      tx.invoice.targetTokenDecimals,
+      tx.invoice.targetTokenSymbol,
+      6
+    );
+    lines.push(
+      [
+        tx.createdAt,
+        tx.direction,
+        tx.status,
+        tx.invoice.title,
+        tx.invoice.slug,
+        tx.milestone.title,
+        paidAmount,
+        tx.sourceTokenSymbol,
+        sourceChain,
+        settledAmount,
+        tx.invoice.targetTokenSymbol,
+        targetChain,
+        String(tx.platformFeeBps),
+        tx.lifiTool ?? "Direct",
+        tx.senderAddress,
+        tx.invoice.recipientAddress,
+        tx.sourceTxHash,
+        tx.destTxHash ?? "",
+      ]
+        .map(escapeCsvCell)
+        .join(",")
+    );
+  }
+  return lines.join("\r\n");
+}
+
 function AttemptBadge({ status }: { status: PaymentAttemptStatus }) {
   const meta = getAttemptStatusMeta(status);
   return <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>;
@@ -88,6 +165,22 @@ export default function TransactionsPage() {
     "ALL" | "COMPLETED" | "ACTIVE" | "FAILED"
   >("ALL");
   const [query, setQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  useSearchShortcut(searchInputRef);
+
+  function handleExportCsv() {
+    if (filtered.length === 0) return;
+    const csv = buildTransactionsCsv(filtered);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `hira-transactions-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
 
   const loadTransactions = useCallback(async () => {
     setError(null);
@@ -175,18 +268,29 @@ export default function TransactionsPage() {
           </p>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void loadTransactions()}
-          disabled={loading}
-        >
-          <RefreshCw
-            className={cn("h-4 w-4", loading && "animate-spin")}
-            aria-hidden="true"
-          />
-          Refresh
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportCsv}
+            disabled={loading || filtered.length === 0}
+          >
+            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+            Export CSV
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void loadTransactions()}
+            disabled={loading}
+          >
+            <RefreshCw
+              className={cn("h-4 w-4", loading && "animate-spin")}
+              aria-hidden="true"
+            />
+            Refresh
+          </Button>
+        </div>
       </div>
 
       {/* Filters */}
@@ -254,9 +358,10 @@ export default function TransactionsPage() {
             aria-hidden="true"
           />
           <Input
+            ref={searchInputRef}
             type="search"
             aria-label="Search transactions"
-            placeholder="Search reference or tx hash..."
+            placeholder="Search reference or tx hash (/)..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="min-h-11 pl-9 text-base md:text-sm"
@@ -306,7 +411,7 @@ export default function TransactionsPage() {
               href={activeMode === "COMPANY" ? "/send" : "/invoices/new"}
               className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] bg-[var(--hira-cta-bg)] px-4 py-2 text-sm font-medium text-[var(--hira-cta-text)] hover:bg-[var(--hira-cta-hover)]"
             >
-              {activeMode === "COMPANY" ? "Manage assets" : "New invoice"}
+              {activeMode === "COMPANY" ? "Wallet & Send" : "New invoice"}
             </Link>
           </div>
         </div>
@@ -320,14 +425,16 @@ export default function TransactionsPage() {
             {filtered.map((tx) => {
               const sourceChain = getChainConfig(tx.sourceChainId);
               const targetChain = getChainConfig(tx.invoice.targetChainId);
-              const targetFormatted = formatTokenAmount(
+              const targetFormatted = formatCurrencyDisplay(
                 tx.milestone.amountUnits,
                 tx.invoice.targetTokenDecimals,
+                tx.invoice.targetTokenSymbol,
                 6
               );
-              const sourceFormatted = formatTokenAmount(
+              const sourceFormatted = formatCurrencyDisplay(
                 tx.sourceAmountUnits,
                 tx.sourceTokenDecimals,
+                tx.sourceTokenSymbol,
                 6
               );
 
@@ -510,14 +617,16 @@ export default function TransactionsPage() {
                 {filtered.map((tx) => {
                   const sourceChain = getChainConfig(tx.sourceChainId);
                   const targetChain = getChainConfig(tx.invoice.targetChainId);
-                  const targetFormatted = formatTokenAmount(
+                  const targetFormatted = formatCurrencyDisplay(
                     tx.milestone.amountUnits,
                     tx.invoice.targetTokenDecimals,
+                    tx.invoice.targetTokenSymbol,
                     6
                   );
-                  const sourceFormatted = formatTokenAmount(
+                  const sourceFormatted = formatCurrencyDisplay(
                     tx.sourceAmountUnits,
                     tx.sourceTokenDecimals,
+                    tx.sourceTokenSymbol,
                     6
                   );
 

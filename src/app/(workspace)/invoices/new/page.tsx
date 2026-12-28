@@ -37,6 +37,7 @@ import { useIdrxRate } from "@/hooks/use-idrx-rate";
 import { formatUsdApproxFromIdrxUnits } from "@/lib/fx-format";
 import {
   applyFeeBps,
+  formatCurrencyDisplay,
   formatTokenAmount,
   parseTokenAmount,
   sumMilestoneUnits,
@@ -58,6 +59,23 @@ const EXPIRY_OPTIONS = [
   { days: 14, label: "14 days" },
   { days: 30, label: "30 days" },
 ] as const;
+
+const INVOICE_DRAFT_STORAGE_KEY = "hira:invoice-draft:v1";
+
+interface StoredInvoiceDraft {
+  duplicatedFrom?: string;
+  paymentType?: PaymentType;
+  title?: string;
+  description?: string;
+  recipientAddress?: string;
+  targetChainId?: number;
+  targetTokenSymbol?: string;
+  expiryDays?: number;
+  fullAmount?: string;
+  fullHandoverUrl?: string;
+  fullHandoverNote?: string;
+  milestones?: MilestoneDraft[];
+}
 
 function createMilestoneDraft(index: number): MilestoneDraft {
   return {
@@ -105,6 +123,8 @@ export default function NewInvoicePage() {
     { ...createMilestoneDraft(1), title: "Milestone 1: Kickoff & Setup" },
     { ...createMilestoneDraft(2), title: "Milestone 2: Final Delivery" },
   ]);
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+  const draftHydratedRef = useRef(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -133,7 +153,123 @@ export default function NewInvoicePage() {
   const fullHandoverUrlRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (draftHydratedRef.current) return;
+    draftHydratedRef.current = true;
+    try {
+      const raw = window.sessionStorage.getItem(INVOICE_DRAFT_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as StoredInvoiceDraft;
+      if (!parsed || typeof parsed !== "object") return;
+      if (parsed.paymentType === "FULL" || parsed.paymentType === "MILESTONE") {
+        setPaymentType(parsed.paymentType);
+      }
+      if (typeof parsed.title === "string") setTitle(parsed.title);
+      if (typeof parsed.description === "string") setDescription(parsed.description);
+      if (typeof parsed.recipientAddress === "string" && parsed.recipientAddress) {
+        setRecipientAddress(parsed.recipientAddress);
+      }
+      if (typeof parsed.targetChainId === "number" && getChainConfig(parsed.targetChainId)) {
+        const nextChain = parsed.targetChainId as SupportedChainId;
+        setTargetChainId(nextChain);
+        const tokens = getTokensForChain(nextChain);
+        if (
+          typeof parsed.targetTokenSymbol === "string" &&
+          tokens.some((t) => t.symbol === parsed.targetTokenSymbol)
+        ) {
+          setTargetTokenSymbol(parsed.targetTokenSymbol as SupportedTokenSymbol);
+        }
+      }
+      if (
+        typeof parsed.expiryDays === "number" &&
+        EXPIRY_OPTIONS.some((o) => o.days === parsed.expiryDays)
+      ) {
+        setExpiryDays(parsed.expiryDays);
+      }
+      if (typeof parsed.fullAmount === "string") setFullAmount(parsed.fullAmount);
+      if (typeof parsed.fullHandoverUrl === "string") {
+        setFullHandoverUrl(parsed.fullHandoverUrl);
+      }
+      if (typeof parsed.fullHandoverNote === "string") {
+        setFullHandoverNote(parsed.fullHandoverNote);
+      }
+      if (Array.isArray(parsed.milestones) && parsed.milestones.length >= 2) {
+        setMilestones(
+          parsed.milestones.slice(0, 5).map((m, idx) => ({
+            id: typeof m.id === "string" ? m.id : `ms-restored-${idx}`,
+            title: typeof m.title === "string" ? m.title : `Milestone ${idx + 1}`,
+            amount: typeof m.amount === "string" ? m.amount : "",
+            handoverUrl: typeof m.handoverUrl === "string" ? m.handoverUrl : "",
+            handoverNote: typeof m.handoverNote === "string" ? m.handoverNote : "",
+          }))
+        );
+      }
+      if (typeof parsed.duplicatedFrom === "string" && parsed.duplicatedFrom) {
+        setDraftNotice(`Duplicated from "${parsed.duplicatedFrom}". Review amounts and add fresh deliverables before creating.`);
+      } else if (parsed.title || parsed.fullAmount || parsed.milestones?.some((m) => m.amount)) {
+        setDraftNotice("Restored your unsaved invoice draft from this session.");
+      }
+    } catch {
+      // Ignore malformed session drafts.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!draftHydratedRef.current || createdResult) return;
+    const hasContent =
+      Boolean(title.trim()) ||
+      Boolean(description.trim()) ||
+      Boolean(fullAmount.trim()) ||
+      Boolean(fullHandoverUrl.trim()) ||
+      milestones.some(
+        (m) => Boolean(m.amount.trim()) || Boolean(m.handoverUrl.trim())
+      );
+    try {
+      if (!hasContent) {
+        window.sessionStorage.removeItem(INVOICE_DRAFT_STORAGE_KEY);
+        return;
+      }
+      const payload: StoredInvoiceDraft = {
+        paymentType,
+        title,
+        description,
+        recipientAddress,
+        targetChainId,
+        targetTokenSymbol,
+        expiryDays,
+        fullAmount,
+        fullHandoverUrl,
+        fullHandoverNote,
+        milestones,
+      };
+      window.sessionStorage.setItem(
+        INVOICE_DRAFT_STORAGE_KEY,
+        JSON.stringify(payload)
+      );
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }, [
+    createdResult,
+    paymentType,
+    title,
+    description,
+    recipientAddress,
+    targetChainId,
+    targetTokenSymbol,
+    expiryDays,
+    fullAmount,
+    fullHandoverUrl,
+    fullHandoverNote,
+    milestones,
+  ]);
+
+  useEffect(() => {
     if (!createdResult) return;
+    try {
+      window.sessionStorage.removeItem(INVOICE_DRAFT_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
     requestAnimationFrame(() => {
       successCardRef.current?.scrollIntoView({
         behavior: "smooth",
@@ -144,7 +280,13 @@ export default function NewInvoicePage() {
   }, [createdResult]);
 
   function handleResetForAnother() {
+    try {
+      window.sessionStorage.removeItem(INVOICE_DRAFT_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
     setCreatedResult(null);
+    setDraftNotice(null);
     setError(null);
     setFieldErrors({});
     setTitle("");
@@ -291,22 +433,37 @@ export default function NewInvoicePage() {
       return;
     }
 
+    const nextFieldErrors: {
+      title?: string;
+      recipientAddress?: string;
+      fullAmount?: string;
+      fullHandoverUrl?: string;
+      milestones?: Record<string, { title?: string; amount?: string; handoverUrl?: string }>;
+    } = {};
+    let firstInvalidFocus: (() => void) | null = null;
+    let firstErrorMessage: string | null = null;
+    let errorCount = 0;
+
+    const recordError = (msg: string, focusFn: () => void) => {
+      errorCount += 1;
+      if (!firstErrorMessage) {
+        firstErrorMessage = msg;
+        firstInvalidFocus = focusFn;
+      }
+    };
+
     const cleanTitle = title.trim();
     if (cleanTitle.length < 2) {
       const msg = "Enter an invoice title of at least 2 characters.";
-      setFieldErrors({ title: msg });
-      setError(msg);
-      titleInputRef.current?.focus();
-      return;
+      nextFieldErrors.title = msg;
+      recordError(msg, () => titleInputRef.current?.focus());
     }
 
     const cleanRecipient = recipientAddress.trim();
     if (!isAddress(cleanRecipient)) {
       const msg = "Enter a valid EVM recipient wallet address starting with 0x.";
-      setFieldErrors({ recipientAddress: msg });
-      setError(msg);
-      recipientInputRef.current?.focus();
-      return;
+      nextFieldErrors.recipientAddress = msg;
+      recordError(msg, () => recipientInputRef.current?.focus());
     }
 
     let milestonePayload: Array<{
@@ -317,28 +474,24 @@ export default function NewInvoicePage() {
     }> = [];
 
     if (paymentType === "FULL") {
-      let amountUnitsBigInt: bigint;
+      let amountUnitsBigInt: bigint | null = null;
       try {
         amountUnitsBigInt = parseTokenAmount(
           fullAmount.trim(),
           selectedToken.decimals
         );
+        if (amountUnitsBigInt <= 0n) {
+          const msg = "Invoice amount must be greater than zero.";
+          nextFieldErrors.fullAmount = msg;
+          recordError(msg, () => fullAmountRef.current?.focus());
+        }
       } catch (err) {
         const msg =
           err instanceof Error
             ? err.message
             : "Enter a valid positive invoice amount.";
-        setFieldErrors({ fullAmount: msg });
-        setError(msg);
-        fullAmountRef.current?.focus();
-        return;
-      }
-      if (amountUnitsBigInt <= 0n) {
-        const msg = "Invoice amount must be greater than zero.";
-        setFieldErrors({ fullAmount: msg });
-        setError(msg);
-        fullAmountRef.current?.focus();
-        return;
+        nextFieldErrors.fullAmount = msg;
+        recordError(msg, () => fullAmountRef.current?.focus());
       }
 
       const trimmedUrl = fullHandoverUrl.trim();
@@ -346,85 +499,116 @@ export default function NewInvoicePage() {
         const allowCheck = validateCloudAllowlistUrl(trimmedUrl);
         if (!allowCheck.ok) {
           const msg = `Handover URL must use HTTPS on a supported file host (${CLOUD_DOMAIN_ALLOWLIST.join(", ")}).`;
-          setFieldErrors({ fullHandoverUrl: msg });
-          setError(msg);
-          fullHandoverUrlRef.current?.focus();
-          return;
+          nextFieldErrors.fullHandoverUrl = msg;
+          recordError(msg, () => fullHandoverUrlRef.current?.focus());
         }
       }
 
-      milestonePayload = [
-        {
-          title: cleanTitle,
-          amountUnits: amountUnitsBigInt.toString(),
-          ...(trimmedUrl ? { handoverUrl: trimmedUrl } : {}),
-          ...(fullHandoverNote.trim()
-            ? { handoverNote: fullHandoverNote.trim() }
-            : {}),
-        },
-      ];
+      if (amountUnitsBigInt && amountUnitsBigInt > 0n) {
+        milestonePayload = [
+          {
+            title: cleanTitle,
+            amountUnits: amountUnitsBigInt.toString(),
+            ...(trimmedUrl ? { handoverUrl: trimmedUrl } : {}),
+            ...(fullHandoverNote.trim()
+              ? { handoverNote: fullHandoverNote.trim() }
+              : {}),
+          },
+        ];
+      }
     } else {
       if (milestones.length < 2 || milestones.length > 5) {
-        setError("Milestone invoices require between 2 and 5 sequential milestones.");
-        requestAnimationFrame(() => errorSummaryRef.current?.focus());
-        return;
-      }
+        recordError(
+          "Milestone invoices require between 2 and 5 sequential milestones.",
+          () => errorSummaryRef.current?.focus()
+        );
+      } else {
+        const msErrors: Record<
+          string,
+          { title?: string; amount?: string; handoverUrl?: string }
+        > = {};
 
-      for (let i = 0; i < milestones.length; i++) {
-        const ms = milestones[i]!;
-        const msTitle = ms.title.trim();
-        if (msTitle.length < 2) {
-          const msg = `Milestone ${i + 1} needs a descriptive title.`;
-          setFieldErrors({ milestones: { [ms.id]: { title: msg } } });
-          setError(msg);
-          document.getElementById(`ms-title-${ms.id}`)?.focus();
-          return;
-        }
+        for (let i = 0; i < milestones.length; i++) {
+          const ms = milestones[i]!;
+          const currentMsErr: {
+            title?: string;
+            amount?: string;
+            handoverUrl?: string;
+          } = {};
 
-        let amountUnitsBigInt: bigint;
-        try {
-          amountUnitsBigInt = parseTokenAmount(
-            ms.amount.trim(),
-            selectedToken.decimals
-          );
-        } catch (err) {
-          const msg = `Milestone ${i + 1}: ${
-            err instanceof Error ? err.message : "Enter a valid amount."
-          }`;
-          setFieldErrors({ milestones: { [ms.id]: { amount: msg } } });
-          setError(msg);
-          document.getElementById(`ms-amount-${ms.id}`)?.focus();
-          return;
-        }
-        if (amountUnitsBigInt <= 0n) {
-          const msg = `Milestone ${i + 1} amount must be greater than zero.`;
-          setFieldErrors({ milestones: { [ms.id]: { amount: msg } } });
-          setError(msg);
-          document.getElementById(`ms-amount-${ms.id}`)?.focus();
-          return;
-        }
+          const msTitle = ms.title.trim();
+          if (msTitle.length < 2) {
+            const msg = `Milestone ${i + 1} needs a descriptive title.`;
+            currentMsErr.title = msg;
+            recordError(msg, () =>
+              document.getElementById(`ms-title-${ms.id}`)?.focus()
+            );
+          }
 
-        const trimmedUrl = ms.handoverUrl.trim();
-        if (trimmedUrl) {
-          const allowCheck = validateCloudAllowlistUrl(trimmedUrl);
-          if (!allowCheck.ok) {
-            const msg = `Milestone ${i + 1} handover URL must use HTTPS on a supported file host (${CLOUD_DOMAIN_ALLOWLIST.join(", ")}).`;
-            setFieldErrors({ milestones: { [ms.id]: { handoverUrl: msg } } });
-            setError(msg);
-            document.getElementById(`ms-url-${ms.id}`)?.focus();
-            return;
+          let amountUnitsBigInt: bigint | null = null;
+          try {
+            amountUnitsBigInt = parseTokenAmount(
+              ms.amount.trim(),
+              selectedToken.decimals
+            );
+            if (amountUnitsBigInt <= 0n) {
+              const msg = `Milestone ${i + 1} amount must be greater than zero.`;
+              currentMsErr.amount = msg;
+              recordError(msg, () =>
+                document.getElementById(`ms-amount-${ms.id}`)?.focus()
+              );
+            }
+          } catch (err) {
+            const msg = `Milestone ${i + 1}: ${
+              err instanceof Error ? err.message : "Enter a valid amount."
+            }`;
+            currentMsErr.amount = msg;
+            recordError(msg, () =>
+              document.getElementById(`ms-amount-${ms.id}`)?.focus()
+            );
+          }
+
+          const trimmedUrl = ms.handoverUrl.trim();
+          if (trimmedUrl) {
+            const allowCheck = validateCloudAllowlistUrl(trimmedUrl);
+            if (!allowCheck.ok) {
+              const msg = `Milestone ${i + 1} handover URL must use HTTPS on a supported file host (${CLOUD_DOMAIN_ALLOWLIST.join(", ")}).`;
+              currentMsErr.handoverUrl = msg;
+              recordError(msg, () =>
+                document.getElementById(`ms-url-${ms.id}`)?.focus()
+              );
+            }
+          }
+
+          if (Object.keys(currentMsErr).length > 0) {
+            msErrors[ms.id] = currentMsErr;
+          } else if (amountUnitsBigInt && amountUnitsBigInt > 0n) {
+            milestonePayload.push({
+              title: msTitle,
+              amountUnits: amountUnitsBigInt.toString(),
+              ...(trimmedUrl ? { handoverUrl: trimmedUrl } : {}),
+              ...(ms.handoverNote.trim()
+                ? { handoverNote: ms.handoverNote.trim() }
+                : {}),
+            });
           }
         }
 
-        milestonePayload.push({
-          title: msTitle,
-          amountUnits: amountUnitsBigInt.toString(),
-          ...(trimmedUrl ? { handoverUrl: trimmedUrl } : {}),
-          ...(ms.handoverNote.trim()
-            ? { handoverNote: ms.handoverNote.trim() }
-            : {}),
-        });
+        if (Object.keys(msErrors).length > 0) {
+          nextFieldErrors.milestones = msErrors;
+        }
       }
+    }
+
+    if (errorCount > 0) {
+      setFieldErrors(nextFieldErrors);
+      setError(
+        errorCount === 1
+          ? firstErrorMessage
+          : `Please fix ${errorCount} highlighted fields before creating the invoice.`
+      );
+      requestAnimationFrame(() => firstInvalidFocus?.());
+      return;
     }
 
     setSubmitting(true);
@@ -617,6 +801,22 @@ export default function NewInvoicePage() {
           noValidate
           className="space-y-6 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5 sm:p-6 xl:col-span-7"
         >
+          {draftNotice ? (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3.5 py-2.5 text-xs text-[var(--hira-ink-secondary)]"
+            >
+              <span>{draftNotice}</span>
+              <button
+                type="button"
+                onClick={handleResetForAnother}
+                className="inline-flex min-h-11 items-center rounded-[var(--hira-radius-control)] px-2.5 font-medium text-[var(--hira-ink)] underline hover:text-[var(--hira-accent-text)]"
+              >
+                Discard draft
+              </button>
+            </div>
+          ) : null}
+
           {error ? (
             <div
               ref={errorSummaryRef}
@@ -637,7 +837,7 @@ export default function NewInvoicePage() {
               <label
                 htmlFor="type-full"
                 className={cn(
-                  "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-ink)]",
+                  "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-accent-text)]",
                   paymentType === "FULL"
                     ? "border-[var(--hira-ink)] bg-[var(--hira-subtle)]"
                     : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[var(--hira-border-hover)]"
@@ -665,7 +865,7 @@ export default function NewInvoicePage() {
               <label
                 htmlFor="type-milestone"
                 className={cn(
-                  "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-ink)]",
+                  "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-accent-text)]",
                   paymentType === "MILESTONE"
                     ? "border-[var(--hira-ink)] bg-[var(--hira-subtle)]"
                     : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[var(--hira-border-hover)]"
@@ -1138,70 +1338,89 @@ export default function NewInvoicePage() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <label
-                          htmlFor={`ms-url-${ms.id}`}
-                          className="block text-xs font-medium text-[var(--hira-ink)]"
-                        >
-                          Handover URL (optional)
-                        </label>
-                        <Input
-                          id={`ms-url-${ms.id}`}
-                          type="url"
-                          autoCorrect="off"
-                          autoCapitalize="none"
-                          spellCheck={false}
-                          placeholder="https://figma.com/file/..."
-                          value={ms.handoverUrl}
-                          aria-invalid={
-                            fieldErrors.milestones?.[ms.id]?.handoverUrl
-                              ? "true"
-                              : "false"
-                          }
-                          aria-describedby={
-                            fieldErrors.milestones?.[ms.id]?.handoverUrl
-                              ? `ms-url-error-${ms.id}`
-                              : undefined
-                          }
-                          onChange={(e) =>
-                            updateMilestone(ms.id, {
-                              handoverUrl: e.target.value,
-                            })
-                          }
-                          className="mt-1 min-h-11 text-base md:text-sm"
-                        />
-                        {fieldErrors.milestones?.[ms.id]?.handoverUrl ? (
-                          <p
-                            id={`ms-url-error-${ms.id}`}
-                            className="mt-1 text-xs text-[var(--hira-status-error-fg)]"
-                          >
-                            {fieldErrors.milestones[ms.id]?.handoverUrl}
-                          </p>
-                        ) : null}
-                      </div>
+                    <details
+                      open={Boolean(
+                        ms.handoverUrl ||
+                          ms.handoverNote ||
+                          fieldErrors.milestones?.[ms.id]?.handoverUrl
+                      )}
+                      className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1"
+                    >
+                      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)] [&::-webkit-details-marker]:hidden">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Lock className="h-3.5 w-3.5 text-[var(--hira-accent)]" aria-hidden="true" />
+                          Payment-gated handover (optional)
+                        </span>
+                        <span className="text-[11px] text-[var(--hira-ink-muted)]">
+                          {ms.handoverUrl.trim() ? "Attached" : "Add link"}
+                        </span>
+                      </summary>
 
-                      <div>
-                        <label
-                          htmlFor={`ms-note-${ms.id}`}
-                          className="block text-xs font-medium text-[var(--hira-ink)]"
-                        >
-                          Access note / password
-                        </label>
-                        <Input
-                          id={`ms-note-${ms.id}`}
-                          type="text"
-                          placeholder="Optional password"
-                          value={ms.handoverNote}
-                          onChange={(e) =>
-                            updateMilestone(ms.id, {
-                              handoverNote: e.target.value,
-                            })
-                          }
-                          className="mt-1 min-h-11 text-base md:text-sm"
-                        />
+                      <div className="grid grid-cols-1 gap-3 border-t border-[var(--hira-border)] pt-3 pb-2 sm:grid-cols-2">
+                        <div>
+                          <label
+                            htmlFor={`ms-url-${ms.id}`}
+                            className="block text-xs font-medium text-[var(--hira-ink)]"
+                          >
+                            Handover URL (optional)
+                          </label>
+                          <Input
+                            id={`ms-url-${ms.id}`}
+                            type="url"
+                            autoCorrect="off"
+                            autoCapitalize="none"
+                            spellCheck={false}
+                            placeholder="https://figma.com/file/..."
+                            value={ms.handoverUrl}
+                            aria-invalid={
+                              fieldErrors.milestones?.[ms.id]?.handoverUrl
+                                ? "true"
+                                : "false"
+                            }
+                            aria-describedby={
+                              fieldErrors.milestones?.[ms.id]?.handoverUrl
+                                ? `ms-url-error-${ms.id}`
+                                : undefined
+                            }
+                            onChange={(e) =>
+                              updateMilestone(ms.id, {
+                                handoverUrl: e.target.value,
+                              })
+                            }
+                            className="mt-1 min-h-11 text-base md:text-sm"
+                          />
+                          {fieldErrors.milestones?.[ms.id]?.handoverUrl ? (
+                            <p
+                              id={`ms-url-error-${ms.id}`}
+                              className="mt-1 text-xs text-[var(--hira-status-error-fg)]"
+                            >
+                              {fieldErrors.milestones[ms.id]?.handoverUrl}
+                            </p>
+                          ) : null}
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`ms-note-${ms.id}`}
+                            className="block text-xs font-medium text-[var(--hira-ink)]"
+                          >
+                            Access note / password
+                          </label>
+                          <Input
+                            id={`ms-note-${ms.id}`}
+                            type="text"
+                            placeholder="Optional password"
+                            value={ms.handoverNote}
+                            onChange={(e) =>
+                              updateMilestone(ms.id, {
+                                handoverNote: e.target.value,
+                              })
+                            }
+                            className="mt-1 min-h-11 text-base md:text-sm"
+                          />
+                        </div>
                       </div>
-                    </div>
+                    </details>
                   </div>
                 ))}
               </div>
@@ -1212,10 +1431,10 @@ export default function NewInvoicePage() {
             <div className="text-sm text-[var(--hira-ink-secondary)]">
               Total:{" "}
               <span className="tabular-money font-semibold text-[var(--hira-ink)]">
-                {formatTokenAmount(
+                {formatCurrencyDisplay(
                   parsedPreview.totalUnits,
                   selectedToken?.decimals ?? 6,
-                  2
+                  selectedToken?.symbol
                 )}{" "}
                 {selectedToken?.symbol ?? "USDC"}
               </span>
@@ -1272,10 +1491,10 @@ export default function NewInvoicePage() {
                         symbol={selectedToken?.symbol ?? "USDC"}
                         size={22}
                       />
-                      {formatTokenAmount(
+                      {formatCurrencyDisplay(
                         parsedPreview.totalUnits,
                         selectedToken?.decimals ?? 6,
-                        isRegionalSelected ? 0 : 2
+                        selectedToken?.symbol
                       )}{" "}
                       {selectedToken?.symbol ?? "USDC"}
                     </span>
@@ -1303,9 +1522,10 @@ export default function NewInvoicePage() {
                     <div className="flex items-center justify-between">
                       <span>Estimated swap/bridge fee (0.3%)</span>
                       <span className="tabular-money">
-                        {formatTokenAmount(
+                        {formatCurrencyDisplay(
                           feeEstimate.feeUnits,
                           selectedToken?.decimals ?? 6,
+                          selectedToken?.symbol,
                           4
                         )}{" "}
                         {selectedToken?.symbol ?? "USDC"}
@@ -1349,15 +1569,16 @@ export default function NewInvoicePage() {
                       <span className="flex items-center gap-2 shrink-0">
                         {step.hasHandover ? (
                           <Link2
+                            role="img"
                             className="h-3.5 w-3.5 text-[var(--hira-accent)]"
                             aria-label="Handover attached"
                           />
                         ) : null}
                         <span className="tabular-money font-semibold">
-                          {formatTokenAmount(
+                          {formatCurrencyDisplay(
                             step.units,
                             selectedToken?.decimals ?? 6,
-                            2
+                            selectedToken?.symbol
                           )}{" "}
                           {selectedToken?.symbol ?? "USDC"}
                         </span>

@@ -7,7 +7,6 @@ import {
   ArrowDownToLine,
   ArrowLeftRight,
   Briefcase,
-  FilePlus2,
   FileText,
   LayoutGrid,
   LogOut,
@@ -56,7 +55,7 @@ const TALENT_NAV_GROUPS: readonly NavGroup[] = [
     label: "Finance",
     items: [
       { label: "My invoices", href: "/invoices", matchPath: "/invoices", icon: FileText },
-      { label: "Manage assets", href: "/send", matchPath: "/send", icon: Wallet },
+      { label: "Wallet & Send", href: "/send", matchPath: "/send", icon: Wallet },
       { label: "Transactions", href: "/transactions", matchPath: "/transactions", icon: ArrowLeftRight },
     ],
   },
@@ -73,14 +72,13 @@ const COMPANY_NAV_GROUPS: readonly NavGroup[] = [
     label: "Workspace",
     items: [
       { label: "Overview", href: "/dashboard", matchPath: "/dashboard", icon: LayoutGrid },
-      { label: "Post opportunity", href: "/opportunities/new", matchPath: "/opportunities/new", icon: FilePlus2 },
       { label: "Opportunities", href: "/opportunities", matchPath: "/opportunities", icon: Briefcase },
     ],
   },
   {
     label: "Finance",
     items: [
-      { label: "Manage assets", href: "/send", matchPath: "/send", icon: Wallet },
+      { label: "Wallet & Send", href: "/send", matchPath: "/send", icon: Wallet },
       { label: "Payables", href: "/invoices?tab=payables", matchPath: "/invoices", icon: FileText },
       { label: "Transactions", href: "/transactions", matchPath: "/transactions", icon: Receipt },
     ],

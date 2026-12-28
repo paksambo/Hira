@@ -65,6 +65,22 @@ export function formatTokenAmount(
   return clipped.length > 0 ? `${whole}.${clipped}` : (whole ?? "0");
 }
 
+/**
+ * Formats a token amount consistently for UI display.
+ * Regional IDR-pegged tokens (IDRX) always render with 0 fraction digits;
+ * USD-pegged stablecoins default to 2 fraction digits unless overridden.
+ */
+export function formatCurrencyDisplay(
+  units: bigint | string,
+  decimals: number,
+  symbol?: string | null,
+  usdMaxFractionDigits = 2
+): string {
+  const normalizedSymbol = symbol?.trim().toUpperCase();
+  const maxDigits = normalizedSymbol === "IDRX" ? 0 : usdMaxFractionDigits;
+  return formatTokenAmount(units, decimals, maxDigits);
+}
+
 export function sumMilestoneUnits(amounts: readonly (bigint | string)[]): bigint {
   let total = 0n;
   for (const amount of amounts) {

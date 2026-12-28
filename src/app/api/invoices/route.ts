@@ -83,13 +83,6 @@ function resolveEffectiveStatus(invoice: Invoice, nowMs: number): InvoiceStatus 
   return invoice.status;
 }
 
-function scaleUnitsToSixDecimals(units: string, decimals: number): bigint {
-  const value = toBigIntUnits(units);
-  if (decimals === 6) return value;
-  if (decimals > 6) return value / 10n ** BigInt(decimals - 6);
-  return value * 10n ** BigInt(6 - decimals);
-}
-
 function sanitizeMilestone(m: Milestone) {
   const hasHandover = Boolean(
     m.handoverCiphertext && m.handoverIv && m.handoverAuthTag
@@ -349,9 +342,11 @@ export async function GET(request: Request) {
           continue;
         }
 
-        const scaledUsd = scaleUnitsToSixDecimals(
+        const scaledUsd = scaleTokenUnits(
           m.amountUnits,
-          inv.targetTokenDecimals
+          inv.targetTokenDecimals,
+          6,
+          "floor"
         );
         if (m.status === "COMPLETED") {
           totalSettledUnits += scaledUsd;

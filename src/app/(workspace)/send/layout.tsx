@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Manage assets",
+  title: "Wallet & Send",
 };
 
 export default function SendLayout({

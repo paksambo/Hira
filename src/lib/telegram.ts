@@ -136,7 +136,7 @@ export function buildMainMenuKeyboard(
       makeAppButton("Opportunities", appUrl, "/opportunities"),
     ],
     [
-      makeAppButton("Manage assets", appUrl, "/send"),
+      makeAppButton("Wallet & Send", appUrl, "/send"),
       makeAppButton("Transactions", appUrl, "/transactions"),
     ],
     [
@@ -431,7 +431,7 @@ export function formatLinkedAccountSummary(
       "Your Telegram chat is not linked to a Hira workspace yet.",
       "",
       "To receive automatic settlement alerts:",
-      "1. Open Hira Mini App -> Settings -> Telegram Alerts",
+      "1. Open Hira Mini App -> Settings -> Telegram alerts",
       "2. Tap Generate Telegram Link and open the link.",
     ].join("\n");
   }

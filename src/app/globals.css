@@ -133,11 +133,11 @@
   --hira-cta-bg: #F4F7F5;
   --hira-cta-hover: #DCE3DF;
   --hira-cta-text: #090B0B;
-  --hira-vault-bg: #141B1A;
-  --hira-vault-surface: #1C2624;
-  --hira-vault-border: #2B3B37;
+  --hira-vault-bg: #151E1C;
+  --hira-vault-surface: #1D2A27;
+  --hira-vault-border: #2E423D;
   --hira-vault-fg: #F4F7F5;
-  --hira-vault-muted: #AEC0B9;
+  --hira-vault-muted: #B4C6BF;
 
   /* 10% Brand Emerald Spark Accent */
   --hira-accent: #10B981;
@@ -373,6 +373,13 @@
   color: var(--hira-vault-fg);
   border-color: var(--hira-vault-border);
   box-shadow: var(--hira-shadow-card);
+}
+
+.dark .hira-vault {
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklab, var(--hira-promo-accent) 26%, transparent),
+    0 2px 6px rgb(0 0 0 / 0.34),
+    0 10px 24px rgb(0 0 0 / 0.28);
 }
 
 @keyframes hira-bento-in {

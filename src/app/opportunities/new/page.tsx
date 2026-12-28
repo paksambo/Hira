@@ -358,7 +358,7 @@ function NewOpportunityInner() {
               <label
                 htmlFor="type-bounty"
                 className={cn(
-                  "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-ink)]",
+                  "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-accent-text)]",
                   jobType === "BOUNTY"
                     ? "border-[var(--hira-ink)] bg-[var(--hira-subtle)]"
                     : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[var(--hira-border-hover)]"
@@ -387,7 +387,7 @@ function NewOpportunityInner() {
               <label
                 htmlFor="type-contract"
                 className={cn(
-                  "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-ink)]",
+                  "flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-accent-text)]",
                   jobType === "CONTRACT"
                     ? "border-[var(--hira-ink)] bg-[var(--hira-subtle)]"
                     : "border-[var(--hira-border)] bg-[var(--hira-surface)] hover:border-[var(--hira-border-hover)]"
@@ -725,7 +725,7 @@ function NewOpportunityInner() {
           {jobType === "BOUNTY" ? (
             <label
               htmlFor="opp-verify-funds"
-              className="flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-ink)]"
+              className="flex cursor-pointer items-start gap-3 rounded-[var(--hira-radius-control)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] p-4 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--hira-accent-text)]"
             >
               <input
                 id="opp-verify-funds"

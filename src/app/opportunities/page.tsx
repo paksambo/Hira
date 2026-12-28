@@ -14,10 +14,12 @@ import {
   Send,
   ShieldCheck,
   SlidersHorizontal,
+  X,
 } from "lucide-react";
 import { OpportunitiesHeader } from "@/components/opportunities/opportunities-header";
 import { Button } from "@/components/ui/button";
 import { PublicFooter } from "@/components/ui/public-footer";
+import { Select } from "@/components/ui/select";
 import { SkipLink } from "@/components/ui/skip-link";
 import { getTokenBySymbol } from "@/config/tokens";
 import type {
@@ -25,6 +27,7 @@ import type {
   OpportunityJobType,
   OpportunityOrigin,
 } from "@/db/schema";
+import { useSearchShortcut } from "@/hooks/use-search-shortcut";
 import { computeBentoSpans } from "@/lib/bento-layout";
 import { formatTokenAmount } from "@/lib/money";
 import { formatJobTypeLabel, pluralize } from "@/lib/status";
@@ -179,6 +182,8 @@ export default function OpportunitiesPage() {
   const [error, setError] = useState<string | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  useSearchShortcut(searchInputRef);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -305,6 +310,21 @@ export default function OpportunitiesPage() {
     };
   }, [fetchOpportunities]);
 
+  const activeFilterCount =
+    (category !== "ALL" ? 1 : 0) +
+    (jobType !== "ALL" ? 1 : 0) +
+    (origin !== "ALL" ? 1 : 0);
+
+  const hasActiveFilters = activeFilterCount > 0 || debouncedQuery.length > 0;
+
+  const resetAllFilters = () => {
+    setSearchInput("");
+    setDebouncedQuery("");
+    setCategory("ALL");
+    setJobType("ALL");
+    setOrigin("ALL");
+  };
+
   const feedEntries = useMemo<FeedEntry[]>(() => {
     if (opportunities.length === 0) return [];
     const result: FeedEntry[] = [];
@@ -312,6 +332,7 @@ export default function OpportunitiesPage() {
 
     opportunities.forEach((item, index) => {
       result.push({ kind: "opportunity", item });
+      if (hasActiveFilters) return;
       const position = index + 1;
       const shouldInject =
         (position === 6 || (position > 6 && (position - 6) % 7 === 0)) &&
@@ -330,12 +351,12 @@ export default function OpportunitiesPage() {
     });
 
     const tailCard = DARK_ACTION_CARDS[0];
-    if (actionIndex === 0 && opportunities.length >= 2 && tailCard) {
+    if (!hasActiveFilters && actionIndex === 0 && opportunities.length >= 2 && tailCard) {
       result.push({ kind: "action", card: tailCard, key: `${tailCard.id}-tail` });
     }
 
     return result;
-  }, [opportunities]);
+  }, [opportunities, hasActiveFilters]);
 
   const feedSpans = useMemo(
     () =>
@@ -348,12 +369,42 @@ export default function OpportunitiesPage() {
     [feedEntries]
   );
 
-  const activeFilterCount =
-    (category !== "ALL" ? 1 : 0) +
-    (jobType !== "ALL" ? 1 : 0) +
-    (origin !== "ALL" ? 1 : 0);
-
-  const hasActiveFilters = activeFilterCount > 0 || debouncedQuery.length > 0;
+  const activeFilterChips = [
+    category !== "ALL"
+      ? {
+          key: "category",
+          label: `Category: ${CATEGORY_OPTIONS.find((o) => o.value === category)?.label ?? category}`,
+          onRemove: () => setCategory("ALL"),
+        }
+      : null,
+    origin !== "ALL"
+      ? {
+          key: "origin",
+          label: `Source: ${ORIGIN_OPTIONS.find((o) => o.value === origin)?.label ?? origin}`,
+          onRemove: () => setOrigin("ALL"),
+        }
+      : null,
+    jobType !== "ALL"
+      ? {
+          key: "jobType",
+          label: `Type: ${JOB_TYPE_OPTIONS.find((o) => o.value === jobType)?.label ?? jobType}`,
+          onRemove: () => setJobType("ALL"),
+        }
+      : null,
+    debouncedQuery
+      ? {
+          key: "query",
+          label: `Search: "${debouncedQuery}"`,
+          onRemove: () => {
+            setSearchInput("");
+            setDebouncedQuery("");
+          },
+        }
+      : null,
+  ].filter(
+    (chip): chip is { key: string; label: string; onRemove: () => void } =>
+      chip !== null
+  );
 
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
@@ -390,19 +441,20 @@ export default function OpportunitiesPage() {
               }}
               className="flex flex-col gap-2.5"
             >
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <div className="flex items-center gap-2 lg:flex-1 lg:max-w-sm">
+              <div className="flex flex-col gap-2.5 md:flex-row md:items-center">
+                <div className="flex items-center gap-2 md:min-w-0 md:flex-1">
                   <div className="relative flex-1">
                     <Search
                       className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--hira-ink-muted)]"
                       aria-hidden="true"
                     />
                     <input
+                      ref={searchInputRef}
                       type="search"
                       aria-label="Search opportunities"
                       value={searchInput}
                       onChange={(e) => setSearchInput(e.target.value)}
-                      placeholder="Search titles, skills, or companies..."
+                      placeholder="Search titles, skills, or companies (/)..."
                       className="min-h-11 w-full rounded-[var(--hira-radius-control)] border border-[var(--hira-input-border)] bg-[var(--hira-canvas)] py-2 pr-3.5 pl-10 text-base md:text-sm text-[var(--hira-ink)] placeholder:text-[var(--hira-ink-muted)] hover:border-[var(--hira-input-border-hover)]"
                     />
                   </div>
@@ -432,105 +484,90 @@ export default function OpportunitiesPage() {
                 <div
                   id="opportunities-filter-panel"
                   className={cn(
-                    "flex-col gap-3 md:flex lg:flex-row lg:items-center",
-                    mobileFiltersOpen ? "flex" : "hidden"
+                    "grid-cols-1 gap-2 sm:grid-cols-3 md:flex md:shrink-0 md:items-center",
+                    mobileFiltersOpen ? "grid" : "hidden"
                   )}
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div
-                      role="group"
-                      aria-label="Category filter"
-                      className="inline-flex flex-wrap gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-1"
-                    >
-                      {CATEGORY_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          aria-pressed={category === opt.value}
-                          onClick={() => setCategory(opt.value)}
-                          className={cn(
-                            "min-h-11 cursor-pointer rounded-[6px] px-3 text-xs font-medium transition-colors",
-                            category === opt.value
-                              ? "bg-[var(--hira-cta-bg)] text-[var(--hira-cta-text)]"
-                              : "text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
-                          )}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
+                  <Select
+                    aria-label="Filter by category"
+                    value={category}
+                    onChange={(e) =>
+                      setCategory(e.target.value as "ALL" | OpportunityCategory)
+                    }
+                    className="min-h-11 bg-[var(--hira-canvas)] text-sm md:w-36"
+                  >
+                    {CATEGORY_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.value === "ALL" ? "All categories" : opt.label}
+                      </option>
+                    ))}
+                  </Select>
 
-                    <div
-                      role="group"
-                      aria-label="Origin filter"
-                      className="inline-flex flex-wrap gap-2 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-1"
+                  <Select
+                    aria-label="Filter by source"
+                    value={origin}
+                    onChange={(e) =>
+                      setOrigin(e.target.value as "ALL" | OpportunityOrigin)
+                    }
+                    className="min-h-11 bg-[var(--hira-canvas)] text-sm md:w-36"
+                  >
+                    {ORIGIN_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.value === "ALL" ? "All sources" : opt.label}
+                      </option>
+                    ))}
+                  </Select>
+
+                  <Select
+                    aria-label="Filter by work type"
+                    value={jobType}
+                    onChange={(e) =>
+                      setJobType(e.target.value as "ALL" | OpportunityJobType)
+                    }
+                    className="min-h-11 bg-[var(--hira-canvas)] text-sm md:w-36"
+                  >
+                    {JOB_TYPE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </Select>
+
+                  {hasActiveFilters ? (
+                    <button
+                      type="button"
+                      onClick={resetAllFilters}
+                      className="min-h-11 shrink-0 cursor-pointer rounded-[var(--hira-radius-control)] px-2.5 text-xs font-medium text-[var(--hira-ink-secondary)] underline hover:text-[var(--hira-ink)]"
                     >
-                      {ORIGIN_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          aria-pressed={origin === opt.value}
-                          onClick={() => setOrigin(opt.value)}
-                          className={cn(
-                            "min-h-11 cursor-pointer rounded-[6px] px-3 text-xs font-medium transition-colors",
-                            origin === opt.value
-                              ? "bg-[var(--hira-cta-bg)] text-[var(--hira-cta-text)]"
-                              : "text-[var(--hira-ink-secondary)] hover:text-[var(--hira-ink)]"
-                          )}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                      Reset
+                    </button>
+                  ) : null}
                 </div>
               </div>
 
-              <div
-                className={cn(
-                  "flex-wrap items-center justify-between gap-2 md:flex",
-                  mobileFiltersOpen ? "flex" : "hidden"
-                )}
-              >
-                <div
-                  role="group"
-                  aria-label="Work type filter"
-                  className="flex flex-wrap items-center gap-2"
-                >
-                  {JOB_TYPE_OPTIONS.map((opt) => (
+              {hasActiveFilters && !mobileFiltersOpen ? (
+                <div className="flex flex-wrap items-center gap-2 md:hidden">
+                  {activeFilterChips.map((chip) => (
                     <button
-                      key={opt.value}
+                      key={chip.key}
                       type="button"
-                      aria-pressed={jobType === opt.value}
-                      onClick={() => setJobType(opt.value)}
-                      className={cn(
-                        "min-h-11 cursor-pointer rounded-[var(--hira-radius-pill)] border px-3.5 text-xs font-medium transition-colors",
-                        jobType === opt.value
-                          ? "border-[var(--hira-cta-bg)] bg-[var(--hira-cta-bg)] text-[var(--hira-cta-text)]"
-                          : "border-[var(--hira-border)] bg-[var(--hira-surface)] text-[var(--hira-ink-secondary)] hover:border-[var(--hira-border-hover)] hover:text-[var(--hira-ink)]"
-                      )}
+                      onClick={chip.onRemove}
+                      aria-label={`Remove ${chip.label}`}
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-subtle)] px-3 text-xs font-medium text-[var(--hira-ink)]"
                     >
-                      {opt.label}
+                      <span>{chip.label}</span>
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   ))}
-                </div>
-
-                {hasActiveFilters ? (
                   <button
                     type="button"
-                    onClick={() => {
-                      setSearchInput("");
-                      setDebouncedQuery("");
-                      setCategory("ALL");
-                      setJobType("ALL");
-                      setOrigin("ALL");
-                    }}
-                    className="min-h-11 cursor-pointer rounded-[var(--hira-radius-control)] px-2.5 text-xs font-medium text-[var(--hira-ink-secondary)] underline hover:text-[var(--hira-ink)]"
+                    onClick={resetAllFilters}
+                    className="inline-flex min-h-11 items-center px-2 text-xs font-medium text-[var(--hira-ink-secondary)] underline hover:text-[var(--hira-ink)]"
                   >
-                    Reset filters
+                    Reset
                   </button>
-                ) : null}
-              </div>
+                </div>
+              ) : null}
             </form>
           </search>
         </div>
@@ -667,26 +704,24 @@ export default function OpportunitiesPage() {
                     )}
                   >
                     <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-subtle)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-ink)]">
-                            {formatJobTypeLabel(item.jobType)}
-                          </span>
-                          <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-ink-secondary)]">
-                            {item.category === "TECH" ? "Tech" : "Non-Tech"}
-                          </span>
-                          <span className="rounded-[var(--hira-radius-pill)] bg-[var(--hira-subtle)] px-2.5 py-0.5 text-xs text-[var(--hira-ink-secondary)]">
-                            {isNative ? "On Hira" : item.sourceName}
-                          </span>
-                        </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-subtle)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-ink)]">
+                        {formatJobTypeLabel(item.jobType)}
+                      </span>
+                      <span className="text-xs text-[var(--hira-ink-muted)]">
+                        {isNative ? "On Hira" : item.sourceName} ·{" "}
+                        {item.category === "TECH" ? "Tech" : "Non-Tech"}
+                      </span>
+                    </div>
 
-                        {item.fundsVerified ? (
-                          <span className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-status-paid-fg)]">
-                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            Funds verified
-                          </span>
-                        ) : null}
-                      </div>
+                    {item.fundsVerified ? (
+                      <span className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-accent-border)] bg-[var(--hira-accent-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--hira-status-paid-fg)]">
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Funds verified
+                      </span>
+                    ) : null}
+                  </div>
 
                       <div className="mt-4 flex items-start justify-between gap-3">
                         <div className="min-w-0 flex-1">

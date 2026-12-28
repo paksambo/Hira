@@ -137,7 +137,7 @@ export function DepositDialog({
                   className="block h-[168px] w-[168px]"
                 />
               ) : (
-                <div className="flex h-[168px] w-[168px] items-center justify-center text-xs text-zinc-500">
+                <div className="flex h-[168px] w-[168px] items-center justify-center text-xs text-[var(--hira-ink-muted)]">
                   {walletAddress ? "Generating QR..." : "Wallet pending"}
                 </div>
               )}

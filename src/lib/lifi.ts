@@ -11,7 +11,7 @@ import {
 import { encodeFunctionData, erc20Abi, isAddress } from "viem";
 import { isSupportedChainId, type SupportedChainId } from "@/config/chains";
 import { getTokenByAddress, type TokenConfig } from "@/config/tokens";
-import { applyFeeBps, toBigIntUnits } from "./money";
+import { applyFeeBps, scaleTokenUnits, toBigIntUnits } from "./money";
 
 export const HIRA_PLATFORM_FEE_RATE = 0.003; // 0.3%
 export const HIRA_PLATFORM_FEE_BPS = 30;
@@ -206,30 +206,6 @@ export function evaluatePriceImpact(
   }
 
   return { ok: true, priceImpactPct: unitImpactPct };
-}
-
-export function computePriceImpactPct(
-  step: LiFiStep,
-  fromToken?: TokenConfig,
-  toToken?: TokenConfig
-): number {
-  const evaluated = evaluatePriceImpact(step, fromToken, toToken);
-  if (evaluated.ok) return evaluated.priceImpactPct;
-  return evaluated.priceImpactPct ?? 0;
-}
-
-function scaleSamePegAmount(
-  targetUnits: bigint,
-  fromDecimals: number,
-  toDecimals: number
-): bigint {
-  if (fromDecimals === toDecimals) return targetUnits;
-  if (fromDecimals > toDecimals) {
-    return targetUnits * 10n ** BigInt(fromDecimals - toDecimals);
-  }
-  const divisor = 10n ** BigInt(toDecimals - fromDecimals);
-  // Ceiling division so input covers target output across decimal downscaling.
-  return (targetUnits + divisor - 1n) / divisor;
 }
 
 function isIntegratorFeeConfigError(err: unknown): boolean {
@@ -429,10 +405,11 @@ export async function getHiraQuote(
         const grossTarget = useIntegratorFee
           ? applyFeeBps(requestedToUnits, HIRA_PLATFORM_FEE_BPS).grossUnits
           : requestedToUnits;
-        const fallbackFromUnits = scaleSamePegAmount(
+        const fallbackFromUnits = scaleTokenUnits(
           grossTarget,
+          toToken.decimals,
           fromToken.decimals,
-          toToken.decimals
+          "ceil"
         );
         try {
           step = await requestQuote({

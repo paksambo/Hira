@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, Lock, ShieldCheck } from "lucide-react";
+import { ArrowRight, CheckCircle2, FileCheck2, Lock, ShieldCheck } from "lucide-react";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { PublicFooter } from "@/components/ui/public-footer";
 import { SkipLink } from "@/components/ui/skip-link";
@@ -73,34 +73,34 @@ export default function HomePage() {
               </Link>
             </div>
 
-            <dl className="mt-10 grid grid-cols-1 gap-4 border-t border-[var(--hira-border)] pt-6 sm:grid-cols-3">
-              <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-4">
+            <dl className="mt-10 grid grid-cols-1 divide-y divide-[var(--hira-border)] border-t border-[var(--hira-border)] pt-6 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+              <div className="pb-4 sm:pr-5 sm:pb-0">
                 <dt className="text-xs font-medium text-[var(--hira-ink-muted)]">
-                  Hira fee
+                  Settlement fee
                 </dt>
-                <dd className="tabular-money mt-1 font-display text-lg font-bold text-[var(--hira-accent-text)]">
+                <dd className="tabular-money mt-1 font-display text-sm font-bold leading-snug text-[var(--hira-accent-text)]">
                   0% direct transfers · 0.3% swaps &amp; bridges
                 </dd>
               </div>
-              <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-4">
+              <div className="py-4 sm:px-5 sm:py-0">
                 <dt className="text-xs font-medium text-[var(--hira-ink-muted)]">
-                  Supported networks
+                  Networks
                 </dt>
-                <dd className="mt-1 font-display text-lg font-bold text-[var(--hira-ink)]">
-                  5 networks
+                <dd className="mt-1 text-sm font-semibold text-[var(--hira-ink)]">
+                  5 EVM chains
                   <span className="mt-0.5 block font-sans text-xs font-normal text-[var(--hira-ink-secondary)]">
                     Ethereum, Base, Arbitrum, Polygon, BNB
                   </span>
                 </dd>
               </div>
-              <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-4">
+              <div className="pt-4 sm:pl-5 sm:pt-0">
                 <dt className="text-xs font-medium text-[var(--hira-ink-muted)]">
-                  Custody
+                  Custody model
                 </dt>
-                <dd className="mt-1 font-display text-lg font-bold text-[var(--hira-ink)]">
+                <dd className="mt-1 text-sm font-semibold text-[var(--hira-ink)]">
                   Non-custodial
                   <span className="mt-0.5 block font-sans text-xs font-normal text-[var(--hira-ink-secondary)]">
-                    Your wallet, never held by Hira
+                    Direct wallet-to-wallet settlement
                   </span>
                 </dd>
               </div>
@@ -108,111 +108,110 @@ export default function HomePage() {
           </section>
 
           <aside
+            aria-label="Example payment-gated milestone invoice"
             className="hira-vault hira-bento-item rounded-[var(--hira-radius-card)] border p-6 sm:p-7 lg:col-span-5"
             style={{ "--stagger-index": 1 } as React.CSSProperties}
           >
-            <div className="flex items-center justify-between gap-2 border-b border-[var(--hira-vault-border)] pb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--hira-vault-border)] pb-4">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)]">
                   <HiraLogo size={20} variant="icon" tone="dark" />
                 </span>
-                <h2 className="font-display text-base font-semibold text-[var(--hira-vault-fg)]">
-                  Hira settlement preview
-                </h2>
+                <div>
+                  <h2 className="font-display text-base font-semibold text-[var(--hira-vault-fg)]">
+                    Payment-gated handover
+                  </h2>
+                  <p className="text-xs text-[var(--hira-vault-muted)]">
+                    Example 2-stage invoice · Base USDC
+                  </p>
+                </div>
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hira-promo-accent)]">
-                <span
-                  className="h-1.5 w-1.5 rounded-full bg-[var(--hira-promo-accent)]"
-                  aria-hidden="true"
-                />
-                0% direct transfers · 0.3% swaps &amp; bridges
+              <span className="tabular-money text-xs font-medium text-[var(--hira-promo-accent)]">
+                $1,000.00
               </span>
             </div>
 
-            <p className="mt-4 text-xs leading-relaxed text-[var(--hira-vault-muted)]">
-              Example swap or cross-chain $1,000.00 invoice breakdown (0.3%
-              grossed up so the recipient receives the exact amount).
-              Same-network, same-token direct transfers carry a 0% Hira fee;
-              network gas is quoted live before you sign.
-            </p>
-
-            <dl className="mt-4 divide-y divide-[var(--hira-vault-border)] text-sm">
-              <div className="flex items-center justify-between py-3">
-                <dt className="text-[var(--hira-vault-muted)]">
-                  Invoice amount
-                </dt>
-                <dd className="tabular-money font-medium text-[var(--hira-vault-fg)]">
-                  $1,000.00
-                </dd>
-              </div>
-              <div className="flex items-center justify-between py-3">
-                <dt className="font-medium text-[var(--hira-vault-fg)]">
-                  Hira swap/bridge fee (0.3%)
-                </dt>
-                <dd className="tabular-money font-semibold text-[var(--hira-promo-accent)]">
-                  $3.01
-                </dd>
-              </div>
-              <div className="flex items-center justify-between py-3">
-                <dt className="text-[var(--hira-vault-muted)]">
-                  Payer sends
-                </dt>
-                <dd className="tabular-money font-medium text-[var(--hira-vault-fg)]">
-                  $1,003.01
-                </dd>
-              </div>
-              <div className="flex items-center justify-between py-3">
-                <dt className="text-[var(--hira-vault-muted)]">
-                  Recipient receives
-                </dt>
-                <dd className="tabular-money font-semibold text-[var(--hira-vault-fg)]">
-                  $1,000.00
-                </dd>
-              </div>
-            </dl>
-
-            <ul className="mt-4 space-y-2.5 border-t border-[var(--hira-vault-border)] pt-4 text-xs text-[var(--hira-vault-muted)]">
-              <li className="flex items-start gap-2.5">
-                <CheckCircle2
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-promo-accent)]"
-                  aria-hidden="true"
-                />
-                <div className="space-y-2">
-                  <span>
-                    Deposit, top up, or withdraw across supported stablecoins.
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {(["USDC", "USDT", "DAI", "IDRX"] as const).map((sym) => (
-                      <span
-                        key={sym}
-                        className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--hira-vault-fg)]"
-                      >
-                        <TokenIcon symbol={sym} size={14} />
-                        {sym}
-                      </span>
-                    ))}
+            <ol className="mt-4 space-y-3">
+              <li className="rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] p-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-medium text-[var(--hira-vault-muted)]">
+                      Milestone 1 of 2
+                    </p>
+                    <p className="mt-0.5 text-sm font-semibold text-[var(--hira-vault-fg)]">
+                      System wireframes &amp; tokens
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <span className="tabular-money block text-sm font-semibold text-[var(--hira-vault-fg)]">
+                      400.00 USDC
+                    </span>
+                    <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--hira-promo-accent)]">
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      Settled
+                    </span>
                   </div>
                 </div>
+                <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--hira-vault-border)] pt-2.5 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[var(--hira-promo-accent)]">
+                    <FileCheck2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Deliverable unlocked
+                  </span>
+                  <span className="tabular-money text-[11px] text-[var(--hira-vault-muted)]">
+                    PDF receipt · SHA-256
+                  </span>
+                </div>
               </li>
-              <li className="flex items-start gap-2.5">
-                <Lock
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-vault-fg)]"
-                  aria-hidden="true"
-                />
-                <span>
-                  Deliverable links stay encrypted until invoice settlement.
+
+              <li className="rounded-[var(--hira-radius-control)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)]/55 p-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-medium text-[var(--hira-vault-muted)]">
+                      Milestone 2 of 2
+                    </p>
+                    <p className="mt-0.5 text-sm font-semibold text-[var(--hira-vault-fg)]">
+                      Production handoff files
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <span className="tabular-money block text-sm font-semibold text-[var(--hira-vault-fg)]">
+                      600.00 USDC
+                    </span>
+                    <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--hira-vault-muted)]">
+                      <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                      Locked
+                    </span>
+                  </div>
+                </div>
+                <p className="mt-3 border-t border-[var(--hira-vault-border)] pt-2.5 text-xs text-[var(--hira-vault-muted)]">
+                  Encrypted with AES-256-GCM. Unlocks automatically once on-chain
+                  settlement confirms.
+                </p>
+              </li>
+            </ol>
+
+            <div className="mt-4 space-y-3 border-t border-[var(--hira-vault-border)] pt-4 text-xs text-[var(--hira-vault-muted)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[var(--hira-vault-fg)]">
+                  <ShieldCheck
+                    className="h-4 w-4 shrink-0 text-[var(--hira-promo-accent)]"
+                    aria-hidden="true"
+                  />
+                  0% direct transfers · 0.3% swaps &amp; bridges
                 </span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <ShieldCheck
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-vault-fg)]"
-                  aria-hidden="true"
-                />
-                <span>
-                  Sequential milestone invoicing and on-demand PDF receipts.
-                </span>
-              </li>
-            </ul>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(["USDC", "USDT", "DAI", "IDRX"] as const).map((sym) => (
+                  <span
+                    key={sym}
+                    className="inline-flex items-center gap-1 rounded-[var(--hira-radius-pill)] border border-[var(--hira-vault-border)] bg-[var(--hira-vault-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--hira-vault-fg)]"
+                  >
+                    <TokenIcon symbol={sym} size={14} />
+                    {sym}
+                  </span>
+                ))}
+              </div>
+            </div>
           </aside>
         </div>
       </main>

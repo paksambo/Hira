@@ -218,10 +218,3 @@ export function formatTokenOptionLabel(token: TokenConfig): string {
   }
   return `${token.symbol} (USD)`;
 }
-
-export function getTokenCurrencyCaption(token: Pick<TokenConfig, "symbol" | "peggedCurrency">): string {
-  if (token.peggedCurrency === "IDR") {
-    return "Indonesian Rupiah stablecoin (auto-convertible from USD)";
-  }
-  return "US Dollar stablecoin";
-}

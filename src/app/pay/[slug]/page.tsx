@@ -23,13 +23,9 @@ import {
 import { erc20Abi, isAddress } from "viem";
 import {
   useAccount,
-  usePublicClient,
-  useReadContract,
   useReadContracts,
   useSendTransaction,
   useSignMessage,
-  useSwitchChain,
-  useWriteContract,
 } from "wagmi";
 import { useWalletAuthStatus } from "@/app/providers";
 import { StatusBadge } from "@/components/ui/badge";
@@ -52,16 +48,20 @@ import {
   formatTokenOptionLabel,
   getTokensForChain,
   isRegionalToken,
-  type TokenConfig,
 } from "@/config/tokens";
 import type { InvoiceMode, InvoiceStatus, MilestoneStatus, PaymentAttemptStatus, PaymentType } from "@/db/schema";
 import { useIdrxRate } from "@/hooks/use-idrx-rate";
 import {
+  usePaymentExecution,
+  usePaymentStatusPolling,
+} from "@/hooks/use-payment-execution";
+import {
   formatQuotedExchangeRate,
   formatUsdApproxFromIdrxUnits,
 } from "@/lib/fx-format";
-import { applyFeeBps, formatTokenAmount } from "@/lib/money";
+import { formatCurrencyDisplay, formatTokenAmount } from "@/lib/money";
 import { buildPaymentTrackingMessage } from "@/lib/payment-verification";
+import { formatShortWallet } from "@/lib/privy-wallet";
 import {
   NON_CUSTODIAL_SETTLEMENT_NOTE,
   getInvoiceStatusMeta,
@@ -119,42 +119,6 @@ interface PublicInvoice {
   createdAt: string;
   paymentUrl: string;
   milestones: PublicMilestone[];
-}
-
-interface QuotePayload {
-  quoteMode: string;
-  routeKind: "SAME_CHAIN" | "CROSS_CHAIN";
-  tool: string;
-  fromChainId: SupportedChainId;
-  toChainId: SupportedChainId;
-  fromToken: TokenConfig;
-  toToken: TokenConfig;
-  fromAmountUnits: string;
-  toAmountUnits: string;
-  minAmountOutUnits: string;
-  approvalAddress: string;
-  executionDurationSeconds: number;
-  priceImpactPct: number;
-  platformFeeBps: number;
-  slippage: number;
-  gasCosts?: Array<{ amountUSD?: string }>;
-  transactionRequest?: {
-    to?: string;
-    data?: string;
-    value?: string | number | bigint;
-    chainId?: number;
-  };
-  expiresAt: string;
-}
-
-interface QuoteErrorState {
-  code?: string;
-  message: string;
-}
-
-function shortenAddress(address: string): string {
-  if (address.length < 12) return address;
-  return `${address.slice(0, 6)}...${address.slice(-4)}`;
 }
 
 function formatExpiryDate(iso: string): string {
@@ -225,7 +189,7 @@ function CheckoutShell({
             <ThemeToggle variant="compact" />
             {walletAddress ? (
               <span className="tabular-money rounded-[var(--hira-radius-pill)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--hira-ink)]">
-                {shortenAddress(walletAddress)}
+                {formatShortWallet(walletAddress)}
               </span>
             ) : onConnectWallet ? (
               <Button variant="outline" size="sm" onClick={onConnectWallet}>
@@ -259,8 +223,6 @@ function CheckoutShell({
 function CheckoutInner({ slug }: { slug: string }) {
   const { ready, authenticated, user: privyUser, login, connectWallet, getAccessToken } = usePrivy();
   const { address, isConnected, chainId: walletChainId } = useAccount();
-  const { switchChainAsync } = useSwitchChain();
-  const { writeContractAsync } = useWriteContract();
   const { sendTransactionAsync } = useSendTransaction();
   const { signMessageAsync } = useSignMessage();
 
@@ -273,10 +235,29 @@ function CheckoutInner({ slug }: { slug: string }) {
     getTokensForChain(8453)[0]?.address ?? ""
   );
 
-  const [quote, setQuote] = useState<QuotePayload | null>(null);
-  const [quoting, setQuoting] = useState(false);
-  const [quoteError, setQuoteError] = useState<QuoteErrorState | null>(null);
-  const [secondsLeft, setSecondsLeft] = useState<number>(0);
+  const {
+    publicClient,
+    quote,
+    quoting,
+    quoteError,
+    secondsLeft,
+    quoteExpired,
+    approvalSpender,
+    requiredInputUnits,
+    needsApproval,
+    lowTimeForApproval,
+    gasUsd,
+    formattedFeeAmount,
+    clearQuote,
+    requestQuote,
+    ensureActiveChain,
+    approveExact,
+  } = usePaymentExecution({
+    address,
+    walletChainId,
+    fromChainId,
+    fromTokenAddress,
+  });
 
   const [txStage, setTxStage] = useState<
     "IDLE" | "APPROVING" | "PAYING" | "SIGNING" | "TRACKING"
@@ -299,7 +280,6 @@ function CheckoutInner({ slug }: { slug: string }) {
     destTxHash: string | null;
   } | null>(null);
 
-  const publicClient = usePublicClient({ chainId: fromChainId });
   const initializedForInvoiceRef = useRef<string | null>(null);
   const userPickedSourceTokenRef = useRef(false);
   const autoSwitchedRegionalRef = useRef<string | null>(null);
@@ -487,9 +467,6 @@ function CheckoutInner({ slug }: { slug: string }) {
     return new Date(invoice.expiresAt).getTime() <= Date.now();
   }, [invoice]);
 
-  const quoteRequestIdRef = useRef(0);
-  const quoteAbortRef = useRef<AbortController | null>(null);
-
   const fetchQuote = useCallback(async () => {
     if (!invoice || !activeMilestone || activeMilestone.status !== "AWAITING_PAYMENT") {
       return;
@@ -498,75 +475,18 @@ function CheckoutInner({ slug }: { slug: string }) {
       return;
     }
 
-    quoteAbortRef.current?.abort();
-    const controller = new AbortController();
-    quoteAbortRef.current = controller;
-    const requestId = ++quoteRequestIdRef.current;
-
-    setQuote(null);
-    setSecondsLeft(0);
-    setQuoting(true);
-    setQuoteError(null);
     setTxError(null);
-
-    try {
-      const res = await fetch("/api/quote", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          invoiceSlug: invoice.slug,
-          milestoneId: activeMilestone.id,
-          fromAddress: address,
-          fromChainId,
-          fromTokenAddress,
-        }),
-      });
-      const data = (await res.json()) as {
-        quote?: QuotePayload;
-        code?: string;
-        error?: string;
-        message?: string;
-      };
-
-      if (controller.signal.aborted || requestId !== quoteRequestIdRef.current) {
-        return;
-      }
-
-      if (!res.ok || !data.quote) {
-        setQuote(null);
-        setSecondsLeft(0);
-        setQuoteError({
-          code: data.code,
-          message:
-            data.error ??
-            data.message ??
-            "No quote is available for this network and asset pair. Try another network or stablecoin, or refresh the quote.",
-        });
-        return;
-      }
-
-      setQuote(data.quote);
-      const remaining = Math.max(
-        0,
-        Math.ceil((new Date(data.quote.expiresAt).getTime() - Date.now()) / 1000)
-      );
-      setSecondsLeft(remaining);
-    } catch {
-      if (controller.signal.aborted || requestId !== quoteRequestIdRef.current) {
-        return;
-      }
-      setQuote(null);
-      setSecondsLeft(0);
-      setQuoteError({
-        message: "Network error while fetching live quote. Refresh to retry.",
-      });
-    } finally {
-      if (requestId === quoteRequestIdRef.current) {
-        setQuoting(false);
-      }
-    }
-  }, [invoice, activeMilestone, address, fromChainId, fromTokenAddress, isExpired]);
+    await requestQuote(
+      {
+        invoiceSlug: invoice.slug,
+        milestoneId: activeMilestone.id,
+        fromAddress: address,
+        fromChainId,
+        fromTokenAddress,
+      },
+      "No quote is available for this network and asset pair. Try another network or stablecoin, or refresh the quote."
+    );
+  }, [invoice, activeMilestone, address, fromChainId, fromTokenAddress, isExpired, requestQuote]);
 
   useEffect(() => {
     if (
@@ -578,126 +498,50 @@ function CheckoutInner({ slug }: { slug: string }) {
     ) {
       void fetchQuote();
     } else {
-      quoteAbortRef.current?.abort();
-      setQuote(null);
-      setSecondsLeft(0);
+      clearQuote();
     }
     return () => {
-      quoteAbortRef.current?.abort();
+      clearQuote();
     };
-  }, [invoice, activeMilestone, isConnected, address, isExpired, fetchQuote]);
-
-  useEffect(() => {
-    if (!quote) {
-      setSecondsLeft(0);
-      return;
-    }
-    const targetMs = new Date(quote.expiresAt).getTime();
-    const tick = () => {
-      const next = Math.max(0, Math.ceil((targetMs - Date.now()) / 1000));
-      setSecondsLeft(next);
-    };
-    tick();
-    const timer = window.setInterval(tick, 1000);
-    return () => window.clearInterval(timer);
-  }, [quote]);
+  }, [invoice, activeMilestone, isConnected, address, isExpired, fetchQuote, clearQuote]);
 
   // Poll live status while an attempt is SUBMITTED or BRIDGING
-  useEffect(() => {
-    if (!activeAttemptId) return;
-    if (
-      liveAttemptStatus &&
-      liveAttemptStatus !== "SUBMITTED" &&
-      liveAttemptStatus !== "BRIDGING"
-    ) {
-      return;
-    }
-
-    let cancelled = false;
-    async function poll() {
-      try {
-        const headers: Record<string, string> = {};
-        if (authenticated) {
-          const token = await getAccessToken();
-          if (token) headers.Authorization = `Bearer ${token}`;
-        }
-        if (handoverProofsRef.current.length > 0) {
-          headers[HANDOVER_PROOF_HEADER_NAME] =
-            handoverProofsRef.current.join(",");
-        }
-        const res = await fetch(
-          `/api/payments/${encodeURIComponent(activeAttemptId!)}/status?slug=${encodeURIComponent(slug)}`,
-          { headers, cache: "no-store" }
-        );
-        if (!res.ok) return;
-        const data = (await res.json()) as {
-          attempt?: {
-            status: PaymentAttemptStatus;
-            sourceTxHash: string;
-            destTxHash: string | null;
-            failureReason: string | null;
-          };
-        };
-        if (cancelled || !data.attempt) return;
-
-        setLiveAttemptStatus(data.attempt.status);
-        setLiveTxHashes({
-          sourceTxHash: data.attempt.sourceTxHash,
-          destTxHash: data.attempt.destTxHash,
-        });
-
-        if (
-          data.attempt.status === "COMPLETED" ||
-          data.attempt.status === "FAILED" ||
-          data.attempt.status === "REFUNDED"
-        ) {
-          await fetchInvoice();
-          if (data.attempt.status === "FAILED" && data.attempt.failureReason) {
-            setTxError(data.attempt.failureReason);
-          }
-        }
-      } catch {
-        // Keep polling quietly on transient network blips.
+  usePaymentStatusPolling({
+    attemptId: activeAttemptId,
+    slug,
+    status: liveAttemptStatus,
+    getHeaders: async () => {
+      const headers: Record<string, string> = {};
+      if (authenticated) {
+        const token = await getAccessToken();
+        if (token) headers.Authorization = `Bearer ${token}`;
       }
-    }
+      if (handoverProofsRef.current.length > 0) {
+        headers[HANDOVER_PROOF_HEADER_NAME] =
+          handoverProofsRef.current.join(",");
+      }
+      return headers;
+    },
+    onUpdate: async (attempt) => {
+      setLiveAttemptStatus(attempt.status);
+      setLiveTxHashes({
+        sourceTxHash: attempt.sourceTxHash,
+        destTxHash: attempt.destTxHash,
+      });
 
-    void poll();
-    const interval = window.setInterval(poll, 3000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-    };
-  }, [activeAttemptId, liveAttemptStatus, fetchInvoice, slug, authenticated, getAccessToken]);
-
-  const approvalSpender =
-    quote?.approvalAddress && isAddress(quote.approvalAddress)
-      ? (quote.approvalAddress as `0x${string}`)
-      : undefined;
-
-  const {
-    data: currentAllowance,
-    refetch: refetchAllowance,
-  } = useReadContract({
-    address: fromTokenAddress as `0x${string}`,
-    abi: erc20Abi,
-    functionName: "allowance",
-    args:
-      address && approvalSpender
-        ? [address as `0x${string}`, approvalSpender]
-        : undefined,
-    chainId: fromChainId,
-    query: {
-      enabled: Boolean(
-        address &&
-          approvalSpender &&
-          isAddress(fromTokenAddress) &&
-          quote &&
-          secondsLeft > 0
-      ),
+      if (
+        attempt.status === "COMPLETED" ||
+        attempt.status === "FAILED" ||
+        attempt.status === "REFUNDED"
+      ) {
+        await fetchInvoice();
+        if (attempt.status === "FAILED" && attempt.failureReason) {
+          setTxError(attempt.failureReason);
+        }
+      }
     },
   });
 
-  const requiredInputUnits = quote ? BigInt(quote.fromAmountUnits) : 0n;
   const selectedSourceBalance = selectedSourceToken
     ? sourceBalancesByAddress.get(selectedSourceToken.address.toLowerCase())
     : undefined;
@@ -712,12 +556,6 @@ function CheckoutInner({ slug }: { slug: string }) {
       address &&
       privyUser?.wallet?.address?.toLowerCase() === address.toLowerCase()
   );
-  const needsApproval = Boolean(
-    quote &&
-      approvalSpender &&
-      approvalSpender !== "0x0000000000000000000000000000000000000000" &&
-      (currentAllowance === undefined || currentAllowance < requiredInputUnits)
-  );
 
   function handleConnect() {
     if (!ready) return;
@@ -725,12 +563,6 @@ function CheckoutInner({ slug }: { slug: string }) {
       connectWallet();
     } else {
       login({ loginMethods: ["wallet", "google", "email"] });
-    }
-  }
-
-  async function ensureActiveChain(targetChain: SupportedChainId) {
-    if (walletChainId !== targetChain) {
-      await switchChainAsync({ chainId: targetChain });
     }
   }
 
@@ -747,42 +579,10 @@ function CheckoutInner({ slug }: { slug: string }) {
     setTxError(null);
     setTxStage("APPROVING");
     try {
-      await ensureActiveChain(quote.fromChainId);
-
-      // Ethereum Mainnet USDT reverts on approve(spender, newAmount) if currentAllowance > 0n.
-      if (
-        quote.fromChainId === 1 &&
-        quote.fromToken.symbol === "USDT" &&
-        typeof currentAllowance === "bigint" &&
-        currentAllowance > 0n
-      ) {
-        const resetHash = await writeContractAsync({
-          address: quote.fromToken.address,
-          abi: erc20Abi,
-          functionName: "approve",
-          args: [approvalSpender, 0n],
-          chainId: quote.fromChainId,
-        });
-        if (publicClient) {
-          await publicClient.waitForTransactionReceipt({ hash: resetHash });
-        }
+      const result = await approveExact();
+      if (!result.ok && result.error) {
+        setTxError(result.error);
       }
-
-      // Strict exact ERC-20 approval only (never MAX_UINT256)
-      const approveHash = await writeContractAsync({
-        address: quote.fromToken.address,
-        abi: erc20Abi,
-        functionName: "approve",
-        args: [approvalSpender, BigInt(quote.fromAmountUnits)],
-        chainId: quote.fromChainId,
-      });
-
-      if (publicClient) {
-        await publicClient.waitForTransactionReceipt({ hash: approveHash });
-      }
-      await refetchAllowance();
-    } catch (err) {
-      setTxError(formatWalletError(err, "approve"));
     } finally {
       setTxStage("IDLE");
     }
@@ -987,17 +787,13 @@ function CheckoutInner({ slug }: { slug: string }) {
   }
 
   const targetChain = getChainConfig(invoice.targetChainId);
-  const formattedInvoiceTotal = formatTokenAmount(
+  const formattedInvoiceTotal = formatCurrencyDisplay(
     invoice.totalAmountUnits,
     invoice.targetTokenDecimals,
+    invoice.targetTokenSymbol,
     6
   );
 
-  const quoteExpired = Boolean(quote && secondsLeft <= 0);
-  const gasUsd = quote?.gasCosts?.reduce(
-    (sum, item) => sum + (Number(item.amountUSD ?? 0) || 0),
-    0
-  );
   const progressScale = quote
     ? Math.max(0, Math.min(1, secondsLeft / 45))
     : 0;
@@ -1021,18 +817,7 @@ function CheckoutInner({ slug }: { slug: string }) {
     isExpired;
 
   const fromChainConfig = getChainConfig(fromChainId);
-  const formattedFeeAmount =
-    quote && quote.platformFeeBps > 0
-      ? formatTokenAmount(
-          applyFeeBps(quote.fromAmountUnits, quote.platformFeeBps).feeUnits,
-          quote.fromToken.decimals,
-          quote.fromToken.peggedCurrency === "IDR" ? 0 : 4
-        )
-      : null;
   const formattedExpiry = formatExpiryDate(invoice.expiresAt);
-  const lowTimeForApproval = Boolean(
-    needsApproval && !quoteExpired && secondsLeft > 0 && secondsLeft < 15
-  );
 
   return (
     <CheckoutShell
@@ -1095,7 +880,7 @@ function CheckoutInner({ slug }: { slug: string }) {
           <span>
             Recipient{" "}
             <span className="tabular-money font-medium text-[var(--hira-ink)]">
-              {shortenAddress(invoice.recipientAddress)}
+              {formatShortWallet(invoice.recipientAddress)}
             </span>
           </span>
           {formattedExpiry && invoice.status !== "COMPLETED" ? (
@@ -1404,7 +1189,7 @@ function CheckoutInner({ slug }: { slug: string }) {
               rel="noopener noreferrer"
               className="tabular-money mt-2 inline-flex min-h-11 items-center gap-1 text-xs underline"
             >
-              Transaction: {shortenAddress(liveTxHashes.sourceTxHash)}
+              Transaction: {formatShortWallet(liveTxHashes.sourceTxHash)}
               <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </a>
           ) : null}
@@ -1453,8 +1238,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                           aria-pressed={active}
                           onClick={() => {
                             userPickedSourceTokenRef.current = true;
-                            setQuote(null);
-                            setSecondsLeft(0);
+                            clearQuote();
                             setFromTokenAddress(match.address);
                           }}
                           className={cn(
@@ -1489,8 +1273,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                 value={fromChainId}
                 onChange={(e) => {
                   userPickedSourceTokenRef.current = true;
-                  setQuote(null);
-                  setSecondsLeft(0);
+                  clearQuote();
                   const nextChain = Number(e.target.value) as SupportedChainId;
                   setFromChainId(nextChain);
                   const nextTokens = getTokensForChain(nextChain);
@@ -1543,8 +1326,7 @@ function CheckoutInner({ slug }: { slug: string }) {
                   value={fromTokenAddress}
                   onChange={(e) => {
                     userPickedSourceTokenRef.current = true;
-                    setQuote(null);
-                    setSecondsLeft(0);
+                    clearQuote();
                     setFromTokenAddress(e.target.value);
                   }}
                   className="pl-9"
@@ -1686,15 +1468,15 @@ function CheckoutInner({ slug }: { slug: string }) {
                     ) : null}
                     <div className="flex items-center justify-between gap-2">
                       <dt className="text-[var(--hira-ink-secondary)]">
-                        {quote.platformFeeBps > 0
-                          ? `Hira fee (${Number((quote.platformFeeBps / 100).toFixed(2))}%)`
+                        {(quote.platformFeeBps ?? 0) > 0
+                          ? `Hira fee (${Number(((quote.platformFeeBps ?? 0) / 100).toFixed(2))}%)`
                           : "Routing fee"}
                       </dt>
                       <dd className="tabular-money text-[var(--hira-ink)]">
                         {quote.tool === "direct"
                           ? `0 ${quote.fromToken.symbol} (0% direct transfer)`
                           : formattedFeeAmount
-                            ? `${formattedFeeAmount} ${quote.fromToken.symbol} (${Number((quote.platformFeeBps / 100).toFixed(2))}%)`
+                            ? `${formattedFeeAmount} ${quote.fromToken.symbol} (${Number(((quote.platformFeeBps ?? 0) / 100).toFixed(2))}%)`
                             : `0 ${quote.fromToken.symbol} (0% swap/bridge)`}
                       </dd>
                     </div>

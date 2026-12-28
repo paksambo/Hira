@@ -1,9 +1,10 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Script from "next/script";
+import { useTheme } from "next-themes";
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -22,6 +23,8 @@ interface TelegramWebAppInstance {
   ready?: () => void;
   expand?: () => void;
   colorScheme?: "light" | "dark";
+  onEvent?: (eventType: string, callback: () => void) => void;
+  offEvent?: (eventType: string, callback: () => void) => void;
   initDataUnsafe?: {
     user?: {
       first_name?: string;
@@ -62,25 +65,49 @@ function TelegramMiniAppInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTarget = sanitizeTargetPath(searchParams.get("to"));
+  const { setTheme } = useTheme();
 
   const [tgFirstName, setTgFirstName] = useState<string | null>(null);
   const [inTelegram, setInTelegram] = useState(false);
 
-  const initTelegramSdk = () => {
+  const syncTelegramTheme = useCallback(
+    (webApp: TelegramWebAppInstance) => {
+      try {
+        const storedTheme = window.localStorage.getItem("theme");
+        if (storedTheme && storedTheme !== "system") return;
+      } catch {
+        // Ignore storage read restrictions inside embedded webviews.
+      }
+      if (webApp.colorScheme === "dark" || webApp.colorScheme === "light") {
+        setTheme(webApp.colorScheme);
+      }
+    },
+    [setTheme]
+  );
+
+  const initTelegramSdk = useCallback(() => {
     const webApp = window.Telegram?.WebApp;
     if (!webApp) return;
     webApp.ready?.();
     webApp.expand?.();
     setInTelegram(true);
+    syncTelegramTheme(webApp);
     const firstName = webApp.initDataUnsafe?.user?.first_name;
     if (firstName) {
       setTgFirstName(firstName);
     }
-  };
+  }, [syncTelegramTheme]);
 
   useEffect(() => {
     initTelegramSdk();
-  }, []);
+    const webApp = window.Telegram?.WebApp;
+    if (!webApp?.onEvent) return;
+    const handleThemeChanged = () => syncTelegramTheme(webApp);
+    webApp.onEvent("themeChanged", handleThemeChanged);
+    return () => {
+      webApp.offEvent?.("themeChanged", handleThemeChanged);
+    };
+  }, [initTelegramSdk, syncTelegramTheme]);
 
   useEffect(() => {
     if (redirectTarget) {
@@ -180,7 +207,7 @@ function TelegramMiniAppInner() {
             </span>
             <div>
               <p className="font-display text-sm font-semibold text-[var(--hira-ink)]">
-                Manage assets
+                Wallet &amp; Send
               </p>
               <p className="mt-0.5 text-xs text-[var(--hira-ink-secondary)]">
                 Balances &amp; send

@@ -50,8 +50,8 @@ export interface ReceiptData {
 
 const styles = StyleSheet.create({
   page: {
-    backgroundColor: "#FAFAFA",
-    color: "#09090B",
+    backgroundColor: "#F3F5F3",
+    color: "#0B0D0E",
     fontFamily: "Helvetica",
     fontSize: 10,
     padding: 36,
@@ -59,8 +59,8 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#E4E4E7",
-    borderRadius: 8,
+    borderColor: "#DCE0DC",
+    borderRadius: 10,
     padding: 28,
   },
   header: {
@@ -68,7 +68,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     borderBottomWidth: 1,
-    borderBottomColor: "#E4E4E7",
+    borderBottomColor: "#DCE0DC",
     paddingBottom: 16,
     marginBottom: 18,
   },
@@ -78,13 +78,13 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontSize: 8.5,
-    color: "#52525B",
+    color: "#424B4F",
     letterSpacing: 0.4,
   },
   statusBadge: {
-    backgroundColor: "#ECFDF5",
+    backgroundColor: "#E6F7F0",
     borderWidth: 1,
-    borderColor: "#A7F3D0",
+    borderColor: "#9CE0C5",
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -101,24 +101,24 @@ const styles = StyleSheet.create({
   docTitle: {
     fontSize: 18,
     fontFamily: "Helvetica-Bold",
-    color: "#09090B",
+    color: "#0B0D0E",
     marginBottom: 4,
   },
   docMeta: {
     fontSize: 9,
-    color: "#52525B",
+    color: "#424B4F",
   },
   section: {
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: "#E4E4E7",
-    borderRadius: 6,
+    borderColor: "#DCE0DC",
+    borderRadius: 8,
     padding: 12,
   },
   sectionTitle: {
     fontSize: 8.5,
     fontFamily: "Helvetica-Bold",
-    color: "#52525B",
+    color: "#424B4F",
     textTransform: "uppercase",
     letterSpacing: 0.7,
     marginBottom: 8,
@@ -132,23 +132,23 @@ const styles = StyleSheet.create({
   },
   rowDivider: {
     borderTopWidth: 1,
-    borderTopColor: "#F4F4F5",
+    borderTopColor: "#EAECE9",
   },
   label: {
     fontSize: 9,
-    color: "#52525B",
+    color: "#424B4F",
     flexShrink: 0,
   },
   value: {
     fontSize: 9,
-    color: "#09090B",
+    color: "#0B0D0E",
     textAlign: "right",
     flexShrink: 1,
   },
   monoValue: {
     fontSize: 8.5,
     fontFamily: "Courier",
-    color: "#09090B",
+    color: "#0B0D0E",
     textAlign: "right",
     flexShrink: 1,
   },
@@ -162,11 +162,11 @@ const styles = StyleSheet.create({
     marginTop: 14,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: "#E4E4E7",
+    borderTopColor: "#DCE0DC",
   },
   footerText: {
     fontSize: 8,
-    color: "#71717A",
+    color: "#586266",
     lineHeight: 1.5,
   },
 });
@@ -206,7 +206,7 @@ function HiraMonochromeLogo() {
     { viewBox: "0 0 202 64", style: { width: 76, height: 24 } },
     h(
       G,
-      { fill: "#09090B" },
+      { fill: "#0B0D0E" },
       h(Rect, { x: 10, y: 10, width: 10.5, height: 44, rx: 2.5 }),
       h(Path, {
         d: "M20.5 34 C20.5 26 26 23.5 32 23.5 C39.5 23.5 44 28.5 44 36 V51.5 C44 52.88 42.88 54 41.5 54 H36 C34.62 54 33.5 52.88 33.5 51.5 V36.5 C33.5 33.2 31.6 31.5 28.8 31.5 C24.5 31.5 20.5 34.5 20.5 39 Z",
