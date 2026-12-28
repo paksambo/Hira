@@ -45,7 +45,7 @@ Tokens are hashed with `SHA-256` at rest and can be revoked anytime from Setting
   - `8453` (Base)
   - `137` (Polygon)
 - **Assets (`targetTokenSymbol`)**: `USDC`, `USDT`, `DAI`, `IDRX` (IDRX is supported on BSC `56`, Base `8453`, and Polygon `137`).
-- **Platform Fee**: `0%` on direct same-network transfers; `0.3%` on cross-chain or cross-asset swaps via LI.FI.
+- **Platform Fee**: `0%` direct transfers (same-network, same-token); `0.3%` on token swaps & cross-chain bridges via LI.FI.
 
 ## Endpoints
 
