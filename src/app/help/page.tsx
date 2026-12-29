@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { HelpTopicsFilter } from "@/components/help/help-topics-filter";
+import { HelpTopicsFilter } from "@/components/public/help-topics-filter";
 import { PublicDocShell } from "@/components/ui/public-doc-shell";
 
 export const metadata: Metadata = {

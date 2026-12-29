@@ -8,7 +8,7 @@ import {
   KeyRound,
   ShieldAlert,
 } from "lucide-react";
-import { CopySkillButton } from "@/components/agent-spec/copy-skill-button";
+import { CopySkillButton } from "@/components/public/copy-skill-button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { PublicFooter } from "@/components/ui/public-footer";
 import { SkipLink } from "@/components/ui/skip-link";
