@@ -18,9 +18,14 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import {
+  DashboardInvoiceRowsSkeleton,
+  DashboardOpportunityRowsSkeleton,
+} from "@/components/skeletons/workspace-skeletons";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { TokenIcon } from "@/components/ui/token-icon";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { getChainConfig } from "@/config/chains";
@@ -562,21 +567,37 @@ export default function DashboardPage() {
                   <span className="block text-xs font-medium text-[var(--hira-status-paid-fg)]">
                     Total settled
                   </span>
-                  {renderDualCurrencyMetric(
-                    talentMetrics.settledUsd6,
-                    talentMetrics.settledIdrx2,
-                    idrxPerUsd
+                  {loading ? (
+                    <Skeleton
+                      tone="accent"
+                      className="mt-2 h-8 w-32 sm:h-9"
+                      rounded="sm"
+                    />
+                  ) : (
+                    renderDualCurrencyMetric(
+                      talentMetrics.settledUsd6,
+                      talentMetrics.settledIdrx2,
+                      idrxPerUsd
+                    )
                   )}
                 </div>
 
                 <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-4">
                   <span className="block text-xs font-medium text-[var(--hira-ink-secondary)]">
-                    Pending ({talentMetrics.activeCount})
+                    Pending ({loading ? "…" : talentMetrics.activeCount})
                   </span>
-                  {renderDualCurrencyMetric(
-                    talentMetrics.pendingUsd6,
-                    talentMetrics.pendingIdrx2,
-                    idrxPerUsd
+                  {loading ? (
+                    <Skeleton
+                      tone="muted"
+                      className="mt-2 h-8 w-28 sm:h-9"
+                      rounded="sm"
+                    />
+                  ) : (
+                    renderDualCurrencyMetric(
+                      talentMetrics.pendingUsd6,
+                      talentMetrics.pendingIdrx2,
+                      idrxPerUsd
+                    )
                   )}
                 </div>
               </div>
@@ -617,10 +638,7 @@ export default function DashboardPage() {
 
             <div className="mt-4 flex flex-1 flex-col justify-center">
               {loading ? (
-                <div className="space-y-3">
-                  <div className="h-14 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
-                  <div className="h-14 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
-                </div>
+                <DashboardInvoiceRowsSkeleton count={2} />
               ) : talentMetrics.activeList.length === 0 ? (
                 <div className="flex flex-1 flex-col items-center justify-center rounded-[var(--hira-radius-control)] border border-dashed border-[var(--hira-border)] bg-[var(--hira-canvas)] p-6 text-center">
                   <p className="text-sm text-[var(--hira-ink-secondary)]">
@@ -706,9 +724,8 @@ export default function DashboardPage() {
             </div>
 
             {loading || oppLoading ? (
-              <div className="mt-5 space-y-3">
-                <div className="h-16 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
-                <div className="h-16 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
+              <div className="mt-4">
+                <DashboardOpportunityRowsSkeleton count={3} />
               </div>
             ) : opportunities.length === 0 ? (
               <div className="mt-5 flex flex-1 flex-col items-center justify-center rounded-[var(--hira-radius-control)] border border-dashed border-[var(--hira-border)] bg-[var(--hira-canvas)] p-6 text-center">
@@ -844,7 +861,18 @@ export default function DashboardPage() {
                 </Link>
               </div>
 
-              {talentMetrics.settledList.length === 0 ? (
+              {loading ? (
+                <div className="mt-2.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Skeleton className="h-4 w-40" rounded="sm" />
+                    <Skeleton className="h-4 w-20" rounded="sm" />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <Skeleton className="h-4 w-36" rounded="sm" />
+                    <Skeleton className="h-4 w-20" rounded="sm" />
+                  </div>
+                </div>
+              ) : talentMetrics.settledList.length === 0 ? (
                 <p className="mt-2 text-xs text-[var(--hira-ink-muted)]">
                   Completed invoices will appear here with downloadable receipts.
                 </p>
@@ -904,10 +932,18 @@ export default function DashboardPage() {
                   <span className="block text-xs font-medium text-[var(--hira-status-paid-fg)]">
                     Disbursed (30d)
                   </span>
-                  {renderDualCurrencyMetric(
-                    companyMetrics.disbursed30dUsd6,
-                    companyMetrics.disbursed30dIdrx2,
-                    idrxPerUsd
+                  {loading ? (
+                    <Skeleton
+                      tone="accent"
+                      className="mt-2 h-8 w-32 sm:h-9"
+                      rounded="sm"
+                    />
+                  ) : (
+                    renderDualCurrencyMetric(
+                      companyMetrics.disbursed30dUsd6,
+                      companyMetrics.disbursed30dIdrx2,
+                      idrxPerUsd
+                    )
                   )}
                 </div>
 
@@ -915,10 +951,18 @@ export default function DashboardPage() {
                   <span className="block text-xs font-medium text-[var(--hira-ink-secondary)]">
                     Pending payables
                   </span>
-                  {renderDualCurrencyMetric(
-                    companyMetrics.pendingUsd6,
-                    companyMetrics.pendingIdrx2,
-                    idrxPerUsd
+                  {loading ? (
+                    <Skeleton
+                      tone="muted"
+                      className="mt-2 h-8 w-28 sm:h-9"
+                      rounded="sm"
+                    />
+                  ) : (
+                    renderDualCurrencyMetric(
+                      companyMetrics.pendingUsd6,
+                      companyMetrics.pendingIdrx2,
+                      idrxPerUsd
+                    )
                   )}
                 </div>
               </div>
@@ -1017,9 +1061,8 @@ export default function DashboardPage() {
             </div>
 
             {loading || oppLoading ? (
-              <div className="mt-5 space-y-3">
-                <div className="h-14 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
-                <div className="h-14 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
+              <div className="mt-4">
+                <DashboardOpportunityRowsSkeleton count={3} />
               </div>
             ) : companyMetrics.pendingList.length === 0 &&
               myOpportunities.length === 0 ? (
@@ -1122,7 +1165,22 @@ export default function DashboardPage() {
                 </Link>
               </div>
 
-              {companyMetrics.settledList.length === 0 ? (
+              {loading ? (
+                <div className="mt-3 divide-y divide-[var(--hira-border)]">
+                  {[0, 1].map((idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-0"
+                    >
+                      <div className="space-y-1.5">
+                        <Skeleton className="h-4 w-36" rounded="sm" />
+                        <Skeleton className="h-3 w-20" rounded="sm" />
+                      </div>
+                      <Skeleton className="h-9 w-28" />
+                    </div>
+                  ))}
+                </div>
+              ) : companyMetrics.settledList.length === 0 ? (
                 <p className="mt-3 text-sm text-[var(--hira-ink-muted)]">
                   Settled payouts will appear here with unlocked deliverable links
                   and PDF receipts.

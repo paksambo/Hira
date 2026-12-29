@@ -9,10 +9,10 @@ import {
   Download,
   ExternalLink,
   FileSpreadsheet,
-  Loader2,
   RefreshCw,
   Search,
 } from "lucide-react";
+import { TransactionsListSkeleton } from "@/components/skeletons/workspace-skeletons";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -380,10 +380,7 @@ export default function TransactionsPage() {
       ) : null}
 
       {loading ? (
-        <div className="flex items-center gap-2 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-8 text-sm text-[var(--hira-ink-secondary)]">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          <span>Loading settlement history...</span>
-        </div>
+        <TransactionsListSkeleton count={5} />
       ) : filtered.length === 0 ? (
         <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-10 text-center">
           <p className="font-display text-base font-semibold text-[var(--hira-ink)]">

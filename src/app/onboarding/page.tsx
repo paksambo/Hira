@@ -13,6 +13,7 @@ import {
   LogOut,
 } from "lucide-react";
 import { useWalletAuthStatus } from "@/app/providers";
+import { OnboardingFormSkeleton } from "@/components/skeletons/public-skeletons";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { Input } from "@/components/ui/input";
@@ -291,10 +292,7 @@ function OnboardingInner() {
   if (checkingProfile) {
     return (
       <OnboardingShell onSignOut={() => void handleSignOut()} signingOut={signingOut}>
-        <div className="flex items-center gap-2 text-sm text-[var(--hira-ink-secondary)]">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          <span>Preparing your workspace...</span>
-        </div>
+        <OnboardingFormSkeleton />
       </OnboardingShell>
     );
   }
@@ -618,13 +616,7 @@ export default function OnboardingPage() {
   if (walletAuthStatus === "loading") {
     return (
       <OnboardingShell>
-        <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
-          Set up your Hira workspace
-        </h1>
-        <div className="mt-4 flex items-center gap-2 text-sm text-[var(--hira-ink-secondary)]">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          <span>Checking your session...</span>
-        </div>
+        <OnboardingFormSkeleton />
       </OnboardingShell>
     );
   }
@@ -657,10 +649,7 @@ export default function OnboardingPage() {
     <Suspense
       fallback={
         <OnboardingShell>
-          <div className="flex items-center gap-2 text-sm text-[var(--hira-ink-secondary)]">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            <span>Loading onboarding...</span>
-          </div>
+          <OnboardingFormSkeleton />
         </OnboardingShell>
       }
     >

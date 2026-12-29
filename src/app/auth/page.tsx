@@ -14,6 +14,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useWalletAuthStatus } from "@/app/providers";
+import { AuthCardSkeleton } from "@/components/skeletons/public-skeletons";
 import { Button } from "@/components/ui/button";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { PublicFooter } from "@/components/ui/public-footer";
@@ -299,63 +300,6 @@ function UnconfiguredNotice() {
   );
 }
 
-function AuthLoadingShell() {
-  return (
-    <AuthShell>
-      <div className="flex items-center gap-3">
-        <HiraLogo size={28} variant="icon" />
-        <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
-          Sign in to Hira
-        </h1>
-      </div>
-      <p className="mt-2 text-sm text-[var(--hira-ink-secondary)]">
-        One workspace for global remote work and non-custodial stablecoin payouts.
-      </p>
-      <div className="mt-6 space-y-3">
-        <Button variant="primary" size="lg" className="w-full" disabled>
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          Continue with Google or email
-        </Button>
-        <p className="px-0.5 text-xs leading-relaxed text-[var(--hira-ink-secondary)]">
-          Google or email automatically creates a built-in non-custodial wallet, with no browser extension needed.
-        </p>
-        <Button variant="outline" size="lg" className="w-full" disabled>
-          <Wallet className="h-4 w-4" aria-hidden="true" />
-          Continue with external wallet
-        </Button>
-      </div>
-      <div className="mt-6 space-y-2 border-t border-[var(--hira-border)] pt-5 text-xs leading-relaxed text-[var(--hira-ink-muted)]">
-        <p className="flex items-start gap-2">
-          <ShieldCheck
-            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hira-accent)]"
-            aria-hidden="true"
-          />
-          <span>
-            New accounts choose a workspace mode and default payout preference
-            before opening the dashboard. Returning accounts sign straight into
-            their workspace.
-          </span>
-        </p>
-        <p className="pl-6">
-          By continuing, you agree to Hira&apos;s{" "}
-          <Link href="/terms" className="text-[var(--hira-ink-secondary)] underline hover:text-[var(--hira-ink)]">
-            Terms of Service
-          </Link>{" "}
-          and{" "}
-          <Link href="/privacy" className="text-[var(--hira-ink-secondary)] underline hover:text-[var(--hira-ink)]">
-            Privacy Policy
-          </Link>
-          . Need an overview? Read the{" "}
-          <Link href="/help" className="text-[var(--hira-ink-secondary)] underline hover:text-[var(--hira-ink)]">
-            Help guide
-          </Link>
-          .
-        </p>
-      </div>
-    </AuthShell>
-  );
-}
-
 export default function AuthPage() {
   const walletAuthStatus = useWalletAuthStatus();
 
@@ -364,17 +308,18 @@ export default function AuthPage() {
   }
 
   if (walletAuthStatus === "loading") {
-    return <AuthLoadingShell />;
+    return (
+      <AuthShell>
+        <AuthCardSkeleton />
+      </AuthShell>
+    );
   }
 
   return (
     <Suspense
       fallback={
         <AuthShell>
-          <div className="flex items-center gap-2 text-sm text-[var(--hira-ink-secondary)]">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            <span>Loading sign-in...</span>
-          </div>
+          <AuthCardSkeleton />
         </AuthShell>
       }
     >

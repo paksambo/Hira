@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   ExternalLink,
   FileCheck2,
-  Loader2,
   Lock,
   Mail,
   MessageSquare,
@@ -28,6 +27,7 @@ import {
 } from "@/components/opportunities/contract-dialogs";
 import { OpportunitiesHeader } from "@/components/opportunities/opportunities-header";
 import { WinnerConfirmDialog } from "@/components/opportunities/winner-confirm-dialog";
+import { OpportunityDetailContentSkeleton } from "@/components/skeletons/public-skeletons";
 import { StatusBadge as BaseStatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -301,10 +301,7 @@ function OpportunityDetailInner({
           </Link>
         </div>
         {loading ? (
-          <div className="flex items-center gap-2 rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-8 text-sm text-[var(--hira-ink-secondary)]">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            <span>Loading opportunity details...</span>
-          </div>
+          <OpportunityDetailContentSkeleton />
         ) : error || !opp ? (
           <div
             role="alert"

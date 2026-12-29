@@ -28,6 +28,7 @@ import {
   useSignMessage,
 } from "wagmi";
 import { useWalletAuthStatus } from "@/app/providers";
+import { PayCheckoutContentSkeleton } from "@/components/skeletons/public-skeletons";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -759,10 +760,7 @@ function CheckoutInner({ slug }: { slug: string }) {
   if (loadingInvoice) {
     return (
       <CheckoutShell>
-        <div className="flex items-center gap-2 py-8 text-sm text-[var(--hira-ink-secondary)]">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          <span>Loading payment details...</span>
-        </div>
+        <PayCheckoutContentSkeleton />
       </CheckoutShell>
     );
   }
@@ -1780,13 +1778,7 @@ export default function PaySlugPage() {
   if (walletAuthStatus === "loading") {
     return (
       <CheckoutShell>
-        <h1 className="font-display text-xl font-bold text-[var(--hira-ink)]">
-          Hira checkout
-        </h1>
-        <div className="mt-4 flex items-center gap-2 py-4 text-sm text-[var(--hira-ink-secondary)]">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          <span>Loading payment details...</span>
-        </div>
+        <PayCheckoutContentSkeleton />
       </CheckoutShell>
     );
   }

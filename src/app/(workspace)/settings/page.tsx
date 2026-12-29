@@ -13,6 +13,7 @@ import {
   User as UserIcon,
   Wallet,
 } from "lucide-react";
+import { SettingsSkeleton } from "@/components/skeletons/workspace-skeletons";
 import { SettingsAgentKeysTab } from "@/components/settings/agent-keys-tab";
 import { SettingsTelegramTab } from "@/components/settings/telegram-tab";
 import { SettingsWalletTab } from "@/components/settings/wallet-tab";
@@ -686,14 +687,7 @@ function SettingsInner() {
 
 export default function SettingsPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex items-center gap-2 text-sm text-[var(--hira-ink-secondary)]">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          <span>Loading settings...</span>
-        </div>
-      }
-    >
+    <Suspense fallback={<SettingsSkeleton />}>
       <SettingsInner />
     </Suspense>
   );

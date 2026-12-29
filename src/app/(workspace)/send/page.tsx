@@ -29,10 +29,12 @@ import {
   useSendTransaction,
   useSignMessage,
 } from "wagmi";
+import { SendAssetsListSkeleton } from "@/components/skeletons/workspace-skeletons";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { TokenIcon } from "@/components/ui/token-icon";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import {
@@ -769,11 +771,17 @@ export default function ManageAssetsPage() {
                 Total stablecoin balance (USD equivalent)
               </p>
               <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                <p className="tabular-money font-display text-3xl font-bold tracking-tight text-[var(--hira-vault-fg)] sm:text-4xl">
-                  {portfolioLoading
-                    ? "Loading..."
-                    : `$${formatTokenAmount(portfolio.totalUsd6, 6, 2)}`}
-                </p>
+                {portfolioLoading ? (
+                  <Skeleton
+                    tone="vault"
+                    className="h-9 w-40 sm:h-10"
+                    rounded="sm"
+                  />
+                ) : (
+                  <p className="tabular-money font-display text-3xl font-bold tracking-tight text-[var(--hira-vault-fg)] sm:text-4xl">
+                    {`$${formatTokenAmount(portfolio.totalUsd6, 6, 2)}`}
+                  </p>
+                )}
                 {portfolio.totalIdrx2 > 0n ? (
                   <span className="tabular-money text-sm font-medium text-[var(--hira-promo-accent)]">
                     + {formatTokenAmount(portfolio.totalIdrx2, 2, 0)} IDRX
@@ -790,11 +798,17 @@ export default function ManageAssetsPage() {
                 </span>{" "}
                 of 5 networks · Gas on {activeGasChain?.shortName ?? "Base"}:{" "}
                 <span className="tabular-money font-medium text-[var(--hira-vault-fg)]">
-                  {nativeBalanceLoading
-                    ? "..."
-                    : nativeBalance
-                      ? `${formatTokenAmount(nativeBalance.value, nativeBalance.decimals, 4)} ${nativeBalance.symbol}`
-                      : `0.0000 ${activeGasSymbol}`}
+                  {nativeBalanceLoading ? (
+                    <Skeleton
+                      tone="vault"
+                      className="inline-block h-3.5 w-20 align-middle"
+                      rounded="sm"
+                    />
+                  ) : nativeBalance ? (
+                    `${formatTokenAmount(nativeBalance.value, nativeBalance.decimals, 4)} ${nativeBalance.symbol}`
+                  ) : (
+                    `0.0000 ${activeGasSymbol}`
+                  )}
                 </span>
               </p>
             </div>
@@ -959,20 +973,18 @@ export default function ManageAssetsPage() {
               Native gas ({activeGasChain?.name ?? "Base"})
             </span>
             <span className="tabular-money font-semibold text-[var(--hira-ink)]">
-              {nativeBalanceLoading
-                ? "Loading..."
-                : nativeBalance
-                  ? `${formatTokenAmount(nativeBalance.value, nativeBalance.decimals, 5)} ${nativeBalance.symbol}`
-                  : `0.00000 ${activeGasSymbol}`}
+              {nativeBalanceLoading ? (
+                <Skeleton tone="muted" className="h-4 w-24" rounded="sm" />
+              ) : nativeBalance ? (
+                `${formatTokenAmount(nativeBalance.value, nativeBalance.decimals, 5)} ${nativeBalance.symbol}`
+              ) : (
+                `0.00000 ${activeGasSymbol}`
+              )}
             </span>
           </div>
 
           {portfolioLoading ? (
-            <div className="mt-4 space-y-2.5">
-              <div className="h-16 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
-              <div className="h-16 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
-              <div className="h-16 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
-            </div>
+            <SendAssetsListSkeleton count={4} />
           ) : visibleHoldings.length === 0 ? (
             <div className="mt-5 rounded-[var(--hira-radius-control)] border border-dashed border-[var(--hira-border)] bg-[var(--hira-canvas)] p-8 text-center">
               <Wallet

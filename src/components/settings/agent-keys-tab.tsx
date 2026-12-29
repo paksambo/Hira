@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
+import { AgentKeysListSkeleton } from "@/components/skeletons/workspace-skeletons";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Dialog } from "@/components/ui/dialog";
@@ -426,10 +427,7 @@ export function SettingsAgentKeysTab({
             </h2>
 
             {keysLoading ? (
-              <div className="mt-4 flex items-center gap-2 text-sm text-[var(--hira-ink-secondary)]">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                <span>Loading API keys...</span>
-              </div>
+              <AgentKeysListSkeleton count={2} />
             ) : keys.length === 0 ? (
               <p className="mt-3 text-sm text-[var(--hira-ink-secondary)]">
                 No agent keys created yet. Generate one above to connect your

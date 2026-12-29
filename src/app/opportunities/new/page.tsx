@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useWalletAuthStatus } from "@/app/providers";
 import { OpportunitiesHeader } from "@/components/opportunities/opportunities-header";
+import { NewOpportunityFormSkeleton } from "@/components/skeletons/public-skeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PublicFooter } from "@/components/ui/public-footer";
@@ -420,10 +421,7 @@ function NewOpportunityInner() {
   if (checkingAuth) {
     return (
       <NewOpportunityShell>
-        <div className="flex items-center gap-2 text-sm text-[var(--hira-ink-secondary)]">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          <span>Loading workspace...</span>
-        </div>
+        <NewOpportunityFormSkeleton />
       </NewOpportunityShell>
     );
   }
@@ -924,15 +922,7 @@ export default function NewOpportunityPage() {
   if (walletAuthStatus === "loading") {
     return (
       <NewOpportunityShell>
-        <div className="hira-card rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-6 sm:p-8">
-          <h1 className="font-display text-2xl font-bold text-[var(--hira-ink)]">
-            Post an opportunity
-          </h1>
-          <div className="mt-4 flex items-center gap-2 text-sm text-[var(--hira-ink-secondary)]">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            <span>Checking your session...</span>
-          </div>
-        </div>
+        <NewOpportunityFormSkeleton />
       </NewOpportunityShell>
     );
   }

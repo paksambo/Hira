@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Wallet,
 } from "lucide-react";
+import { TelegramMiniAppSkeleton } from "@/components/skeletons/public-skeletons";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
@@ -260,13 +261,7 @@ function TelegramMiniAppInner() {
 
 export default function TelegramMiniAppPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-dvh items-center justify-center bg-[var(--hira-canvas)] text-sm text-[var(--hira-ink-secondary)]">
-          Loading Hira Mini App...
-        </div>
-      }
-    >
+    <Suspense fallback={<TelegramMiniAppSkeleton />}>
       <TelegramMiniAppInner />
     </Suspense>
   );

@@ -17,9 +17,11 @@ import {
   X,
 } from "lucide-react";
 import { OpportunitiesHeader } from "@/components/opportunities/opportunities-header";
+import { OpportunitiesCardsSkeleton } from "@/components/skeletons/public-skeletons";
 import { Button } from "@/components/ui/button";
 import { PublicFooter } from "@/components/ui/public-footer";
 import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { SkipLink } from "@/components/ui/skip-link";
 import { getTokenBySymbol } from "@/config/tokens";
 import type {
@@ -422,13 +424,15 @@ export default function OpportunitiesPage() {
                 Bounties with optional proof of funds, milestone contracts settled on Hira, and remote roles aggregated from RemoteOK, Remotive, and WeWorkRemotely.
               </p>
             </div>
-            <p className="tabular-money text-xs font-medium text-[var(--hira-ink-muted)]">
-              {loading
-                ? "Loading feed..."
-                : hasMore
-                  ? `Showing ${opportunities.length}+ active listings`
-                  : pluralize(opportunities.length, "active listing")}
-            </p>
+            <div className="tabular-money text-xs font-medium text-[var(--hira-ink-muted)]">
+              {loading ? (
+                <Skeleton className="h-4 w-28" rounded="sm" />
+              ) : hasMore ? (
+                `Showing ${opportunities.length}+ active listings`
+              ) : (
+                pluralize(opportunities.length, "active listing")
+              )}
+            </div>
           </div>
         </section>
 
@@ -589,21 +593,7 @@ export default function OpportunitiesPage() {
           ) : null}
 
           {loading ? (
-            <div className="grid grid-cols-12 gap-4" aria-busy="true" aria-label="Loading opportunities">
-              {[0, 1, 2, 3, 4].map((idx) => (
-                <div
-                  key={idx}
-                  className={cn(
-                    "col-span-12 h-52 animate-pulse rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-5",
-                    idx < 2
-                      ? "md:col-span-6 lg:col-span-6"
-                      : idx === 4
-                        ? "md:col-span-12 lg:col-span-4"
-                        : "md:col-span-6 lg:col-span-4"
-                  )}
-                />
-              ))}
-            </div>
+            <OpportunitiesCardsSkeleton />
           ) : !error && feedEntries.length === 0 ? (
             <div className="rounded-[var(--hira-radius-card)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-10 text-center">
               <Briefcase

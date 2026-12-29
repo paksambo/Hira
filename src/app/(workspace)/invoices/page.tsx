@@ -17,6 +17,10 @@ import {
   Search,
   X,
 } from "lucide-react";
+import {
+  InvoiceListRowsSkeleton,
+  InvoicesSkeleton,
+} from "@/components/skeletons/workspace-skeletons";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -402,10 +406,7 @@ function InvoicesInner() {
         aria-labelledby={tab === "created" ? "tab-created" : "tab-payables"}
       >
       {loading ? (
-        <div className="space-y-3">
-          <div className="h-24 animate-pulse rounded-[var(--hira-radius-card)] bg-[var(--hira-subtle)]" />
-          <div className="h-24 animate-pulse rounded-[var(--hira-radius-card)] bg-[var(--hira-subtle)]" />
-        </div>
+        <InvoiceListRowsSkeleton count={3} />
       ) : filteredList.length === 0 ? (
         <div className="rounded-[var(--hira-radius-card)] border border-dashed border-[var(--hira-border)] bg-[var(--hira-surface)] p-10 text-center">
           <FileText
@@ -642,14 +643,7 @@ function InvoicesInner() {
 
 export default function InvoicesPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="space-y-4">
-          <div className="h-10 w-48 animate-pulse rounded-[var(--hira-radius-control)] bg-[var(--hira-subtle)]" />
-          <div className="h-32 animate-pulse rounded-[var(--hira-radius-card)] bg-[var(--hira-subtle)]" />
-        </div>
-      }
-    >
+    <Suspense fallback={<InvoicesSkeleton />}>
       <InvoicesInner />
     </Suspense>
   );
