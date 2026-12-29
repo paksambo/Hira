@@ -1,158 +1,132 @@
 # Hira
 
-**Global remote talent & freelance workspace with non-custodial cross-border stablecoin settlement.**
+A workspace for remote talent and hiring teams to find work, lock deliverables behind payment, and settle cross-border stablecoin invoices without custodying user funds.
 
-Hira brings remote work discovery, payment-gated deliverable handover, milestone invoicing, and cross-chain stablecoin settlement into a single workspace—with **0% platform fee on direct transfers** and **0.3% on swaps & cross-chain bridges**.
+Direct same-chain, same-token transfers carry a 0% platform fee. Swaps and cross-chain bridges routed through LI.FI carry a 0.3% integrator fee.
 
----
+## What it does
 
-## Key Features
+- **Talent and Company modes:** One account covers both sides. Users sign in through Privy (wallet, Google, or email), get an embedded EVM wallet if they do not have one yet, and toggle between `TALENT` and `COMPANY` views.
+- **Opportunities board:** Lists native bounties, contracts, freelance work, and remote roles alongside external jobs pulled from RemoteOK, Remotive, and WeWorkRemotely. Native postings support optional on-chain proof-of-funds checks.
+- **Invoices and checkout (`/pay/[slug]`):** Supports single-payment (`FULL`) and sequential `MILESTONE` (2 to 5 steps) invoices with configurable expiry. Payers can settle directly on the same chain or bridge/swap from another supported network through LI.FI.
+- **Payment-gated handover:** Deliverable links and notes are encrypted at rest with `AES-256-GCM` and limited to HTTPS links on allowlisted cloud hosts (`drive.google.com`, `dropbox.com`, `figma.com`, `github.com`, `notion.so`, `loom.com`, `vimeo.com`). They only decrypt after on-chain settlement is verified. Bounty entries also support watermarked previews and `SHA-256` content hashes.
+- **Direct payouts and receipts:** Wallet-to-wallet stablecoin transfers live at `/send`, transaction history lives at `/transactions`, and PDF receipts are generated on demand at `/api/receipt/[attemptId]`.
+- **Telegram bot and Mini App (`/tg`):** Users can link a Telegram account from settings to receive settlement updates and open the Mini App view.
+- **Read-and-draft AI agent API (`/agent-spec`, `/skill.md`):** Scoped Bearer keys (`SHA-256` hashed in Postgres) let external assistants search opportunities, check invoice status, draft `/pay/[slug]` links, and submit contract proposals. Keys cannot sign or broadcast transactions.
 
-- **Unified Talent & Company Workspace** — Switch seamlessly between `TALENT` and `COMPANY` modes from one account with Privy authentication (Wallet, Google, or Email) and automatic embedded EVM wallet provisioning.
-- **Opportunities Feed & Native Hiring** — Combines native Hira listings (`BOUNTY`, `CONTRACT`, `FREELANCE`, `REMOTE`) with external remote listings synced from RemoteOK, Remotive, and WeWorkRemotely. Includes optional on-chain proof-of-funds verification on native postings.
-- **Cross-Border Invoicing & Hosted Checkout (`/pay/[slug]`)** — Create `FULL` or sequential `MILESTONE` (2–5 milestones) invoices with configurable expiry. Supports direct same-chain transfers (0% Hira fee) as well as same-chain swaps and cross-chain bridges routed via LI.FI (0.3% integrator fee).
-- **Payment-Gated Deliverable Handover** — Master deliverable links and notes are encrypted at rest with `AES-256-GCM`, restricted to allowlisted HTTPS cloud domains (`drive.google.com`, `dropbox.com`, `figma.com`, `github.com`, `notion.so`, `loom.com`, `vimeo.com`), and unlocked only after verified on-chain settlement. Bounty submissions also support watermarked previews and `SHA-256` content fingerprints.
-- **Direct Payouts & PDF Receipts** — Execute direct wallet-to-wallet stablecoin transfers (`/send`), inspect unified transaction history (`/transactions`), and download on-demand PDF receipts (`/api/receipt/[attemptId]`).
-- **Telegram Alerts & Mini App (`/tg`)** — Link a Telegram account via tokenized deep-link for settlement and workspace notifications, plus a Telegram Mini App view.
-- **Read-and-Draft-Only AI Agent API (`/agent-spec`, `/skill.md`)** — Issue scoped Bearer API keys (`SHA-256` hashed at rest) allowing AI assistants to search opportunities, inspect invoice status, draft `/pay/[slug]` links, and submit contract proposals—without ever signing or executing transactions.
+## Networks and tokens
 
----
-
-## Supported Networks & Stablecoins
-
-| Network | Chain ID | Whitelisted Assets |
+| Network | Chain ID | Whitelisted tokens |
 | --- | --- | --- |
-| **Ethereum** | `1` | `USDC`, `USDT`, `DAI` |
-| **Arbitrum One** | `42161` | `USDC`, `USDT`, `DAI` |
-| **BNB Smart Chain** | `56` | `USDC`, `USDT`, `DAI`, `IDRX` |
-| **Base** *(default)* | `8453` | `USDC`, `USDT`, `DAI`, `IDRX` |
-| **Polygon** | `137` | `USDC`, `USDT`, `DAI`, `IDRX` |
+| Ethereum | `1` | `USDC`, `USDT`, `DAI` |
+| Arbitrum One | `42161` | `USDC`, `USDT`, `DAI` |
+| BNB Smart Chain | `56` | `USDC`, `USDT`, `DAI`, `IDRX` |
+| Base (default) | `8453` | `USDC`, `USDT`, `DAI`, `IDRX` |
+| Polygon | `137` | `USDC`, `USDT`, `DAI`, `IDRX` |
 
----
+## Security notes
 
-## Security & Safety Guardrails
+- ERC-20 approvals are always exact amounts. The app never asks for unlimited `MAX_UINT256` allowances.
+- Quotes expire after 45 seconds. Routes over 2.0% price impact (or missing valuation data) are rejected, and slippage is capped at 0.5% for same-peg pairs and 1.0% across currencies.
+- Handover secrets use `AES-256-GCM` with optional key rotation via `HANDOVER_ENCRYPTION_KEYS`.
+- Database access is backed by PostgreSQL Row-Level Security policies in `src/db/rls.sql`, applied with `npm run db:rls`.
+- `src/middleware.ts` attaches per-request CSP nonces and security headers. API endpoints use Upstash Redis / Vercel KV rate limiting, address sanctions screening, and URL checks via Google Safe Browsing or VirusTotal.
 
-- **Exact ERC-20 approvals only** — Never requests unlimited `MAX_UINT256` token allowances.
-- **Quote & slippage bounds** — `45s` quote TTL, `2.0%` max price impact guard (routes exceeding cap or missing verifiable valuation are blocked), and tight slippage caps (`0.5%` same-peg / `1.0%` cross-currency).
-- **Encrypted handover at rest** — `AES-256-GCM` encryption with versioned keyring rotation support (`HANDOVER_ENCRYPTION_KEYS`).
-- **PostgreSQL Row-Level Security (RLS)** — Enforced database policies defined in `src/db/rls.sql` and applied via `npm run db:rls`.
-- **Defense-in-depth HTTP & API controls** — Per-request CSP nonces and security headers in `src/middleware.ts`, Upstash Redis / Vercel KV distributed rate limiting, sanctions address screening, and URL safety scanning (Google Safe Browsing / VirusTotal).
+## Stack
 
----
+- Next.js 15 (App Router), React 19, TypeScript
+- Tailwind CSS v4, shadcn/ui, `lucide-react`, `next-themes`
+- Neon PostgreSQL, Drizzle ORM
+- Privy (`@privy-io/react-auth`, `@privy-io/node`, `@privy-io/wagmi`), `wagmi`, `viem`
+- LI.FI SDK (`@lifi/sdk`)
+- `@react-pdf/renderer`, `cheerio`, `rss-parser`, `qrcode`
+- Vitest
 
-## Tech Stack
-
-- **Framework:** Next.js 15 (App Router), React 19, TypeScript
-- **Styling:** Tailwind CSS v4, shadcn/ui (`new-york`), `lucide-react`, `next-themes`
-- **Database:** Neon PostgreSQL + Drizzle ORM (with PostgreSQL RLS)
-- **Auth & Wallets:** Privy (`@privy-io/react-auth`, `@privy-io/node`, `@privy-io/wagmi`), `wagmi`, `viem`
-- **Cross-Chain Routing:** LI.FI SDK (`@lifi/sdk`)
-- **Documents & Scraping:** `@react-pdf/renderer`, `cheerio`, `rss-parser`, `qrcode`
-- **Testing:** Vitest
-
----
-
-## Project Structure
+## Project layout
 
 ```text
 .
 ├── .github/workflows/
-│   └── sync-opportunities.yml   # Scheduled 6-hour external job sync
+│   └── sync-opportunities.yml   # Cron job (every 6h) for external job feeds
 ├── public/
-│   ├── brand/                   # Privy modal logos (light & dark)
-│   └── skill.md                 # Public AI Agent API specification (served at /skill.md)
+│   ├── brand/                   # Light/dark logos for the Privy modal
+│   └── skill.md                 # Public agent API doc served at /skill.md
 ├── scripts/
-│   ├── apply-rls.ts             # Applies & verifies PostgreSQL RLS policies
-│   ├── setup-telegram-bot.ts    # Registers Telegram webhook, commands & Mini App
-│   └── sync-opportunities.ts    # Scrapes, classifies & syncs external opportunities
+│   ├── apply-rls.ts             # Applies and verifies Postgres RLS policies
+│   ├── setup-telegram-bot.ts    # Registers webhook, bot commands, and Mini App
+│   └── sync-opportunities.ts    # Scrapes and syncs external listings
 ├── src/
-│   ├── app/                     # Next.js App Router pages & API route handlers
-│   ├── components/              # UI primitives, providers, settings & feature dialogs
-│   ├── config/                  # Supported chains, whitelisted tokens & cloud URL allowlist
-│   ├── db/                      # Drizzle client, schema & RLS SQL definitions
-│   ├── hooks/                   # Client hooks (payment execution, IDRX rates, shortcuts)
-│   ├── lib/                     # Auth, crypto, LI.FI, verification, scrapers & security utils
-│   └── middleware.ts            # Nonce-based CSP & route-aware security headers
-└── tests/                       # Unit, API, RLS & security invariant tests
+│   ├── app/                     # App Router pages and API route handlers
+│   ├── components/              # UI primitives, providers, settings, public & feature dialogs
+│   ├── config/                  # Chain list, token whitelist, cloud URL allowlist
+│   ├── db/                      # Drizzle client, schema, and RLS SQL
+│   ├── hooks/                   # Payment execution, IDRX rates, keyboard shortcuts
+│   ├── lib/                     # Auth, encryption, LI.FI, verification, scrapers, security helpers
+│   └── middleware.ts            # Per-request CSP nonce and security headers
+└── tests/                       # Unit, API, RLS, and invariant tests
 ```
 
----
+## Local setup
 
-## Getting Started
+You will need Node.js 22 (see `.nvmrc`), a PostgreSQL database (such as Neon), and a Privy app ID + secret.
 
-### Prerequisites
-
-- **Node.js 22** (pinned in `.nvmrc`)
-- A **PostgreSQL** database (e.g. [Neon](https://neon.tech))
-- A **[Privy](https://privy.io)** App ID and App Secret
-
-### 1. Install dependencies
+1. Install packages (`.npmrc` sets `legacy-peer-deps=true` for wallet SDK peer ranges):
 
 ```bash
 npm install
 ```
 
-> `.npmrc` sets `legacy-peer-deps=true` to handle peer dependency ranges across Web3 packages.
-
-### 2. Configure environment variables
-
-Copy `.env.example` to `.env.local` and fill in your credentials:
+2. Create `.env.local` from the template and fill in your keys:
 
 ```bash
 cp .env.example .env.local
 ```
 
-Key environment variables:
-
-| Variable | Required | Purpose |
+| Variable | Needed | Notes |
 | --- | --- | --- |
-| `DATABASE_URL` | Yes | Neon / PostgreSQL connection string |
-| `DATABASE_URL_UNPOOLED` | Optional | Direct unpooled URL used by `npm run db:rls` (falls back to `DATABASE_URL`) |
-| `NEXT_PUBLIC_PRIVY_APP_ID` | Yes | Privy application ID |
-| `PRIVY_APP_SECRET` | Yes | Privy server-side verification secret |
-| `HANDOVER_ENCRYPTION_KEY` | Yes | 32-byte hex key (`openssl rand -hex 32`) for `AES-256-GCM` handover encryption |
-| `LIFI_INTEGRATOR_ID` | Recommended | Integrator identifier passed to LI.FI (`hira-workspace` by default) |
-| `TREASURY_WALLET_ADDRESS` | Recommended | Fee recipient wallet for swap/bridge routes |
-| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Recommended (prod) | Distributed rate limiting |
-| `SAFE_BROWSING_API_KEY` or `VIRUSTOTAL_API_KEY` | Required (prod) | URL safety scanning for submitted links |
-| `RPC_URL_1`, `RPC_URL_42161`, `RPC_URL_56`, `RPC_URL_8453`, `RPC_URL_137` | Recommended (prod) | Dedicated EVM RPC endpoints (supports comma-separated fallbacks) |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME` | Optional | Telegram notifications & Mini App webhook setup |
+| `DATABASE_URL` | Required | Postgres connection string |
+| `DATABASE_URL_UNPOOLED` | Optional | Direct URL for `npm run db:rls` (falls back to `DATABASE_URL`) |
+| `NEXT_PUBLIC_PRIVY_APP_ID` | Required | Privy app ID |
+| `PRIVY_APP_SECRET` | Required | Privy server secret |
+| `HANDOVER_ENCRYPTION_KEY` | Required | 32-byte hex key (`openssl rand -hex 32`) |
+| `LIFI_INTEGRATOR_ID` | Recommended | Integrator ID sent to LI.FI (defaults to `hira-workspace`) |
+| `TREASURY_WALLET_ADDRESS` | Recommended | Fee recipient address for swap/bridge routes |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Recommended in prod | Distributed rate limiting |
+| `SAFE_BROWSING_API_KEY` or `VIRUSTOTAL_API_KEY` | Required in prod | URL safety scanning on submitted links |
+| `RPC_URL_1`, `RPC_URL_42161`, `RPC_URL_56`, `RPC_URL_8453`, `RPC_URL_137` | Recommended in prod | Dedicated EVM RPC URLs (comma-separated fallbacks supported) |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME` | Optional | Telegram alerts and Mini App webhook |
 
-### 3. Push schema & apply RLS
+3. Push the schema and apply RLS policies:
 
 ```bash
 npm run db:push
 npm run db:rls
 ```
 
-### 4. Run the development server
+4. Start the dev server:
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+The app runs on `http://localhost:3000`.
 
----
+## Scripts
 
-## Available Scripts
-
-| Command | Description |
+| Command | What it runs |
 | --- | --- |
-| `npm run dev` | Start Next.js dev server with Turbopack |
-| `npm run build` | Build Next.js app and auto-sync Telegram webhook when `VERCEL_ENV=production` |
-| `npm run start` | Start production server |
-| `npm run lint` | Run ESLint across the repository |
-| `npm run typecheck` | Run TypeScript type checking (`tsc --noEmit`) |
-| `npm test` | Run Vitest unit, API, and invariant test suite |
-| `npm run db:push` | Push Drizzle schema to PostgreSQL |
-| `npm run db:generate` | Generate Drizzle SQL migrations |
-| `npm run db:rls` | Apply and verify PostgreSQL Row-Level Security policies |
-| `npm run telegram:setup` | Manually register Telegram webhook, bot commands, and Mini App button |
+| `npm run dev` | Next.js dev server with Turbopack |
+| `npm run build` | Production build + Telegram webhook sync when `VERCEL_ENV=production` |
+| `npm run start` | Start built app |
+| `npm run lint` | ESLint |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm test` | Vitest suite |
+| `npm run db:push` | Push Drizzle schema to Postgres |
+| `npm run db:generate` | Generate Drizzle migrations |
+| `npm run db:rls` | Apply and check Postgres RLS policies |
+| `npm run telegram:setup` | Manually configure the Telegram webhook, commands, and menu button |
 
----
+## Deployment
 
-## Deployment & Scheduled Jobs
-
-- **Vercel:** Connect the repository and configure the production environment variables. During production builds (`VERCEL_ENV=production`), `npm run build` automatically runs `scripts/setup-telegram-bot.ts --production-only` when Telegram credentials are present.
-- **External Opportunities Cron:** `.github/workflows/sync-opportunities.yml` runs every 6 hours (and supports manual `workflow_dispatch`). Add `DATABASE_URL` as a GitHub Actions repository secret to enable automated syncing.
+- **Vercel:** Add your production environment variables and deploy. When `VERCEL_ENV=production`, `npm run build` automatically runs `scripts/setup-telegram-bot.ts --production-only` if Telegram credentials are set.
+- **External job sync:** `.github/workflows/sync-opportunities.yml` runs every 6 hours (and can be triggered manually). Add `DATABASE_URL` to your repository's GitHub Actions secrets to enable it.
