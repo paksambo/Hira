@@ -3,6 +3,7 @@ tests/
 vitest.config.mts
 scripts/*
 !scripts/setup-telegram-bot.ts
+!scripts/sync-opportunities.ts
 .github/
 
 # Local artifacts and env secrets
