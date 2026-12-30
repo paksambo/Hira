@@ -1,12 +1,30 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { HelpTopicsFilter } from "@/components/public/help-topics-filter";
+import { JsonLd } from "@/components/seo/json-ld";
 import { PublicDocShell } from "@/components/ui/public-doc-shell";
+import { buildBreadcrumbJsonLd, buildFaqJsonLd } from "@/lib/seo";
 
 export const metadata: Metadata = {
   title: "Help & Settlement Guide",
   description:
     "Plain-English guide to Hira's non-custodial wallet, fee model, exact ERC-20 approvals, IDRX conversion, and payment-gated deliverable handover.",
+  alternates: {
+    canonical: "/help",
+  },
+  openGraph: {
+    type: "article",
+    url: "/help",
+    title: "Help & Settlement Guide | Hira",
+    description:
+      "Plain-English guide to Hira's non-custodial wallet, fee model, exact ERC-20 approvals, IDRX conversion, and payment-gated deliverable handover.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Help & Settlement Guide | Hira",
+    description:
+      "Plain-English guide to Hira's non-custodial wallet, fee model, exact ERC-20 approvals, IDRX conversion, and payment-gated deliverable handover.",
+  },
 };
 
 const HELP_SECTIONS = [
@@ -72,6 +90,15 @@ const HELP_SECTIONS = [
 export default function HelpPage() {
   return (
     <PublicDocShell activePath="/help">
+      <JsonLd
+        data={[
+          buildFaqJsonLd(HELP_SECTIONS),
+          buildBreadcrumbJsonLd([
+            { name: "Home", path: "/" },
+            { name: "Help & Settlement Guide", path: "/help" },
+          ]),
+        ]}
+      />
       <HelpTopicsFilter sections={HELP_SECTIONS} />
 
       <section className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hira-border)] pt-6 text-xs text-[var(--hira-ink-secondary)]">

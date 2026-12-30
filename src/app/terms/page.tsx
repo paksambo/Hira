@@ -1,16 +1,34 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { JsonLd } from "@/components/seo/json-ld";
 import { PublicDocShell } from "@/components/ui/public-doc-shell";
+import { buildBreadcrumbJsonLd } from "@/lib/seo";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
   description:
     "Terms of Service governing use of the Hira remote work workspace and non-custodial settlement software.",
+  alternates: {
+    canonical: "/terms",
+  },
+  openGraph: {
+    type: "article",
+    url: "/terms",
+    title: "Terms of Service | Hira",
+    description:
+      "Terms of Service governing use of the Hira remote work workspace and non-custodial settlement software.",
+  },
 };
 
 export default function TermsPage() {
   return (
     <PublicDocShell activePath="/terms">
+      <JsonLd
+        data={buildBreadcrumbJsonLd([
+          { name: "Home", path: "/" },
+          { name: "Terms of Service", path: "/terms" },
+        ])}
+      />
       <header className="border-b border-[var(--hira-border)] pb-6">
         <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--hira-ink)] sm:text-3xl">
           Terms of Service

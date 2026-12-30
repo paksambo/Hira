@@ -1,16 +1,34 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { JsonLd } from "@/components/seo/json-ld";
 import { PublicDocShell } from "@/components/ui/public-doc-shell";
+import { buildBreadcrumbJsonLd } from "@/lib/seo";
 
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description:
     "How Hira collects, encrypts, stores, and protects account, invoice, and handover data.",
+  alternates: {
+    canonical: "/privacy",
+  },
+  openGraph: {
+    type: "article",
+    url: "/privacy",
+    title: "Privacy Policy | Hira",
+    description:
+      "How Hira collects, encrypts, stores, and protects account, invoice, and handover data.",
+  },
 };
 
 export default function PrivacyPage() {
   return (
     <PublicDocShell activePath="/privacy">
+      <JsonLd
+        data={buildBreadcrumbJsonLd([
+          { name: "Home", path: "/" },
+          { name: "Privacy Policy", path: "/privacy" },
+        ])}
+      />
       <header className="border-b border-[var(--hira-border)] pb-6">
         <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--hira-ink)] sm:text-3xl">
           Privacy Policy

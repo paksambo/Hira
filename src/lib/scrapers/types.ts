@@ -1,5 +1,6 @@
 import * as cheerio from "cheerio";
 import type { OpportunityCategory, OpportunityJobType } from "@/db/schema";
+import { canonicalizeJobUrl } from "./dedupe";
 
 export interface ScrapedOpportunity {
   readonly sourceName: string;
@@ -67,7 +68,7 @@ export function normalizeSafeHttpUrl(raw: string | null | undefined): string | n
     if (parsed.protocol !== "https:") return null;
     if (parsed.username || parsed.password) return null;
     if (isPrivateOrLocalHostname(parsed.hostname)) return null;
-    return parsed.toString();
+    return canonicalizeJobUrl(parsed.toString());
   } catch {
     return null;
   }

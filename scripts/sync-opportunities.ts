@@ -1,48 +1,80 @@
 import "dotenv/config";
 import { pathToFileURL } from "node:url";
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { getDb } from "@/db";
-import { opportunities, type OpportunityStatus } from "@/db/schema";
+import { opportunities } from "@/db/schema";
+import {
+  EXTERNAL_EXPIRE_AFTER_DAYS,
+  isOpportunityExpired,
+  MISSING_FEED_EXPIRE_AFTER_DAYS,
+  MS_PER_DAY,
+} from "@/lib/opportunity-lifecycle";
 import { classifyOpportunity } from "@/lib/scrapers/classifier";
+import {
+  buildJobFingerprint,
+  canonicalizeJobUrl,
+  deduplicateScrapedBatch,
+  scoreOpportunityQuality,
+} from "@/lib/scrapers/dedupe";
 import { DEFAULT_SCRAPERS } from "@/lib/scrapers/sources";
-import type { ScrapedOpportunity, ScraperAdapter } from "@/lib/scrapers/types";
-
-const ARCHIVE_AFTER_DAYS = 30;
-const MS_PER_DAY = 86_400_000;
+import {
+  normalizeSafeHttpUrl,
+  normalizeTags,
+  type ScrapedOpportunity,
+  type ScraperAdapter,
+} from "@/lib/scrapers/types";
 
 export interface SyncOpportunitiesOptions {
   readonly db?: ReturnType<typeof getDb>;
   readonly scrapers?: readonly ScraperAdapter[];
   readonly now?: Date;
+  readonly expireAfterDays?: number;
+  /** @deprecated Alias for `expireAfterDays`. */
   readonly archiveAfterDays?: number;
+  readonly missingAfterDays?: number;
 }
 
 export interface SyncOpportunitiesSummary {
   readonly fetched: number;
   readonly inserted: number;
   readonly updated: number;
-  readonly archived: number;
+  readonly deleted: number;
+  readonly deduplicated: number;
+  readonly skippedExpired: number;
+  readonly closedNative: number;
+  readonly syncedAt: string;
   readonly errors: Array<{ sourceName: string; message: string }>;
 }
 
-function deduplicateBatch(items: readonly ScrapedOpportunity[]): ScrapedOpportunity[] {
-  const seenKeys = new Set<string>();
-  const seenUrls = new Set<string>();
-  const unique: ScrapedOpportunity[] = [];
+interface ExistingExternalRow {
+  id: string;
+  sourceName: string;
+  externalId: string | null;
+  sourceUrl: string | null;
+  title: string;
+  companyName: string;
+  description: string;
+  tags: string[];
+  compensationText: string | null;
+  deadlineAt: Date | null;
+  publishedAt: Date | null;
+  status: string;
+  scrapedAt: Date;
+}
 
-  for (const item of items) {
-    const sourceKey = `${item.sourceName}:${item.externalId}`;
-    const urlKey = item.sourceUrl.trim();
-    if (!urlKey || seenKeys.has(sourceKey) || seenUrls.has(urlKey)) {
-      continue;
-    }
-    seenKeys.add(sourceKey);
-    seenUrls.add(urlKey);
-    unique.push(item);
+function choosePrimaryExistingRow(
+  a: ExistingExternalRow,
+  b: ExistingExternalRow
+): { keep: ExistingExternalRow; drop: ExistingExternalRow } {
+  const scoreA = scoreOpportunityQuality(a);
+  const scoreB = scoreOpportunityQuality(b);
+  if (scoreA !== scoreB) {
+    return scoreA > scoreB ? { keep: a, drop: b } : { keep: b, drop: a };
   }
-
-  return unique;
+  const timeA = (a.publishedAt ?? a.scrapedAt).getTime();
+  const timeB = (b.publishedAt ?? b.scrapedAt).getTime();
+  return timeA >= timeB ? { keep: a, drop: b } : { keep: b, drop: a };
 }
 
 export async function syncOpportunities(
@@ -51,17 +83,37 @@ export async function syncOpportunities(
   const db = options.db ?? getDb();
   const scrapers = options.scrapers ?? DEFAULT_SCRAPERS;
   const now = options.now ?? new Date();
-  const archiveAfterDays = options.archiveAfterDays ?? ARCHIVE_AFTER_DAYS;
-  const cutoff = new Date(now.getTime() - archiveAfterDays * MS_PER_DAY);
+  const expireAfterDays =
+    options.expireAfterDays ??
+    options.archiveAfterDays ??
+    EXTERNAL_EXPIRE_AFTER_DAYS;
+  const missingAfterDays =
+    options.missingAfterDays ?? MISSING_FEED_EXPIRE_AFTER_DAYS;
+
+  const cutoff = new Date(now.getTime() - expireAfterDays * MS_PER_DAY);
+  const missingCutoff = new Date(now.getTime() - missingAfterDays * MS_PER_DAY);
 
   const settled = await Promise.allSettled(scrapers.map((s) => s.fetch()));
   const rawItems: ScrapedOpportunity[] = [];
+  const succeededSources = new Set<string>();
   const errors: Array<{ sourceName: string; message: string }> = [];
 
   settled.forEach((result, index) => {
     const sourceName = scrapers[index]?.sourceName ?? "unknown";
     if (result.status === "fulfilled") {
-      rawItems.push(...result.value);
+      if (result.value.length > 0) {
+        succeededSources.add(sourceName);
+      }
+      for (const item of result.value) {
+        const cleanSource = item.sourceName.trim() || sourceName;
+        const safeUrl = normalizeSafeHttpUrl(item.sourceUrl);
+        if (!cleanSource || !safeUrl) continue;
+        rawItems.push({
+          ...item,
+          sourceName: cleanSource,
+          sourceUrl: safeUrl,
+        });
+      }
     } else {
       errors.push({
         sourceName,
@@ -73,28 +125,105 @@ export async function syncOpportunities(
     }
   });
 
-  const batch = deduplicateBatch(rawItems);
+  const { items: dedupedBatch, duplicatesRemoved: batchDuplicates } =
+    deduplicateScrapedBatch(rawItems);
 
-  const existingRows = await db
+  // Skip already-expired items before writing to the database.
+  const freshBatch: ScrapedOpportunity[] = [];
+  let skippedExpired = 0;
+  for (const item of dedupedBatch) {
+    if (
+      isOpportunityExpired(
+        {
+          origin: "EXTERNAL",
+          deadlineAt: item.deadlineAt ?? null,
+          publishedAt: item.publishedAt ?? now,
+          scrapedAt: now,
+        },
+        now,
+        expireAfterDays
+      )
+    ) {
+      skippedExpired += 1;
+      continue;
+    }
+    freshBatch.push(item);
+  }
+
+  const existingRows = (await db
     .select({
       id: opportunities.id,
       sourceName: opportunities.sourceName,
       externalId: opportunities.externalId,
       sourceUrl: opportunities.sourceUrl,
+      title: opportunities.title,
+      companyName: opportunities.companyName,
+      description: opportunities.description,
+      tags: opportunities.tags,
+      compensationText: opportunities.compensationText,
+      deadlineAt: opportunities.deadlineAt,
+      publishedAt: opportunities.publishedAt,
       status: opportunities.status,
+      scrapedAt: opportunities.scrapedAt,
     })
     .from(opportunities)
-    .where(eq(opportunities.origin, "EXTERNAL"));
+    .where(eq(opportunities.origin, "EXTERNAL"))) as ExistingExternalRow[];
 
-  const bySourceExternal = new Map<string, (typeof existingRows)[number]>();
-  const bySourceUrl = new Map<string, (typeof existingRows)[number]>();
-  for (const row of existingRows) {
+  // Phase 1: Deduplicate pre-existing EXTERNAL rows in the database (canonical URL + fingerprint).
+  const bySourceExternal = new Map<string, ExistingExternalRow>();
+  const byCanonicalUrl = new Map<string, ExistingExternalRow>();
+  const byFingerprint = new Map<string, ExistingExternalRow>();
+  const duplicateRowIdsToDelete = new Set<string>();
+
+  const registerRow = (row: ExistingExternalRow) => {
     if (row.externalId) {
       bySourceExternal.set(`${row.sourceName}:${row.externalId}`, row);
     }
-    if (row.sourceUrl) {
-      bySourceUrl.set(row.sourceUrl, row);
+    const canonUrl = canonicalizeJobUrl(row.sourceUrl);
+    if (canonUrl) {
+      byCanonicalUrl.set(canonUrl, row);
     }
+    const fp = buildJobFingerprint(row);
+    if (fp) {
+      byFingerprint.set(fp, row);
+    }
+  };
+
+  for (const row of existingRows) {
+    const sourceKey = row.externalId ? `${row.sourceName}:${row.externalId}` : null;
+    const canonUrl = canonicalizeJobUrl(row.sourceUrl);
+    const fp = buildJobFingerprint(row);
+
+    const existingMatch =
+      (sourceKey ? bySourceExternal.get(sourceKey) : undefined) ??
+      (canonUrl ? byCanonicalUrl.get(canonUrl) : undefined) ??
+      (fp ? byFingerprint.get(fp) : undefined);
+
+    if (existingMatch && existingMatch.id !== row.id) {
+      const { keep, drop } = choosePrimaryExistingRow(existingMatch, row);
+      duplicateRowIdsToDelete.add(drop.id);
+      if (keep.id === row.id) {
+        registerRow(row);
+      }
+      continue;
+    }
+
+    registerRow(row);
+  }
+
+  let dbDuplicatesDeleted = 0;
+  if (duplicateRowIdsToDelete.size > 0) {
+    const duplicateIds = Array.from(duplicateRowIdsToDelete);
+    const deletedDupRows = await db
+      .delete(opportunities)
+      .where(
+        and(
+          eq(opportunities.origin, "EXTERNAL"),
+          inArray(opportunities.id, duplicateIds)
+        )
+      )
+      .returning({ id: opportunities.id });
+    dbDuplicatesDeleted = deletedDupRows.length;
   }
 
   const toInsert: Array<typeof opportunities.$inferInsert> = [];
@@ -103,7 +232,7 @@ export async function syncOpportunities(
     patch: Partial<typeof opportunities.$inferInsert>;
   }> = [];
 
-  for (const item of batch) {
+  for (const item of freshBatch) {
     const category =
       item.category ??
       classifyOpportunity({
@@ -112,40 +241,69 @@ export async function syncOpportunities(
         tags: item.tags,
       });
 
-    const referenceDate = item.publishedAt ?? now;
-    const targetStatus: OpportunityStatus =
-      referenceDate.getTime() < cutoff.getTime() ? "ARCHIVED" : "ACTIVE";
+    const sourceKey = `${item.sourceName}:${item.externalId}`;
+    const canonUrl = canonicalizeJobUrl(item.sourceUrl);
+    const fp = buildJobFingerprint(item);
 
     const existing =
-      bySourceExternal.get(`${item.sourceName}:${item.externalId}`) ??
-      bySourceUrl.get(item.sourceUrl);
+      bySourceExternal.get(sourceKey) ??
+      byCanonicalUrl.get(canonUrl) ??
+      (fp ? byFingerprint.get(fp) : undefined);
 
     if (existing) {
+      const existingDesc = existing.description ?? "";
+      const mergedDescription =
+        item.description.length >= existingDesc.length
+          ? item.description
+          : existingDesc;
+      const mergedCompensation =
+        item.compensationText ?? existing.compensationText ?? null;
+      const mergedTags = normalizeTags([
+        ...item.tags,
+        ...(existing.tags ?? []),
+      ]);
+      const publishedAt = item.publishedAt ?? existing.publishedAt ?? now;
+
       toUpdate.push({
         id: existing.id,
         patch: {
           title: item.title,
           companyName: item.companyName,
-          description: item.description,
+          description: mergedDescription,
           category,
           jobType: item.jobType,
-          tags: item.tags,
-          compensationText: item.compensationText,
-          publishedAt: item.publishedAt,
-          deadlineAt: item.deadlineAt ?? null,
-          status: targetStatus,
+          tags: mergedTags,
+          compensationText: mergedCompensation,
+          publishedAt,
+          deadlineAt: item.deadlineAt ?? existing.deadlineAt ?? null,
+          status: "ACTIVE",
           scrapedAt: now,
         },
       });
+
+      const refreshed: ExistingExternalRow = {
+        ...existing,
+        title: item.title,
+        companyName: item.companyName,
+        description: mergedDescription,
+        tags: mergedTags,
+        compensationText: mergedCompensation,
+        publishedAt,
+        deadlineAt: item.deadlineAt ?? existing.deadlineAt ?? null,
+        status: "ACTIVE",
+        scrapedAt: now,
+      };
+      registerRow(refreshed);
     } else {
       const id = nanoid();
+      const publishedAt = item.publishedAt ?? now;
       toInsert.push({
         id,
         origin: "EXTERNAL",
         creatorId: null,
         sourceName: item.sourceName,
         externalId: item.externalId,
-        sourceUrl: item.sourceUrl,
+        sourceUrl: canonUrl,
         title: item.title,
         companyName: item.companyName,
         description: item.description,
@@ -157,19 +315,26 @@ export async function syncOpportunities(
         fundsVerified: false,
         fundsVerifiedAt: null,
         deadlineAt: item.deadlineAt ?? null,
-        publishedAt: item.publishedAt,
-        status: targetStatus,
+        publishedAt,
+        status: "ACTIVE",
         scrapedAt: now,
       });
-      const created = {
+
+      registerRow({
         id,
         sourceName: item.sourceName,
         externalId: item.externalId,
-        sourceUrl: item.sourceUrl,
-        status: targetStatus,
-      };
-      bySourceExternal.set(`${item.sourceName}:${item.externalId}`, created);
-      bySourceUrl.set(item.sourceUrl, created);
+        sourceUrl: canonUrl,
+        title: item.title,
+        companyName: item.companyName,
+        description: item.description,
+        tags: item.tags,
+        compensationText: item.compensationText,
+        deadlineAt: item.deadlineAt ?? null,
+        publishedAt,
+        status: "ACTIVE",
+        scrapedAt: now,
+      });
     }
   }
 
@@ -201,23 +366,58 @@ export async function syncOpportunities(
     updated += chunk.length;
   }
 
-  const archivedRows = await db
+  // Phase 2: Automatically DELETE expired external opportunities:
+  // - Already ARCHIVED or CLOSED
+  // - Explicit deadlineAt has passed
+  // - Published/scraped more than `expireAfterDays` ago (default 30 days)
+  // - Missing from a healthy upstream feed for more than `missingAfterDays` (default 7 days)
+  const expiredConditions = [
+    ne(opportunities.status, "ACTIVE"),
+    and(isNotNull(opportunities.deadlineAt), lte(opportunities.deadlineAt, now)),
+    lt(
+      sql`COALESCE(${opportunities.publishedAt}, ${opportunities.scrapedAt})`,
+      cutoff
+    ),
+  ];
+
+  if (succeededSources.size > 0) {
+    expiredConditions.push(
+      and(
+        inArray(opportunities.sourceName, Array.from(succeededSources)),
+        lt(opportunities.scrapedAt, missingCutoff)
+      )
+    );
+  }
+
+  const deletedExpiredRows = await db
+    .delete(opportunities)
+    .where(and(eq(opportunities.origin, "EXTERNAL"), or(...expiredConditions)))
+    .returning({ id: opportunities.id });
+
+  // Phase 3: Automatically close expired NATIVE opportunities whose deadline has passed
+  // (preserves submissions, proposals, and invoices while removing from active public feeds).
+  const closedNativeRows = await db
     .update(opportunities)
-    .set({ status: "ARCHIVED" })
+    .set({ status: "CLOSED", scrapedAt: now })
     .where(
       and(
-        eq(opportunities.origin, "EXTERNAL"),
+        eq(opportunities.origin, "NATIVE"),
         eq(opportunities.status, "ACTIVE"),
-        lt(sql`COALESCE(${opportunities.publishedAt}, ${opportunities.scrapedAt})`, cutoff)
+        isNotNull(opportunities.deadlineAt),
+        lte(opportunities.deadlineAt, now)
       )
     )
     .returning({ id: opportunities.id });
 
   return {
-    fetched: batch.length,
+    fetched: dedupedBatch.length,
     inserted,
     updated,
-    archived: archivedRows.length,
+    deleted: deletedExpiredRows.length,
+    deduplicated: batchDuplicates + dbDuplicatesDeleted,
+    skippedExpired,
+    closedNative: closedNativeRows.length,
+    syncedAt: now.toISOString(),
     errors,
   };
 }

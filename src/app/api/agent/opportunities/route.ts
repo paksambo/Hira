@@ -11,6 +11,7 @@ import {
   type OpportunityOrigin,
 } from "@/db/schema";
 import { AgentAuthError, authenticateAgentRequest } from "@/lib/agent-auth";
+import { buildActiveOpportunityCondition } from "@/lib/opportunity-lifecycle";
 import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 export async function GET(request: Request) {
@@ -38,7 +39,7 @@ export async function GET(request: Request) {
       ? Math.min(Math.max(Math.trunc(rawLimit), 1), 50)
       : 20;
 
-    const conditions: SQL[] = [eq(opportunities.status, "ACTIVE")];
+    const conditions: SQL[] = [buildActiveOpportunityCondition(new Date())];
 
     if (
       categoryParam &&
@@ -99,6 +100,7 @@ export async function GET(request: Request) {
         fundsVerifiedAt: opportunities.fundsVerifiedAt,
         deadlineAt: opportunities.deadlineAt,
         publishedAt: opportunities.publishedAt,
+        scrapedAt: opportunities.scrapedAt,
         status: opportunities.status,
       })
       .from(opportunities)
@@ -106,9 +108,14 @@ export async function GET(request: Request) {
       .orderBy(desc(opportunities.publishedAt), desc(opportunities.scrapedAt))
       .limit(limit);
 
+    const enrichedRows = rows.map((row) => ({
+      ...row,
+      updatedAt: row.scrapedAt,
+    }));
+
     return NextResponse.json(
       {
-        opportunities: rows,
+        opportunities: enrichedRows,
         agentContext: {
           mode: "READ_AND_DRAFT_ONLY",
           userId: user.id,

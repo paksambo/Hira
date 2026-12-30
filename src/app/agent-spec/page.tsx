@@ -9,15 +9,33 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { CopySkillButton } from "@/components/public/copy-skill-button";
+import { JsonLd } from "@/components/seo/json-ld";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { PublicFooter } from "@/components/ui/public-footer";
 import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { absoluteUrl, buildBreadcrumbJsonLd, SITE_NAME } from "@/lib/seo";
 
 export const metadata: Metadata = {
   title: "AI Agent Spec",
   description:
     "Read-and-draft-only REST API and SKILL.md specification for connecting AI assistants to Hira.",
+  alternates: {
+    canonical: "/agent-spec",
+  },
+  openGraph: {
+    type: "article",
+    url: "/agent-spec",
+    title: "AI Agent Spec | Hira",
+    description:
+      "Read-and-draft-only REST API and SKILL.md specification for connecting AI assistants to Hira.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "AI Agent Spec | Hira",
+    description:
+      "Read-and-draft-only REST API and SKILL.md specification for connecting AI assistants to Hira.",
+  },
 };
 
 const SCOPES = [
@@ -146,6 +164,23 @@ const ENDPOINTS = [
 export default function AgentSpecPage() {
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
+      <JsonLd
+        data={[
+          {
+            "@context": "https://schema.org",
+            "@type": "TechArticle",
+            headline: "Hira AI Agent API Specification",
+            description:
+              "Read-and-draft-only REST API and SKILL.md specification for connecting AI assistants to Hira.",
+            url: absoluteUrl("/agent-spec"),
+            author: { "@type": "Organization", name: SITE_NAME },
+          },
+          buildBreadcrumbJsonLd([
+            { name: "Home", path: "/" },
+            { name: "AI Agent Spec", path: "/agent-spec" },
+          ]),
+        ]}
+      />
       <SkipLink />
 
       <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">

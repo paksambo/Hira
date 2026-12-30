@@ -197,6 +197,7 @@ export async function GET(request: Request, context: RouteContext) {
       {
         opportunity: {
           ...opp,
+          updatedAt: opp.scrapedAt,
           budgetDecimals: resolveStoredBudgetDecimals(opp),
           reputation,
         },

@@ -15,7 +15,12 @@ import {
   type OpportunityOrigin,
 } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
+import {
+  buildActiveOpportunityCondition,
+  isOpportunityExpired,
+} from "@/lib/opportunity-lifecycle";
 import { verifyProofOfFunds } from "@/lib/proof-of-funds";
+import { buildJobFingerprint } from "@/lib/scrapers/dedupe";
 import {
   checkDistributedRateLimit,
   getClientIp,
@@ -83,13 +88,14 @@ export async function GET(request: Request) {
     const rawOffset = Number.parseInt(searchParams.get("offset") ?? "0", 10);
     const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? rawOffset : 0;
 
+    const now = new Date();
     const conditions: SQL[] = [];
 
     if (mine) {
       const user = await getOrCreateAuthenticatedUser(request);
       conditions.push(eq(opportunities.creatorId, user.id));
     } else {
-      conditions.push(eq(opportunities.status, "ACTIVE"));
+      conditions.push(buildActiveOpportunityCondition(now));
     }
 
     if (
@@ -140,20 +146,34 @@ export async function GET(request: Request) {
       pageRows.filter((r) => r.origin === "NATIVE").map((r) => r.creatorId)
     );
 
-    const enriched = pageRows.map((row) => ({
-      ...row,
-      budgetDecimals: resolveStoredBudgetDecimals(row),
-      reputation:
-        row.creatorId && row.origin === "NATIVE"
-          ? (repMap.get(row.creatorId) ?? EMPTY_REPUTATION)
-          : EMPTY_REPUTATION,
-    }));
+    let lastSyncedMs = 0;
+    const enriched = pageRows.map((row) => {
+      const syncedAt = row.scrapedAt ?? row.publishedAt;
+      if (syncedAt) {
+        const ms = new Date(syncedAt).getTime();
+        if (Number.isFinite(ms) && ms > lastSyncedMs) {
+          lastSyncedMs = ms;
+        }
+      }
+      return {
+        ...row,
+        updatedAt: row.scrapedAt,
+        budgetDecimals: resolveStoredBudgetDecimals(row),
+        reputation:
+          row.creatorId && row.origin === "NATIVE"
+            ? (repMap.get(row.creatorId) ?? EMPTY_REPUTATION)
+            : EMPTY_REPUTATION,
+      };
+    });
 
     return NextResponse.json(
       {
         opportunities: enriched,
         hasMore,
         nextOffset: hasMore ? offset + pageRows.length : null,
+        feedMeta: {
+          lastSyncedAt: lastSyncedMs > 0 ? new Date(lastSyncedMs).toISOString() : null,
+        },
       },
       { headers: { "Cache-Control": "no-store" } }
     );
@@ -347,6 +367,58 @@ export async function POST(request: Request) {
 
     const now = new Date();
     const db = getDb();
+
+    // Prevent accidental duplicate active native postings by the same creator.
+    const incomingFingerprint = buildJobFingerprint({
+      companyName: data.companyName,
+      title: data.title,
+    });
+    if (incomingFingerprint) {
+      const existingActive = await db
+        .select({
+          id: opportunities.id,
+          origin: opportunities.origin,
+          status: opportunities.status,
+          jobType: opportunities.jobType,
+          title: opportunities.title,
+          companyName: opportunities.companyName,
+          deadlineAt: opportunities.deadlineAt,
+          publishedAt: opportunities.publishedAt,
+          scrapedAt: opportunities.scrapedAt,
+        })
+        .from(opportunities)
+        .where(
+          and(
+            eq(opportunities.creatorId, user.id),
+            eq(opportunities.origin, "NATIVE"),
+            eq(opportunities.status, "ACTIVE"),
+            eq(opportunities.jobType, data.jobType)
+          )
+        );
+
+      const duplicate = existingActive.find(
+        (row) =>
+          row.origin === "NATIVE" &&
+          row.jobType === data.jobType &&
+          !isOpportunityExpired(row, now) &&
+          buildJobFingerprint({
+            companyName: row.companyName,
+            title: row.title,
+          }) === incomingFingerprint
+      );
+
+      if (duplicate) {
+        return NextResponse.json(
+          {
+            error:
+              "An active opportunity with the same title and company already exists.",
+            existingOpportunityId: duplicate.id,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     const [created] = await db
       .insert(opportunities)
       .values({
@@ -388,6 +460,7 @@ export async function POST(request: Request) {
       {
         opportunity: {
           ...created,
+          updatedAt: created.scrapedAt,
           reputation: repMap.get(user.id) ?? EMPTY_REPUTATION,
         },
         fundsVerified,

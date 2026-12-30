@@ -1,14 +1,51 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, FileCheck2, Lock, ShieldCheck } from "lucide-react";
+import { JsonLd } from "@/components/seo/json-ld";
 import { HiraLogo } from "@/components/ui/hira-logo";
 import { PublicFooter } from "@/components/ui/public-footer";
 import { SkipLink } from "@/components/ui/skip-link";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { TokenIcon } from "@/components/ui/token-icon";
+import {
+  buildOrganizationJsonLd,
+  buildSoftwareAppJsonLd,
+  buildWebsiteJsonLd,
+  DEFAULT_SEO_DESCRIPTION,
+  DEFAULT_SEO_TITLE,
+} from "@/lib/seo";
+
+export const metadata: Metadata = {
+  title: {
+    absolute: DEFAULT_SEO_TITLE,
+  },
+  description: DEFAULT_SEO_DESCRIPTION,
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    url: "/",
+    title: DEFAULT_SEO_TITLE,
+    description: DEFAULT_SEO_DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: DEFAULT_SEO_TITLE,
+    description: DEFAULT_SEO_DESCRIPTION,
+  },
+};
 
 export default function HomePage() {
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--hira-canvas)] text-[var(--hira-ink)]">
+      <JsonLd
+        data={[
+          buildOrganizationJsonLd(),
+          buildWebsiteJsonLd(),
+          buildSoftwareAppJsonLd(),
+        ]}
+      />
       <SkipLink />
 
       <header className="border-b border-[var(--hira-border)] bg-[var(--hira-surface)]">

@@ -1,6 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { Inter, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import {
+  DEFAULT_SEO_DESCRIPTION,
+  DEFAULT_SEO_TITLE,
+  getSiteUrl,
+  INDEX_ROBOTS,
+  SITE_NAME,
+} from "@/lib/seo";
 import { Providers } from "./providers";
 import "./globals.css";
 
@@ -26,12 +33,44 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(getSiteUrl()),
+  applicationName: SITE_NAME,
   title: {
-    default: "Hira | Global Remote Talent & Freelance Workspace",
+    default: DEFAULT_SEO_TITLE,
     template: "%s | Hira",
   },
-  description:
-    "Find global remote work, ship deliverables safely with payment-gated handover, and settle cross-border stablecoin invoices (0% direct transfers · 0.3% swaps & bridges).",
+  description: DEFAULT_SEO_DESCRIPTION,
+  keywords: [
+    "remote jobs",
+    "freelance bounties",
+    "global remote work",
+    "cross-border invoices",
+    "stablecoin invoicing",
+    "milestone payments",
+    "payment-gated handover",
+    "USDC",
+    "IDRX",
+  ],
+  authors: [{ name: SITE_NAME, url: getSiteUrl() }],
+  creator: SITE_NAME,
+  publisher: SITE_NAME,
+  robots: INDEX_ROBOTS,
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    locale: "en_US",
+    url: "/",
+    siteName: SITE_NAME,
+    title: DEFAULT_SEO_TITLE,
+    description: DEFAULT_SEO_DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: DEFAULT_SEO_TITLE,
+    description: DEFAULT_SEO_DESCRIPTION,
+  },
 };
 
 export const viewport: Viewport = {
