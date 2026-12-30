@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { PublicFooter } from "@/components/ui/public-footer";
 import { SkipLink } from "@/components/ui/skip-link";
 import { isSupportedChainId, type SupportedChainId } from "@/config/chains";
-import type { UserMode } from "@/db/schema";
+import type { InternalRole, UserMode } from "@/db/schema";
 import {
   findPrivyEmbeddedEvmAddress,
   type WalletCandidate,
@@ -53,6 +53,7 @@ export interface PublicUser {
   email: string | null;
   telegramHandle: string | null;
   telegramConnected: boolean;
+  internalRole?: InternalRole | null;
   createdAt: string | Date;
 }
 

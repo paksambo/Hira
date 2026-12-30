@@ -5,11 +5,17 @@ import {
   type NeonDatabase,
 } from "drizzle-orm/neon-serverless";
 import * as schema from "./schema";
+import type { InternalRole } from "./schema";
+
+export type RlsAccessMode = "standard" | "internal_monitoring";
 
 export interface RlsContext {
   readonly userId?: string | null;
   readonly walletAddress?: string | null;
+  readonly email?: string | null;
   readonly invoiceSlug?: string | null;
+  readonly accessMode?: RlsAccessMode;
+  readonly internalRole?: InternalRole | null;
 }
 
 export type RlsDb = NeonDatabase<typeof schema>;
@@ -43,7 +49,16 @@ export async function withRlsContext<T>(
 
   const userId = context.userId?.trim() ?? "";
   const wallet = context.walletAddress?.trim().toLowerCase() ?? "";
+  const email = context.email?.trim().toLowerCase() ?? "";
   const invoiceSlug = context.invoiceSlug?.trim() ?? "";
+  const accessMode: RlsAccessMode =
+    context.accessMode === "internal_monitoring"
+      ? "internal_monitoring"
+      : "standard";
+  const internalRole =
+    accessMode === "internal_monitoring" && context.internalRole
+      ? context.internalRole
+      : "";
 
   return db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL ROLE hira_app`);
@@ -51,7 +66,10 @@ export async function withRlsContext<T>(
       sql`SELECT
         set_config('app.current_user_id', ${userId}, true),
         set_config('app.current_wallet', ${wallet}, true),
-        set_config('app.invoice_slug', ${invoiceSlug}, true)`
+        set_config('app.current_email', ${email}, true),
+        set_config('app.invoice_slug', ${invoiceSlug}, true),
+        set_config('app.access_mode', ${accessMode}, true),
+        set_config('app.internal_role', ${internalRole}, true)`
     );
     return callback(tx as unknown as RlsDb);
   });

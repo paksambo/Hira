@@ -14,6 +14,7 @@ import {
   Plus,
   Receipt,
   Settings,
+  Shield,
   ShieldCheck,
   Wallet,
   X,
@@ -102,8 +103,26 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
     isEmbeddedWallet,
   } = useWorkspace();
 
-  const navGroups =
+  const baseNavGroups =
     activeMode === "TALENT" ? TALENT_NAV_GROUPS : COMPANY_NAV_GROUPS;
+  const navGroups: readonly NavGroup[] = user.internalRole
+    ? baseNavGroups.map((group) =>
+        group.label === "Account"
+          ? {
+              ...group,
+              items: [
+                ...group.items,
+                {
+                  label: "Internal console",
+                  href: "/internal",
+                  matchPath: "/internal",
+                  icon: Shield,
+                },
+              ],
+            }
+          : group
+      )
+    : baseNavGroups;
 
   function isItemActive(item: NavItem): boolean {
     if (item.matchPath === "/opportunities/new") {

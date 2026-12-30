@@ -75,6 +75,18 @@ export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
 export const PROPOSAL_STATUSES = ["PENDING", "HIRED", "REJECTED"] as const;
 export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
 
+export const INTERNAL_ROLES = [
+  "OWNER",
+  "ADMIN",
+  "MARKETING",
+  "BUSINESS",
+  "GROWTH",
+] as const;
+export type InternalRole = (typeof INTERNAL_ROLES)[number];
+
+export const INTERNAL_MEMBER_STATUSES = ["ACTIVE", "REVOKED"] as const;
+export type InternalMemberStatus = (typeof INTERNAL_MEMBER_STATUSES)[number];
+
 export const users = pgTable(
   "users",
   {
@@ -307,6 +319,57 @@ export const agentApiKeys = pgTable(
   (t) => [index("agent_api_keys_user_idx").on(t.userId)]
 );
 
+export const internalMembers = pgTable(
+  "internal_members",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+    email: text("email"),
+    walletAddress: text("wallet_address"),
+    role: text("role").$type<InternalRole>().notNull(),
+    status: text("status")
+      .$type<InternalMemberStatus>()
+      .notNull()
+      .default("ACTIVE"),
+    notes: text("notes"),
+    assignedBy: text("assigned_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("internal_members_user_uidx").on(t.userId),
+    uniqueIndex("internal_members_email_uidx").on(t.email),
+    uniqueIndex("internal_members_wallet_uidx").on(t.walletAddress),
+    index("internal_members_role_status_idx").on(t.role, t.status),
+  ]
+);
+
+export const internalAuditLogs = pgTable(
+  "internal_audit_logs",
+  {
+    id: text("id").primaryKey(),
+    actorUserId: text("actor_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    actorEmail: text("actor_email"),
+    actorRole: text("actor_role").$type<InternalRole>().notNull(),
+    action: text("action").notNull(),
+    targetType: text("target_type").notNull(),
+    targetId: text("target_id"),
+    summary: text("summary").notNull(),
+    metadataJson: text("metadata_json"),
+    ipAddress: text("ip_address"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("internal_audit_logs_created_idx").on(t.createdAt),
+    index("internal_audit_logs_actor_idx").on(t.actorUserId),
+    index("internal_audit_logs_action_idx").on(t.action),
+  ]
+);
+
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 export type Invoice = typeof invoices.$inferSelect;
@@ -316,3 +379,6 @@ export type Opportunity = typeof opportunities.$inferSelect;
 export type Submission = typeof submissions.$inferSelect;
 export type Proposal = typeof proposals.$inferSelect;
 export type AgentApiKey = typeof agentApiKeys.$inferSelect;
+export type InternalMember = typeof internalMembers.$inferSelect;
+export type NewInternalMember = typeof internalMembers.$inferInsert;
+export type InternalAuditLog = typeof internalAuditLogs.$inferSelect;

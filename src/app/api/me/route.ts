@@ -4,6 +4,7 @@ import {
   getOrCreateAuthenticatedUser,
   serializePublicUser,
 } from "@/lib/auth";
+import { resolveInternalAccess } from "@/lib/internal-auth";
 import { resolvePostAuthRoute } from "@/lib/onboarding-schema";
 
 export async function GET(request: Request) {
@@ -11,12 +12,16 @@ export async function GET(request: Request) {
     const user = await getOrCreateAuthenticatedUser(request, {
       forceWalletSync: true,
     });
+    const internalPrincipal = await resolveInternalAccess(user).catch(() => null);
     const { searchParams } = new URL(request.url);
     const returnTo = searchParams.get("returnTo");
 
     return NextResponse.json(
       {
-        user: serializePublicUser(user),
+        user: {
+          ...serializePublicUser(user),
+          internalRole: internalPrincipal?.role ?? null,
+        },
         redirectTo: resolvePostAuthRoute(user.onboardingCompleted, returnTo),
       },
       { headers: { "Cache-Control": "no-store" } }
