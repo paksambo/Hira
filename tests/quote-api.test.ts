@@ -14,7 +14,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/db", () => ({
-  getDb: mocks.getDb,
+  withRlsContext: async (
+    _ctx: unknown,
+    cb: (tx: unknown) => Promise<unknown>
+  ) => cb(mocks.getDb()),
 }));
 
 vi.mock("@/lib/sanctions", () => ({
@@ -296,7 +299,7 @@ describe("Quote API strict guardrail order (T-13)", () => {
       createdAt: new Date(Date.now() - 20 * 60_000),
     };
 
-    const batchMock = vi.fn(async () => [[staleAttemptRow], [milestoneRow]]);
+    const updateWhereMock = vi.fn(async () => []);
     mocks.getDb.mockReturnValue({
       select: () => ({
         from: (table: unknown) => {
@@ -319,10 +322,9 @@ describe("Quote API strict guardrail order (T-13)", () => {
       }),
       update: () => ({
         set: () => ({
-          where: () => ({}),
+          where: updateWhereMock,
         }),
       }),
-      batch: batchMock,
     });
 
     const res = await POST(
@@ -339,6 +341,6 @@ describe("Quote API strict guardrail order (T-13)", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(batchMock).toHaveBeenCalledTimes(1);
+    expect(updateWhereMock).toHaveBeenCalledTimes(2);
   });
 });

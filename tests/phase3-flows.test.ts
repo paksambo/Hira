@@ -60,8 +60,8 @@ let activeStore: {
   paymentAttempts: Row[];
 };
 
-vi.mock("@/db", () => ({
-  getDb: () => ({
+vi.mock("@/db", () => {
+  const mockDb = () => ({
     select: () => ({
       from: (table: unknown) => {
         const list =
@@ -97,8 +97,14 @@ vi.mock("@/db", () => ({
         }),
       }),
     }),
-  }),
-}));
+  });
+  return {
+    withRlsContext: async (
+      _ctx: unknown,
+      cb: (tx: unknown) => Promise<unknown>
+    ) => cb(mockDb()),
+  };
+});
 
 describe("formatWalletError (Task 3.1)", () => {
   it("maps wallet user rejection cleanly by context", () => {

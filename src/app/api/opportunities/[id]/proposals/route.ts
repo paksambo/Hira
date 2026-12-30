@@ -4,8 +4,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isSupportedChainId } from "@/config/chains";
 import { SUPPORTED_TOKEN_SYMBOLS } from "@/config/tokens";
-import { getDb } from "@/db";
-import { opportunities, proposals, users } from "@/db/schema";
+import { isSameWalletAsOpportunityCreatorRls, withRlsContext } from "@/db";
+import { opportunities, proposals } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
 import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { verifySafeUrl } from "@/lib/url-safety";
@@ -74,17 +74,48 @@ export async function POST(request: Request, context: RouteContext) {
       return rateLimitResponse(oppRate);
     }
 
-    const db = getDb();
+    const precheck = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        const [oppRow] = await tx
+          .select()
+          .from(opportunities)
+          .where(eq(opportunities.id, id))
+          .limit(1);
 
-    const [opp] = await db
-      .select()
-      .from(opportunities)
-      .where(eq(opportunities.id, id))
-      .limit(1);
+        if (!oppRow) {
+          return { kind: "not_found" as const };
+        }
 
-    if (!opp) {
+        const sameWallet =
+          oppRow.creatorId && oppRow.creatorId !== user.id && user.walletAddress
+            ? await isSameWalletAsOpportunityCreatorRls(tx, oppRow.id)
+            : false;
+
+        const existingRows = await tx
+          .select({ id: proposals.id })
+          .from(proposals)
+          .where(
+            and(
+              eq(proposals.opportunityId, oppRow.id),
+              eq(proposals.talentId, user.id)
+            )
+          )
+          .limit(1);
+
+        return {
+          kind: "ok" as const,
+          opp: oppRow,
+          sameWallet,
+          hasExisting: existingRows.length > 0,
+        };
+      }
+    );
+
+    if (precheck.kind === "not_found") {
       return NextResponse.json({ error: "Opportunity not found." }, { status: 404 });
     }
+    const { opp, sameWallet, hasExisting } = precheck;
     if (opp.origin !== "NATIVE" || opp.jobType !== "CONTRACT") {
       return NextResponse.json(
         { error: "Proposals are only supported on native contract postings." },
@@ -97,21 +128,11 @@ export async function POST(request: Request, context: RouteContext) {
         { status: 409 }
       );
     }
-    if (opp.creatorId && user.walletAddress) {
-      const [creator] = await db
-        .select({ walletAddress: users.walletAddress })
-        .from(users)
-        .where(eq(users.id, opp.creatorId))
-        .limit(1);
-      if (
-        creator?.walletAddress &&
-        creator.walletAddress.toLowerCase() === user.walletAddress.toLowerCase()
-      ) {
-        return NextResponse.json(
-          { error: "You cannot submit a proposal to a contract created by your own wallet." },
-          { status: 409 }
-        );
-      }
+    if (sameWallet) {
+      return NextResponse.json(
+        { error: "You cannot submit a proposal to a contract created by your own wallet." },
+        { status: 409 }
+      );
     }
     if (opp.status !== "ACTIVE") {
       return NextResponse.json(
@@ -136,15 +157,7 @@ export async function POST(request: Request, context: RouteContext) {
     inFlightProposals.add(lockKey);
     inFlightKey = lockKey;
 
-    const existingProposals = await db
-      .select({ id: proposals.id })
-      .from(proposals)
-      .where(
-        and(eq(proposals.opportunityId, opp.id), eq(proposals.talentId, user.id))
-      )
-      .limit(1);
-
-    if (existingProposals.length > 0) {
+    if (hasExisting) {
       return NextResponse.json(
         { error: "You have already submitted a proposal to this contract." },
         { status: 409 }
@@ -208,47 +221,53 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     // Re-check duplicate right before insert after async verifySafeUrl, plus DB unique index fallback.
-    const latestExisting = await db
-      .select({ id: proposals.id })
-      .from(proposals)
-      .where(
-        and(eq(proposals.opportunityId, opp.id), eq(proposals.talentId, user.id))
-      )
-      .limit(1);
+    const insertResult = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        const latestExisting = await tx
+          .select({ id: proposals.id })
+          .from(proposals)
+          .where(
+            and(eq(proposals.opportunityId, opp.id), eq(proposals.talentId, user.id))
+          )
+          .limit(1);
 
-    if (latestExisting.length > 0) {
+        if (latestExisting.length > 0) {
+          return { duplicate: true as const };
+        }
+
+        try {
+          const [created] = await tx
+            .insert(proposals)
+            .values({
+              id: nanoid(),
+              opportunityId: opp.id,
+              talentId: user.id,
+              pitch: parsed.data.pitch,
+              portfolioUrl: portfolioCheck.normalizedUrl!,
+              proposedBudgetUnits: budgetRes.units.toString(),
+              status: "PENDING",
+              invoiceId: null,
+            })
+            .returning();
+          return { duplicate: false as const, created };
+        } catch (insertError) {
+          if (isUniqueViolationError(insertError)) {
+            return { duplicate: true as const };
+          }
+          throw insertError;
+        }
+      }
+    );
+
+    if (insertResult.duplicate) {
       return NextResponse.json(
         { error: "You have already submitted a proposal to this contract." },
         { status: 409 }
       );
     }
 
-    let created: typeof proposals.$inferSelect | undefined;
-    try {
-      [created] = await db
-        .insert(proposals)
-        .values({
-          id: nanoid(),
-          opportunityId: opp.id,
-          talentId: user.id,
-          pitch: parsed.data.pitch,
-          portfolioUrl: portfolioCheck.normalizedUrl,
-          proposedBudgetUnits: budgetRes.units.toString(),
-          status: "PENDING",
-          invoiceId: null,
-        })
-        .returning();
-    } catch (insertError) {
-      if (isUniqueViolationError(insertError)) {
-        return NextResponse.json(
-          { error: "You have already submitted a proposal to this contract." },
-          { status: 409 }
-        );
-      }
-      throw insertError;
-    }
-
-    return NextResponse.json({ proposal: created }, { status: 201 });
+    return NextResponse.json({ proposal: insertResult.created }, { status: 201 });
   } catch (error) {
     return handleOpportunityApiError(error, "Unable to submit proposal.");
   } finally {

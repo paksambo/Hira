@@ -6,7 +6,7 @@ import { createConfig, WagmiProvider } from "@privy-io/wagmi";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
 import { http } from "viem";
-import { arbitrum, base, bsc, mainnet, polygon } from "viem/chains";
+import { arbitrum, base, baseSepolia, bsc, mainnet, polygon } from "viem/chains";
 import {
   PrivyConfiguredContext,
   PrivySessionContext,
@@ -14,14 +14,19 @@ import {
   WalletAuthStatusContext,
 } from "@/components/providers/privy-context";
 
+const ENABLE_TESTNETS = process.env.NEXT_PUBLIC_ENABLE_TESTNETS === "true";
+
 const wagmiConfig = createConfig({
-  chains: [mainnet, arbitrum, bsc, base, polygon],
+  chains: ENABLE_TESTNETS
+    ? [mainnet, arbitrum, bsc, base, polygon, baseSepolia]
+    : [mainnet, arbitrum, bsc, base, polygon],
   transports: {
     [mainnet.id]: http(),
     [arbitrum.id]: http(),
     [bsc.id]: http(),
     [base.id]: http(),
     [polygon.id]: http(),
+    [baseSepolia.id]: http(),
   },
 });
 
@@ -87,8 +92,10 @@ export default function WalletAuthProvider({
           appId={privyAppId}
           config={{
             loginMethods: ["wallet", "google", "email"],
-            defaultChain: base,
-            supportedChains: [mainnet, arbitrum, bsc, base, polygon],
+            defaultChain: ENABLE_TESTNETS ? baseSepolia : base,
+            supportedChains: ENABLE_TESTNETS
+              ? [mainnet, arbitrum, bsc, base, polygon, baseSepolia]
+              : [mainnet, arbitrum, bsc, base, polygon],
             embeddedWallets: {
               ethereum: {
                 createOnLogin: "users-without-wallets",

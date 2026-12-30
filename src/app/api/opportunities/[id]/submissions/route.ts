@@ -2,8 +2,12 @@ import { eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getDb } from "@/db";
-import { opportunities, submissions, users } from "@/db/schema";
+import {
+  countOpportunitySubmissionsRls,
+  isSameWalletAsOpportunityCreatorRls,
+  withRlsContext,
+} from "@/db";
+import { opportunities, submissions } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
 import {
   buildSubmissionMasterAad,
@@ -68,17 +72,44 @@ export async function POST(request: Request, context: RouteContext) {
       return rateLimitResponse(bountyRate);
     }
 
-    const db = getDb();
+    const precheck = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        const [oppRow] = await tx
+          .select()
+          .from(opportunities)
+          .where(eq(opportunities.id, id))
+          .limit(1);
 
-    const [opp] = await db
-      .select()
-      .from(opportunities)
-      .where(eq(opportunities.id, id))
-      .limit(1);
+        if (!oppRow) {
+          return { kind: "not_found" as const };
+        }
 
-    if (!opp) {
+        const sameWallet =
+          oppRow.creatorId && oppRow.creatorId !== user.id && user.walletAddress
+            ? await isSameWalletAsOpportunityCreatorRls(tx, oppRow.id)
+            : false;
+
+        const totalCount = await countOpportunitySubmissionsRls(tx, oppRow.id);
+        const userRows = await tx
+          .select({ id: submissions.id })
+          .from(submissions)
+          .where(eq(submissions.opportunityId, oppRow.id));
+
+        return {
+          kind: "ok" as const,
+          opp: oppRow,
+          sameWallet,
+          totalCount,
+          userCount: userRows.length,
+        };
+      }
+    );
+
+    if (precheck.kind === "not_found") {
       return NextResponse.json({ error: "Opportunity not found." }, { status: 404 });
     }
+    const { opp, sameWallet, totalCount, userCount } = precheck;
     if (opp.origin !== "NATIVE" || opp.jobType !== "BOUNTY") {
       return NextResponse.json(
         { error: "Submissions are only supported on native bounty postings." },
@@ -91,21 +122,11 @@ export async function POST(request: Request, context: RouteContext) {
         { status: 409 }
       );
     }
-    if (opp.creatorId && user.walletAddress) {
-      const [creator] = await db
-        .select({ walletAddress: users.walletAddress })
-        .from(users)
-        .where(eq(users.id, opp.creatorId))
-        .limit(1);
-      if (
-        creator?.walletAddress &&
-        creator.walletAddress.toLowerCase() === user.walletAddress.toLowerCase()
-      ) {
-        return NextResponse.json(
-          { error: "You cannot submit work to a bounty created by your own wallet." },
-          { status: 409 }
-        );
-      }
+    if (sameWallet) {
+      return NextResponse.json(
+        { error: "You cannot submit work to a bounty created by your own wallet." },
+        { status: 409 }
+      );
     }
     if (opp.status !== "ACTIVE") {
       return NextResponse.json(
@@ -130,12 +151,7 @@ export async function POST(request: Request, context: RouteContext) {
     inFlightSubmissions.add(lockKey);
     inFlightKey = lockKey;
 
-    const existingBountySubmissions = await db
-      .select({ id: submissions.id, talentId: submissions.talentId })
-      .from(submissions)
-      .where(eq(submissions.opportunityId, opp.id));
-
-    if (existingBountySubmissions.length >= MAX_SUBMISSIONS_PER_BOUNTY) {
+    if (totalCount >= MAX_SUBMISSIONS_PER_BOUNTY) {
       return NextResponse.json(
         {
           error: `This bounty has reached the maximum of ${MAX_SUBMISSIONS_PER_BOUNTY} submissions.`,
@@ -144,11 +160,7 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
-    const existingUserCount = existingBountySubmissions.filter(
-      (row) => row.talentId === user.id
-    ).length;
-
-    if (existingUserCount >= MAX_SUBMISSIONS_PER_USER_PER_BOUNTY) {
+    if (userCount >= MAX_SUBMISSIONS_PER_USER_PER_BOUNTY) {
       return NextResponse.json(
         {
           error: `You have reached the maximum of ${MAX_SUBMISSIONS_PER_USER_PER_BOUNTY} submissions for this bounty.`,
@@ -243,63 +255,67 @@ export async function POST(request: Request, context: RouteContext) {
       `${normalizedPreviewUrl}|${masterCheck.normalizedUrl}|${user.walletAddress.toLowerCase()}|${createdAt.toISOString()}`
     );
 
-    // Re-verify per-bounty and per-user quotas after async URL verification to narrow TOCTOU windows.
-    const latestBountySubmissions = await db
-      .select({ id: submissions.id, talentId: submissions.talentId })
-      .from(submissions)
-      .where(eq(submissions.opportunityId, opp.id));
+    // Re-verify per-bounty and per-user quotas after async URL verification inside an RLS transaction.
+    const insertResult = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        const latestTotalCount = await countOpportunitySubmissionsRls(tx, opp.id);
+        if (latestTotalCount >= MAX_SUBMISSIONS_PER_BOUNTY) {
+          return {
+            kind: "error" as const,
+            error: `This bounty has reached the maximum of ${MAX_SUBMISSIONS_PER_BOUNTY} submissions.`,
+          };
+        }
 
-    if (latestBountySubmissions.length >= MAX_SUBMISSIONS_PER_BOUNTY) {
-      return NextResponse.json(
-        {
-          error: `This bounty has reached the maximum of ${MAX_SUBMISSIONS_PER_BOUNTY} submissions.`,
-        },
-        { status: 409 }
-      );
+        const latestUserRows = await tx
+          .select({ id: submissions.id })
+          .from(submissions)
+          .where(eq(submissions.opportunityId, opp.id));
+
+        if (latestUserRows.length >= MAX_SUBMISSIONS_PER_USER_PER_BOUNTY) {
+          return {
+            kind: "error" as const,
+            error: `You have reached the maximum of ${MAX_SUBMISSIONS_PER_USER_PER_BOUNTY} submissions for this bounty.`,
+          };
+        }
+
+        const [created] = await tx
+          .insert(submissions)
+          .values({
+            id: submissionId,
+            opportunityId: opp.id,
+            talentId: user.id,
+            previewUrl: normalizedPreviewUrl,
+            previewSummary: previewSummary || null,
+            masterCiphertext: encrypted.ciphertext,
+            masterIv: encrypted.iv,
+            masterAuthTag: encrypted.authTag,
+            proofSha256,
+            status: "SUBMITTED",
+            invoiceId: null,
+            createdAt,
+          })
+          .returning({
+            id: submissions.id,
+            opportunityId: submissions.opportunityId,
+            talentId: submissions.talentId,
+            previewUrl: submissions.previewUrl,
+            previewSummary: submissions.previewSummary,
+            proofSha256: submissions.proofSha256,
+            status: submissions.status,
+            invoiceId: submissions.invoiceId,
+            createdAt: submissions.createdAt,
+          });
+
+        return { kind: "ok" as const, created };
+      }
+    );
+
+    if (insertResult.kind === "error") {
+      return NextResponse.json({ error: insertResult.error }, { status: 409 });
     }
 
-    const latestUserCount = latestBountySubmissions.filter(
-      (row) => row.talentId === user.id
-    ).length;
-
-    if (latestUserCount >= MAX_SUBMISSIONS_PER_USER_PER_BOUNTY) {
-      return NextResponse.json(
-        {
-          error: `You have reached the maximum of ${MAX_SUBMISSIONS_PER_USER_PER_BOUNTY} submissions for this bounty.`,
-        },
-        { status: 409 }
-      );
-    }
-
-    const [created] = await db
-      .insert(submissions)
-      .values({
-        id: submissionId,
-        opportunityId: opp.id,
-        talentId: user.id,
-        previewUrl: normalizedPreviewUrl,
-        previewSummary: previewSummary || null,
-        masterCiphertext: encrypted.ciphertext,
-        masterIv: encrypted.iv,
-        masterAuthTag: encrypted.authTag,
-        proofSha256,
-        status: "SUBMITTED",
-        invoiceId: null,
-        createdAt,
-      })
-      .returning({
-        id: submissions.id,
-        opportunityId: submissions.opportunityId,
-        talentId: submissions.talentId,
-        previewUrl: submissions.previewUrl,
-        previewSummary: submissions.previewSummary,
-        proofSha256: submissions.proofSha256,
-        status: submissions.status,
-        invoiceId: submissions.invoiceId,
-        createdAt: submissions.createdAt,
-      });
-
-    return NextResponse.json({ submission: created }, { status: 201 });
+    return NextResponse.json({ submission: insertResult.created }, { status: 201 });
   } catch (error) {
     return handleOpportunityApiError(error, "Unable to submit bounty entry.");
   } finally {

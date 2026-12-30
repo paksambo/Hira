@@ -1,4 +1,9 @@
-import { isSupportedChainId, type SupportedChainId } from "./chains";
+import {
+  isSupportedChainId,
+  isSupportedEscrowChainId,
+  type EscrowChainId,
+  type SupportedChainId,
+} from "./chains";
 
 export const SUPPORTED_TOKEN_SYMBOLS = ["USDC", "USDT", "DAI", "IDRX"] as const;
 
@@ -7,6 +12,15 @@ export type PeggedCurrency = "USD" | "IDR";
 
 export interface TokenConfig {
   readonly chainId: SupportedChainId;
+  readonly symbol: SupportedTokenSymbol;
+  readonly name: string;
+  readonly address: `0x${string}`;
+  readonly decimals: number;
+  readonly peggedCurrency: PeggedCurrency;
+}
+
+export interface EscrowTokenConfig {
+  readonly chainId: EscrowChainId;
   readonly symbol: SupportedTokenSymbol;
   readonly name: string;
   readonly address: `0x${string}`;
@@ -170,6 +184,18 @@ export const WHITELISTED_TOKENS: readonly TokenConfig[] = [
   },
 ];
 
+export const TESTNET_WHITELISTED_TOKENS: readonly EscrowTokenConfig[] = [
+  // Base Sepolia (84532) — Official Circle Testnet USDC
+  {
+    chainId: 84532,
+    symbol: "USDC",
+    name: "USD Coin (Base Sepolia)",
+    address: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    decimals: 6,
+    peggedCurrency: "USD",
+  },
+];
+
 const TOKEN_BY_KEY = new Map<string, TokenConfig>(
   WHITELISTED_TOKENS.map((t) => [`${t.chainId}:${t.address.toLowerCase()}`, t])
 );
@@ -178,9 +204,32 @@ const TOKEN_BY_SYMBOL = new Map<string, TokenConfig>(
   WHITELISTED_TOKENS.map((t) => [`${t.chainId}:${t.symbol}`, t])
 );
 
+const ESCROW_TOKEN_BY_KEY = new Map<string, EscrowTokenConfig>(
+  [...WHITELISTED_TOKENS, ...TESTNET_WHITELISTED_TOKENS].map((t) => [
+    `${t.chainId}:${t.address.toLowerCase()}`,
+    t,
+  ])
+);
+
+const ESCROW_TOKEN_BY_SYMBOL = new Map<string, EscrowTokenConfig>(
+  [...WHITELISTED_TOKENS, ...TESTNET_WHITELISTED_TOKENS].map((t) => [
+    `${t.chainId}:${t.symbol}`,
+    t,
+  ])
+);
+
 export function getTokensForChain(chainId: number): readonly TokenConfig[] {
   if (!isSupportedChainId(chainId)) return [];
   return WHITELISTED_TOKENS.filter((t) => t.chainId === chainId);
+}
+
+export function getEscrowTokensForChain(
+  chainId: number
+): readonly EscrowTokenConfig[] {
+  if (!isSupportedEscrowChainId(chainId)) return [];
+  return [...WHITELISTED_TOKENS, ...TESTNET_WHITELISTED_TOKENS].filter(
+    (t) => t.chainId === chainId
+  );
 }
 
 export function getTokenByAddress(
@@ -191,12 +240,28 @@ export function getTokenByAddress(
   return TOKEN_BY_KEY.get(`${chainId}:${address.toLowerCase()}`);
 }
 
+export function getEscrowTokenByAddress(
+  chainId: number,
+  address: string
+): EscrowTokenConfig | undefined {
+  if (!isSupportedEscrowChainId(chainId)) return undefined;
+  return ESCROW_TOKEN_BY_KEY.get(`${chainId}:${address.toLowerCase()}`);
+}
+
 export function getTokenBySymbol(
   chainId: number,
   symbol: string
 ): TokenConfig | undefined {
   if (!isSupportedChainId(chainId)) return undefined;
   return TOKEN_BY_SYMBOL.get(`${chainId}:${symbol.toUpperCase()}`);
+}
+
+export function getEscrowTokenBySymbol(
+  chainId: number,
+  symbol: string
+): EscrowTokenConfig | undefined {
+  if (!isSupportedEscrowChainId(chainId)) return undefined;
+  return ESCROW_TOKEN_BY_SYMBOL.get(`${chainId}:${symbol.toUpperCase()}`);
 }
 
 export function isWhitelistedToken(chainId: number, address: string): boolean {
@@ -212,7 +277,7 @@ export function isRegionalToken(
   return tokenOrSymbol.peggedCurrency !== "USD";
 }
 
-export function formatTokenOptionLabel(token: TokenConfig): string {
+export function formatTokenOptionLabel(token: EscrowTokenConfig): string {
   if (token.peggedCurrency === "IDR") {
     return `${token.symbol} (IDR - Indonesia)`;
   }

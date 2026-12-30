@@ -1,14 +1,13 @@
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getOptionalUser } from "@/app/api/opportunities/_lib";
 import { isSupportedChainId } from "@/config/chains";
-import { getDb } from "@/db";
+import { getInvoiceCreatorTelegramChatIdRls, withRlsContext } from "@/db";
 import {
   invoices,
   milestones,
   paymentAttempts,
   submissions,
-  users,
   type Milestone,
 } from "@/db/schema";
 import {
@@ -19,6 +18,10 @@ import {
 } from "@/lib/crypto";
 import {
   DIRECT_TRANSFER_TOOL,
+  isDirectSameAssetTransfer,
+  reconcileSettlementFee,
+} from "@/lib/fees";
+import {
   getTransferStatus,
   type TransferStatusResult,
 } from "@/lib/lifi";
@@ -154,45 +157,77 @@ export async function GET(
       return rateLimitResponse(attemptRate);
     }
 
-    const db = getDb();
-    const [attempt] = await db
-      .select()
-      .from(paymentAttempts)
-      .where(eq(paymentAttempts.id, cleanId))
-      .limit(1);
+    const loaded = await withRlsContext(
+      { invoiceSlug: expectedSlug },
+      async (tx) => {
+        const [attemptRow] = await tx
+          .select()
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.id, cleanId))
+          .limit(1);
 
-    if (!attempt) {
+        if (!attemptRow) {
+          return { kind: "attempt_not_found" as const };
+        }
+
+        const [milestoneRow] = await tx
+          .select()
+          .from(milestones)
+          .where(eq(milestones.id, attemptRow.milestoneId))
+          .limit(1);
+
+        if (!milestoneRow) {
+          return { kind: "milestone_not_found" as const };
+        }
+
+        const [invoiceRow] = await tx
+          .select()
+          .from(invoices)
+          .where(eq(invoices.id, milestoneRow.invoiceId))
+          .limit(1);
+
+        if (!invoiceRow) {
+          return { kind: "invoice_not_found" as const };
+        }
+
+        const allMilestones = await tx
+          .select()
+          .from(milestones)
+          .where(eq(milestones.invoiceId, invoiceRow.id))
+          .orderBy(asc(milestones.sequenceOrder));
+
+        return {
+          kind: "ok" as const,
+          attempt: attemptRow,
+          milestone: milestoneRow,
+          invoice: invoiceRow,
+          invoiceMilestones: allMilestones,
+        };
+      }
+    );
+
+    if (loaded.kind === "attempt_not_found") {
       return NextResponse.json(
         { error: "Payment attempt not found." },
         { status: 404, headers: PRIVATE_BEARER_HEADERS }
       );
     }
 
-    const [milestone] = await db
-      .select()
-      .from(milestones)
-      .where(eq(milestones.id, attempt.milestoneId))
-      .limit(1);
-
-    if (!milestone) {
+    if (loaded.kind === "milestone_not_found") {
       return NextResponse.json(
         { error: "Milestone not found." },
         { status: 404, headers: PRIVATE_BEARER_HEADERS }
       );
     }
 
-    const [invoice] = await db
-      .select()
-      .from(invoices)
-      .where(eq(invoices.id, milestone.invoiceId))
-      .limit(1);
-
-    if (!invoice) {
+    if (loaded.kind === "invoice_not_found") {
       return NextResponse.json(
         { error: "Invoice not found." },
         { status: 404, headers: PRIVATE_BEARER_HEADERS }
       );
     }
+
+    const { attempt, milestone, invoice, invoiceMilestones } = loaded;
 
     if (expectedSlug !== invoice.slug) {
       return NextResponse.json(
@@ -235,21 +270,24 @@ export async function GET(
                   viewerWallet === attempt.senderAddress.toLowerCase())))
         );
 
-    const invoiceMilestones = await db
-      .select()
-      .from(milestones)
-      .where(eq(milestones.invoiceId, invoice.id))
-      .orderBy(asc(milestones.sequenceOrder));
-
     const nextMilestoneRow = invoiceMilestones.find(
       (m) => m.sequenceOrder === milestone.sequenceOrder + 1
     );
 
     // Short-circuit if already settled to keep polling strictly idempotent.
     if (attempt.status === "COMPLETED") {
+      const settledFee = reconcileSettlementFee({
+        sourceChainId: attempt.sourceChainId,
+        sourceTokenAddress: attempt.sourceTokenAddress,
+        targetChainId: invoice.targetChainId,
+        targetTokenAddress: invoice.targetTokenAddress,
+        recordedSourceAmountUnits: attempt.sourceAmountUnits,
+        recordedPlatformFeeBps: attempt.platformFeeBps,
+      });
       return NextResponse.json(
         {
           attempt,
+          fee: settledFee,
           milestone: sanitizeMilestoneResponse(
             milestone,
             allowHandoverDecryption
@@ -270,6 +308,93 @@ export async function GET(
       );
     }
 
+    // Short-circuit already-terminal FAILED/REFUNDED attempts so stale polls
+    // never clobber a newer active PROCESSING attempt on the same milestone.
+    if (attempt.status === "FAILED" || attempt.status === "REFUNDED") {
+      return NextResponse.json(
+        {
+          attempt,
+          milestone: sanitizeMilestoneResponse(
+            milestone,
+            allowHandoverDecryption
+          ),
+          invoice: sanitizeInvoiceResponse(invoice),
+          nextMilestone: nextMilestoneRow
+            ? sanitizeMilestoneResponse(
+                nextMilestoneRow,
+                allowHandoverDecryption
+              )
+            : null,
+          lifi: {
+            status: attempt.status,
+            message: attempt.failureReason ?? undefined,
+          },
+        },
+        { headers: PRIVATE_BEARER_HEADERS }
+      );
+    }
+
+    // Prevent double-settlement or unauthorized unlock if milestone is already
+    // COMPLETED (by another attempt) or still LOCKED (previous stage unpaid).
+    if (milestone.status === "COMPLETED" || milestone.status === "LOCKED") {
+      const reason =
+        milestone.status === "COMPLETED"
+          ? "Milestone was already settled by another payment."
+          : "Previous milestone must be completed before settling this milestone.";
+      const code =
+        milestone.status === "COMPLETED"
+          ? "MILESTONE_ALREADY_COMPLETED"
+          : "MILESTONE_LOCKED";
+      const nowGuard = new Date();
+      const [failedDuplicate] = await withRlsContext(
+        {
+          invoiceSlug: invoice.slug,
+          accessMode: "checkout_settlement",
+        },
+        async (tx) =>
+          tx
+            .update(paymentAttempts)
+            .set({
+              status: "FAILED",
+              failureReason: reason,
+              updatedAt: nowGuard,
+            })
+            .where(
+              and(
+                eq(paymentAttempts.id, attempt.id),
+                inArray(paymentAttempts.status, ["SUBMITTED", "BRIDGING"])
+              )
+            )
+            .returning()
+      );
+      return NextResponse.json(
+        {
+          attempt: failedDuplicate ?? {
+            ...attempt,
+            status: "FAILED" as const,
+            failureReason: reason,
+          },
+          milestone: sanitizeMilestoneResponse(
+            milestone,
+            allowHandoverDecryption
+          ),
+          invoice: sanitizeInvoiceResponse(invoice),
+          nextMilestone: nextMilestoneRow
+            ? sanitizeMilestoneResponse(
+                nextMilestoneRow,
+                allowHandoverDecryption
+              )
+            : null,
+          lifi: {
+            status: "FAILED" as const,
+            message: reason,
+          },
+          verificationError: code,
+        },
+        { headers: PRIVATE_BEARER_HEADERS }
+      );
+    }
+
     if (
       !isSupportedChainId(attempt.sourceChainId) ||
       !isSupportedChainId(invoice.targetChainId)
@@ -280,11 +405,12 @@ export async function GET(
       );
     }
 
-    const isDirectTransfer =
-      attempt.lifiTool === DIRECT_TRANSFER_TOOL ||
-      (attempt.sourceChainId === invoice.targetChainId &&
-        attempt.sourceTokenAddress.toLowerCase() ===
-          invoice.targetTokenAddress.toLowerCase());
+    const isDirectTransfer = isDirectSameAssetTransfer({
+      sourceChainId: attempt.sourceChainId,
+      sourceTokenAddress: attempt.sourceTokenAddress,
+      targetChainId: invoice.targetChainId,
+      targetTokenAddress: invoice.targetTokenAddress,
+    });
 
     let lifiStatus: TransferStatusResult;
     if (isDirectTransfer) {
@@ -372,32 +498,47 @@ export async function GET(
       lifiPayload: TransferStatusResult,
       verificationError?: string
     ) {
-      const [updatedAttempts, updatedMilestones] = await db.batch([
-        db
-          .update(paymentAttempts)
-          .set({
-            status: terminalStatus,
-            failureReason: reason,
-            updatedAt: now,
-          })
-          .where(
-            and(
-              eq(paymentAttempts.id, currentAttempt.id),
-              ne(paymentAttempts.status, "COMPLETED")
+      const { updatedAttempts, updatedMilestones } = await withRlsContext(
+        {
+          invoiceSlug: currentInvoice.slug,
+          accessMode: "checkout_settlement",
+        },
+        async (tx) => {
+          const attemptsOut = await tx
+            .update(paymentAttempts)
+            .set({
+              status: terminalStatus,
+              failureReason: reason,
+              updatedAt: now,
+            })
+            .where(
+              and(
+                eq(paymentAttempts.id, currentAttempt.id),
+                inArray(paymentAttempts.status, ["SUBMITTED", "BRIDGING"])
+              )
             )
-          )
-          .returning(),
-        db
-          .update(milestones)
-          .set({ status: "AWAITING_PAYMENT" })
-          .where(
-            and(
-              eq(milestones.id, currentMilestone.id),
-              ne(milestones.status, "COMPLETED")
-            )
-          )
-          .returning(),
-      ]);
+            .returning();
+
+          const milestonesOut =
+            attemptsOut.length > 0
+              ? await tx
+                  .update(milestones)
+                  .set({ status: "AWAITING_PAYMENT" })
+                  .where(
+                    and(
+                      eq(milestones.id, currentMilestone.id),
+                      eq(milestones.status, "PROCESSING")
+                    )
+                  )
+                  .returning()
+              : [];
+
+          return {
+            updatedAttempts: attemptsOut,
+            updatedMilestones: milestonesOut,
+          };
+        }
+      );
 
       const recoveredMilestone: Milestone = updatedMilestones[0] ?? {
         ...currentMilestone,
@@ -472,19 +613,28 @@ export async function GET(
         );
       }
 
-      const [updatedAttempt] = await db
-        .update(paymentAttempts)
-        .set({
-          status: lifiStatus.status,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(paymentAttempts.id, attempt.id),
-            ne(paymentAttempts.status, "COMPLETED")
-          )
-        )
-        .returning();
+      const updatedAttempt = await withRlsContext(
+        {
+          invoiceSlug: invoice.slug,
+          accessMode: "checkout_settlement",
+        },
+        async (tx) => {
+          const [row] = await tx
+            .update(paymentAttempts)
+            .set({
+              status: lifiStatus.status as "SUBMITTED" | "BRIDGING",
+              updatedAt: now,
+            })
+            .where(
+              and(
+                eq(paymentAttempts.id, attempt.id),
+                ne(paymentAttempts.status, "COMPLETED")
+              )
+            )
+            .returning();
+          return row;
+        }
+      );
 
       return NextResponse.json(
         {
@@ -561,46 +711,77 @@ export async function GET(
     }
 
     const verifiedDestTxHash = settlementVerification.destTxHash;
+    const reconciledFee = reconcileSettlementFee({
+      sourceChainId: attempt.sourceChainId,
+      sourceTokenAddress: attempt.sourceTokenAddress,
+      targetChainId: invoice.targetChainId,
+      targetTokenAddress: invoice.targetTokenAddress,
+      recordedSourceAmountUnits: attempt.sourceAmountUnits,
+      recordedPlatformFeeBps: attempt.platformFeeBps,
+      settledSourceAmountUnits:
+        settlementVerification.settledSourceAmountUnits,
+      feeCosts: lifiStatus.feeCosts,
+    });
 
-    // Atomic settlement inside a single Neon HTTP transaction (db.batch) with
-    // WHERE status != 'COMPLETED' guards so parallel polls never double-settle.
-    const [
-      settledAttempts,
-      settledMilestones,
-      advancedOrCompletedRows,
-      updatedInvoiceOrSubmissionRows,
-    ] = await db.batch(
-      nextMilestoneRow
-        ? [
-            db
-              .update(paymentAttempts)
-              .set({
-                status: "COMPLETED",
-                destTxHash: verifiedDestTxHash ?? attempt.destTxHash ?? null,
-                failureReason: null,
-                updatedAt: now,
-              })
-              .where(
-                and(
-                  eq(paymentAttempts.id, attempt.id),
-                  ne(paymentAttempts.status, "COMPLETED")
-                )
-              )
-              .returning(),
-            db
-              .update(milestones)
-              .set({
-                status: "COMPLETED",
-                unlockedAt: milestone.unlockedAt ?? now,
-              })
-              .where(
-                and(
-                  eq(milestones.id, milestone.id),
-                  ne(milestones.status, "COMPLETED")
-                )
-              )
-              .returning(),
-            db
+    // Atomic settlement inside a single RLS transaction with strict state guards
+    // so parallel polls never double-settle and locked/unverified milestones never unlock.
+    const settlement = await withRlsContext(
+      {
+        invoiceSlug: invoice.slug,
+        accessMode: "checkout_settlement",
+      },
+      async (tx) => {
+        const settledMilestones = await tx
+          .update(milestones)
+          .set({
+            status: "COMPLETED",
+            unlockedAt: milestone.unlockedAt ?? now,
+          })
+          .where(
+            and(
+              eq(milestones.id, milestone.id),
+              eq(milestones.status, "PROCESSING")
+            )
+          )
+          .returning();
+
+        if (settledMilestones.length === 0) {
+          return {
+            settledAttempts: [] as Array<typeof paymentAttempts.$inferSelect>,
+            settledMilestones,
+            advancedMilestone: undefined as Milestone | undefined,
+            updatedInvoice: undefined as typeof invoice | undefined,
+            wonTransition: false,
+            creatorTelegramChatId: null as string | null,
+          };
+        }
+
+        const settledAttempts = await tx
+          .update(paymentAttempts)
+          .set({
+            status: "COMPLETED",
+            destTxHash: verifiedDestTxHash ?? attempt.destTxHash ?? null,
+            platformFeeBps: reconciledFee.feeBps,
+            ...(reconciledFee.isDirectTransfer
+              ? { lifiTool: DIRECT_TRANSFER_TOOL }
+              : {}),
+            failureReason: null,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(paymentAttempts.id, attempt.id),
+              inArray(paymentAttempts.status, ["SUBMITTED", "BRIDGING"])
+            )
+          )
+          .returning();
+
+        let advancedMilestone: Milestone | undefined;
+        let updatedInvoice: typeof invoice | undefined;
+
+        if (settledAttempts.length > 0) {
+          if (nextMilestoneRow) {
+            const [unlockedNext] = await tx
               .update(milestones)
               .set({ status: "AWAITING_PAYMENT" })
               .where(
@@ -609,8 +790,10 @@ export async function GET(
                   eq(milestones.status, "LOCKED")
                 )
               )
-              .returning(),
-            db
+              .returning();
+            advancedMilestone = unlockedNext;
+
+            const [inProgressInvoice] = await tx
               .update(invoices)
               .set({ status: "IN_PROGRESS" })
               .where(
@@ -619,38 +802,10 @@ export async function GET(
                   ne(invoices.status, "COMPLETED")
                 )
               )
-              .returning(),
-          ]
-        : [
-            db
-              .update(paymentAttempts)
-              .set({
-                status: "COMPLETED",
-                destTxHash: verifiedDestTxHash ?? attempt.destTxHash ?? null,
-                failureReason: null,
-                updatedAt: now,
-              })
-              .where(
-                and(
-                  eq(paymentAttempts.id, attempt.id),
-                  ne(paymentAttempts.status, "COMPLETED")
-                )
-              )
-              .returning(),
-            db
-              .update(milestones)
-              .set({
-                status: "COMPLETED",
-                unlockedAt: milestone.unlockedAt ?? now,
-              })
-              .where(
-                and(
-                  eq(milestones.id, milestone.id),
-                  ne(milestones.status, "COMPLETED")
-                )
-              )
-              .returning(),
-            db
+              .returning();
+            updatedInvoice = inProgressInvoice;
+          } else {
+            const [completedInvoice] = await tx
               .update(invoices)
               .set({ status: "COMPLETED" })
               .where(
@@ -659,8 +814,10 @@ export async function GET(
                   ne(invoices.status, "COMPLETED")
                 )
               )
-              .returning(),
-            db
+              .returning();
+            updatedInvoice = completedInvoice;
+
+            await tx
               .update(submissions)
               .set({ status: "PAID" })
               .where(
@@ -669,57 +826,66 @@ export async function GET(
                   ne(submissions.status, "PAID")
                 )
               )
-              .returning(),
-          ]
+              .returning();
+          }
+        }
+
+        const wonTransition = settledAttempts.length > 0;
+        const creatorTelegramChatId = wonTransition
+          ? await getInvoiceCreatorTelegramChatIdRls(tx, invoice.id).catch(
+              () => null
+            )
+          : null;
+
+        return {
+          settledAttempts,
+          settledMilestones,
+          advancedMilestone,
+          updatedInvoice,
+          wonTransition,
+          creatorTelegramChatId,
+        };
+      }
     );
 
-    const wonTransition = settledAttempts.length > 0;
-
-    if (wonTransition) {
+    if (settlement.wonTransition && settlement.creatorTelegramChatId) {
       try {
-        const [creator] = await db
-          .select({ telegramChatId: users.telegramChatId })
-          .from(users)
-          .where(eq(users.id, invoice.creatorId))
-          .limit(1);
-
-        if (creator?.telegramChatId) {
-          const formattedAmount = formatTokenAmount(
-            milestone.amountUnits,
-            invoice.targetTokenDecimals,
-            2
-          );
-          await sendTelegramMessage(
-            creator.telegramChatId,
-            `Payment settled on Hira: ${formattedAmount} ${invoice.targetTokenSymbol} for "${invoice.title}" (${milestone.title}).`
-          );
-        }
+        const formattedAmount = formatTokenAmount(
+          milestone.amountUnits,
+          invoice.targetTokenDecimals,
+          2
+        );
+        await sendTelegramMessage(
+          settlement.creatorTelegramChatId,
+          `Payment settled on Hira: ${formattedAmount} ${invoice.targetTokenSymbol} for "${invoice.title}" (${milestone.title}).`
+        );
       } catch {
         // Notification errors must not roll back or fail an already settled payment.
       }
     }
 
-    const finalAttempt = settledAttempts[0] ?? {
+    const finalAttempt = settlement.settledAttempts[0] ?? {
       ...attempt,
       status: "COMPLETED" as const,
+      platformFeeBps: reconciledFee.feeBps,
       destTxHash: verifiedDestTxHash ?? attempt.destTxHash,
     };
-    const finalMilestone = settledMilestones[0] ?? {
+    const finalMilestone = settlement.settledMilestones[0] ?? {
       ...milestone,
       status: "COMPLETED" as const,
       unlockedAt: milestone.unlockedAt ?? now,
     };
     const finalInvoice = nextMilestoneRow
-      ? ((updatedInvoiceOrSubmissionRows[0] as typeof invoice | undefined) ?? {
+      ? (settlement.updatedInvoice ?? {
           ...invoice,
           status: "IN_PROGRESS" as const,
         })
-      : ((advancedOrCompletedRows[0] as typeof invoice | undefined) ?? {
+      : (settlement.updatedInvoice ?? {
           ...invoice,
           status: "COMPLETED" as const,
         });
     const finalNextMilestone = nextMilestoneRow
-      ? ((advancedOrCompletedRows[0] as Milestone | undefined) ?? {
+      ? (settlement.advancedMilestone ?? {
           ...nextMilestoneRow,
           status: "AWAITING_PAYMENT" as const,
         })
@@ -728,6 +894,7 @@ export async function GET(
     return NextResponse.json(
       {
         attempt: finalAttempt,
+        fee: reconciledFee,
         milestone: sanitizeMilestoneResponse(
           finalMilestone,
           allowHandoverDecryption

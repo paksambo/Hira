@@ -6,10 +6,14 @@ import { z } from "zod";
 import { getOptionalUser } from "@/app/api/opportunities/_lib";
 import { isSupportedChainId } from "@/config/chains";
 import { getTokenByAddress } from "@/config/tokens";
-import { getDb } from "@/db";
+import { withRlsContext } from "@/db";
 import { invoices, milestones, paymentAttempts } from "@/db/schema";
 import { tryCreateHandoverProofToken } from "@/lib/crypto";
-import { HIRA_PLATFORM_FEE_BPS } from "@/lib/lifi";
+import {
+  calculatePaymentFee,
+  DIRECT_TRANSFER_TOOL,
+  isAllowedPlatformFeeBps,
+} from "@/lib/fees";
 import { scaleTokenUnits, toBigIntUnits } from "@/lib/money";
 import {
   checkDistributedRateLimit,
@@ -43,6 +47,14 @@ const trackPaymentSchema = z.object({
     .refine((v) => isAddress(v), "Invalid source token address."),
   sourceAmountUnits: z.string().trim().min(1),
   minAmountOutUnits: z.string().trim().min(1),
+  platformFeeBps: z
+    .number()
+    .int()
+    .refine(
+      (v) => isAllowedPlatformFeeBps(v),
+      "Invalid platform fee basis points."
+    )
+    .optional(),
   lifiTool: z.string().trim().max(120).optional(),
   sourceTxHash: z
     .string()
@@ -183,32 +195,62 @@ export async function POST(request: Request) {
       );
     }
 
-    const db = getDb();
     const normalizedSender = body.senderAddress.toLowerCase();
 
-    // Load milestone & invoice and verify invoiceSlug BEFORE any attempt lookup or mutation.
-    const [milestone] = await db
-      .select()
-      .from(milestones)
-      .where(eq(milestones.id, body.milestoneId))
-      .limit(1);
+    // Load milestone, invoice, and sender/slug-scoped existing attempt under RLS.
+    const precheck = await withRlsContext(
+      {
+        invoiceSlug: body.invoiceSlug,
+        walletAddress: normalizedSender,
+      },
+      async (tx) => {
+        const [ms] = await tx
+          .select()
+          .from(milestones)
+          .where(eq(milestones.id, body.milestoneId))
+          .limit(1);
 
-    if (!milestone) {
+        if (!ms) {
+          return { kind: "milestone_not_found" as const };
+        }
+
+        const [inv] = await tx
+          .select()
+          .from(invoices)
+          .where(eq(invoices.id, ms.invoiceId))
+          .limit(1);
+
+        if (!inv) {
+          return { kind: "invoice_not_found" as const };
+        }
+
+        const [existingAttempt] = await tx
+          .select()
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.sourceTxHash, normalizedTxHash))
+          .limit(1);
+
+        return {
+          kind: "ok" as const,
+          milestone: ms,
+          invoice: inv,
+          existing: existingAttempt,
+        };
+      }
+    );
+
+    if (precheck.kind === "milestone_not_found") {
       return NextResponse.json(
         { error: "Milestone not found." },
         { status: 404 }
       );
     }
 
-    const [invoice] = await db
-      .select()
-      .from(invoices)
-      .where(eq(invoices.id, milestone.invoiceId))
-      .limit(1);
-
-    if (!invoice) {
+    if (precheck.kind === "invoice_not_found") {
       return NextResponse.json({ error: "Invoice not found." }, { status: 404 });
     }
+
+    const { milestone, invoice, existing } = precheck;
 
     if (body.invoiceSlug !== invoice.slug) {
       return NextResponse.json(
@@ -216,13 +258,6 @@ export async function POST(request: Request) {
         { status: 404 }
       );
     }
-
-    // Idempotent lookup by sourceTxHash after verifying invoiceSlug & sender ownership.
-    const [existing] = await db
-      .select()
-      .from(paymentAttempts)
-      .where(eq(paymentAttempts.sourceTxHash, normalizedTxHash))
-      .limit(1);
 
     let reclaimFailedAttemptId: string | null = null;
     if (existing) {
@@ -243,9 +278,18 @@ export async function POST(request: Request) {
           senderAddress: existing.senderAddress,
           sourceTxHash: existing.sourceTxHash,
         });
+        const existingFee = calculatePaymentFee({
+          sourceChainId: existing.sourceChainId,
+          sourceTokenAddress: existing.sourceTokenAddress,
+          targetChainId: invoice.targetChainId,
+          targetTokenAddress: invoice.targetTokenAddress,
+          sourceAmountUnits: existing.sourceAmountUnits,
+          quotedFeeBps: existing.platformFeeBps,
+        });
         return NextResponse.json(
           {
             attempt: existing,
+            fee: existingFee,
             idempotent: true,
             ...(handoverProof ? { handoverProof } : {}),
           },
@@ -390,192 +434,195 @@ export async function POST(request: Request) {
       );
     }
 
-    const previousMilestoneStatus = milestone.status;
-    const claimedMilestones = await db
-      .update(milestones)
-      .set({ status: "PROCESSING" })
-      .where(
-        and(
-          eq(milestones.id, milestone.id),
-          inArray(milestones.status, ["AWAITING_PAYMENT", "FAILED"])
-        )
-      )
-      .returning({ id: milestones.id });
-
-    if (claimedMilestones.length === 0) {
-      return NextResponse.json(
-        {
-          error: "A payment attempt is already being verified for this milestone.",
-          code: "MILESTONE_PROCESSING",
-        },
-        { status: 409 }
-      );
-    }
-
-    const releaseMilestoneLock = async () => {
-      await db
-        .update(milestones)
-        .set({ status: previousMilestoneStatus })
-        .where(
-          and(
-            eq(milestones.id, milestone.id),
-            eq(milestones.status, "PROCESSING")
-          )
-        )
-        .catch(() => undefined);
-    };
-
-    const isDirectTransfer =
-      body.sourceChainId === invoice.targetChainId &&
-      sourceToken.address.toLowerCase() ===
-        invoice.targetTokenAddress.toLowerCase();
-    const effectivePlatformFeeBps = isDirectTransfer ? 0 : HIRA_PLATFORM_FEE_BPS;
-
+    const feeSummary = calculatePaymentFee({
+      sourceChainId: body.sourceChainId,
+      sourceTokenAddress: sourceToken.address,
+      targetChainId: invoice.targetChainId,
+      targetTokenAddress: invoice.targetTokenAddress,
+      sourceAmountUnits,
+      quotedFeeBps: body.platformFeeBps,
+    });
+    const effectivePlatformFeeBps = feeSummary.feeBps;
+    const normalizedLifiTool = feeSummary.isDirectTransfer
+      ? DIRECT_TRANSFER_TOOL
+      : body.lifiTool &&
+          body.lifiTool.toLowerCase() !== DIRECT_TRANSFER_TOOL
+        ? body.lifiTool
+        : null;
     const now = new Date();
-    if (reclaimFailedAttemptId) {
-      let reclaimedAttempts: Array<typeof paymentAttempts.$inferSelect>;
-      try {
-        reclaimedAttempts = await db
-          .update(paymentAttempts)
-          .set({
-            milestoneId: milestone.id,
-            senderAddress: normalizedSender,
-            sourceChainId: body.sourceChainId,
-            sourceTokenAddress: sourceToken.address,
-            sourceAmountUnits: sourceAmountUnits.toString(),
-            minAmountOutUnits: minAmountOutUnits.toString(),
-            platformFeeBps: effectivePlatformFeeBps,
-            lifiTool: body.lifiTool ?? null,
-            destTxHash: null,
-            status: "SUBMITTED",
-            failureReason: null,
-            createdAt: now,
-            updatedAt: now,
-          })
-          .where(
-            and(
-              eq(paymentAttempts.id, reclaimFailedAttemptId),
-              eq(paymentAttempts.status, "FAILED")
-            )
-          )
-          .returning();
-      } catch (err) {
-        await releaseMilestoneLock();
-        throw err;
-      }
-
-      const reclaimed = reclaimedAttempts[0];
-      if (reclaimed) {
-        const handoverProof = tryCreateHandoverProofToken({
-          slug: invoice.slug,
-          milestoneId: milestone.id,
-          senderAddress: reclaimed.senderAddress,
-          sourceTxHash: reclaimed.sourceTxHash,
-        });
-        return NextResponse.json(
-          {
-            attempt: reclaimed,
-            idempotent: false,
-            recovered: true,
-            ...(handoverProof ? { handoverProof } : {}),
-          },
-          { status: 201 }
-        );
-      }
-
-      await releaseMilestoneLock();
-      return NextResponse.json(
-        {
-          error: "Transaction hash is already linked to a different milestone.",
-          code: "TX_HASH_CONFLICT",
-        },
-        { status: 409 }
-      );
-    }
-
     const newAttemptId = nanoid();
-    let insertedAttempts: Array<typeof paymentAttempts.$inferSelect>;
+
+    class TrackRollbackSignal extends Error {
+      readonly status: number;
+      readonly payload: Record<string, unknown>;
+
+      constructor(status: number, payload: Record<string, unknown>) {
+        super("TrackRollbackSignal");
+        this.status = status;
+        this.payload = payload;
+      }
+    }
+
+    let writeResult:
+      | {
+          kind: "created";
+          attempt: typeof paymentAttempts.$inferSelect;
+          recovered?: boolean;
+        }
+      | undefined;
+
     try {
-      insertedAttempts = await db
-        .insert(paymentAttempts)
-        .values({
-          id: newAttemptId,
-          milestoneId: milestone.id,
-          senderAddress: normalizedSender,
-          sourceChainId: body.sourceChainId,
-          sourceTokenAddress: sourceToken.address,
-          sourceAmountUnits: sourceAmountUnits.toString(),
-          minAmountOutUnits: minAmountOutUnits.toString(),
-          platformFeeBps: effectivePlatformFeeBps,
-          lifiTool: body.lifiTool ?? null,
-          sourceTxHash: normalizedTxHash,
-          status: "SUBMITTED",
-        })
-        .onConflictDoNothing({ target: paymentAttempts.sourceTxHash })
-        .returning();
+      writeResult = await withRlsContext(
+        {
+          invoiceSlug: invoice.slug,
+          walletAddress: normalizedSender,
+          accessMode: "checkout_settlement",
+        },
+        async (tx) => {
+          const claimedMilestones = await tx
+            .update(milestones)
+            .set({ status: "PROCESSING" })
+            .where(
+              and(
+                eq(milestones.id, milestone.id),
+                inArray(milestones.status, ["AWAITING_PAYMENT", "FAILED"])
+              )
+            )
+            .returning({ id: milestones.id });
+
+          if (claimedMilestones.length === 0) {
+            throw new TrackRollbackSignal(409, {
+              error:
+                "A payment attempt is already being verified for this milestone.",
+              code: "MILESTONE_PROCESSING",
+            });
+          }
+
+          if (reclaimFailedAttemptId) {
+            const reclaimedAttempts = await tx
+              .update(paymentAttempts)
+              .set({
+                milestoneId: milestone.id,
+                senderAddress: normalizedSender,
+                sourceChainId: body.sourceChainId,
+                sourceTokenAddress: sourceToken.address,
+                sourceAmountUnits: sourceAmountUnits.toString(),
+                minAmountOutUnits: minAmountOutUnits.toString(),
+                platformFeeBps: effectivePlatformFeeBps,
+                lifiTool: normalizedLifiTool,
+                destTxHash: null,
+                status: "SUBMITTED",
+                failureReason: null,
+                createdAt: now,
+                updatedAt: now,
+              })
+              .where(
+                and(
+                  eq(paymentAttempts.id, reclaimFailedAttemptId),
+                  eq(paymentAttempts.status, "FAILED")
+                )
+              )
+              .returning();
+
+            const reclaimed = reclaimedAttempts[0];
+            if (reclaimed) {
+              return { kind: "created" as const, attempt: reclaimed, recovered: true };
+            }
+
+            throw new TrackRollbackSignal(409, {
+              error:
+                "Transaction hash is already linked to a different milestone.",
+              code: "TX_HASH_CONFLICT",
+            });
+          }
+
+          const insertedAttempts = await tx
+            .insert(paymentAttempts)
+            .values({
+              id: newAttemptId,
+              milestoneId: milestone.id,
+              senderAddress: normalizedSender,
+              sourceChainId: body.sourceChainId,
+              sourceTokenAddress: sourceToken.address,
+              sourceAmountUnits: sourceAmountUnits.toString(),
+              minAmountOutUnits: minAmountOutUnits.toString(),
+              platformFeeBps: effectivePlatformFeeBps,
+              lifiTool: normalizedLifiTool,
+              sourceTxHash: normalizedTxHash,
+              status: "SUBMITTED",
+            })
+            .onConflictDoNothing({ target: paymentAttempts.sourceTxHash })
+            .returning();
+
+          const created = insertedAttempts[0];
+          if (created) {
+            return { kind: "created" as const, attempt: created };
+          }
+
+          // Concurrent request (or another invoice/sender) already owns sourceTxHash.
+          // Roll back our PROCESSING claim cleanly via TrackRollbackSignal.
+          const [raced] = await tx
+            .select()
+            .from(paymentAttempts)
+            .where(eq(paymentAttempts.sourceTxHash, normalizedTxHash))
+            .limit(1);
+
+          if (
+            !raced ||
+            raced.milestoneId !== body.milestoneId ||
+            raced.senderAddress.toLowerCase() !== normalizedSender
+          ) {
+            throw new TrackRollbackSignal(409, {
+              error:
+                "Transaction hash is already linked to a different milestone.",
+              code: "TX_HASH_CONFLICT",
+            });
+          }
+
+          const handoverProof = tryCreateHandoverProofToken({
+            slug: invoice.slug,
+            milestoneId: milestone.id,
+            senderAddress: raced.senderAddress,
+            sourceTxHash: raced.sourceTxHash,
+          });
+          const racedFee = calculatePaymentFee({
+            sourceChainId: raced.sourceChainId,
+            sourceTokenAddress: raced.sourceTokenAddress,
+            targetChainId: invoice.targetChainId,
+            targetTokenAddress: invoice.targetTokenAddress,
+            sourceAmountUnits: raced.sourceAmountUnits,
+            quotedFeeBps: raced.platformFeeBps,
+          });
+          throw new TrackRollbackSignal(200, {
+            attempt: raced,
+            fee: racedFee,
+            idempotent: true,
+            ...(handoverProof ? { handoverProof } : {}),
+          });
+        }
+      );
     } catch (err) {
-      await releaseMilestoneLock();
+      if (err instanceof TrackRollbackSignal) {
+        return NextResponse.json(err.payload, { status: err.status });
+      }
       throw err;
-    }
-
-    const created = insertedAttempts[0];
-    if (created) {
-      const handoverProof = tryCreateHandoverProofToken({
-        slug: invoice.slug,
-        milestoneId: milestone.id,
-        senderAddress: created.senderAddress,
-        sourceTxHash: created.sourceTxHash,
-      });
-      return NextResponse.json(
-        {
-          attempt: created,
-          idempotent: false,
-          ...(handoverProof ? { handoverProof } : {}),
-        },
-        { status: 201 }
-      );
-    }
-
-    // Concurrent request inserted the same sourceTxHash first; release our PROCESSING claim.
-    await releaseMilestoneLock();
-    const [raced] = await db
-      .select()
-      .from(paymentAttempts)
-      .where(eq(paymentAttempts.sourceTxHash, normalizedTxHash))
-      .limit(1);
-
-    if (!raced) {
-      return NextResponse.json(
-        { error: "Failed to record payment attempt." },
-        { status: 500 }
-      );
-    }
-    if (
-      raced.milestoneId !== body.milestoneId ||
-      raced.senderAddress.toLowerCase() !== normalizedSender
-    ) {
-      return NextResponse.json(
-        {
-          error: "Transaction hash is already linked to a different milestone.",
-          code: "TX_HASH_CONFLICT",
-        },
-        { status: 409 }
-      );
     }
 
     const handoverProof = tryCreateHandoverProofToken({
       slug: invoice.slug,
       milestoneId: milestone.id,
-      senderAddress: raced.senderAddress,
-      sourceTxHash: raced.sourceTxHash,
+      senderAddress: writeResult.attempt.senderAddress,
+      sourceTxHash: writeResult.attempt.sourceTxHash,
     });
     return NextResponse.json(
       {
-        attempt: raced,
-        idempotent: true,
+        attempt: writeResult.attempt,
+        fee: feeSummary,
+        idempotent: false,
+        ...(writeResult.recovered ? { recovered: true } : {}),
         ...(handoverProof ? { handoverProof } : {}),
       },
-      { status: 200 }
+      { status: 201 }
     );
   } catch {
     return NextResponse.json(

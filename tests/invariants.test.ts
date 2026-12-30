@@ -59,7 +59,7 @@ describe("Constitutional security & copy invariants (T-21)", () => {
     }
   });
 
-  it("contains zero prohibited Web3/crypto/escrow jargon or em dashes in UI files", () => {
+  it("contains zero prohibited Web3/crypto jargon or em dashes in UI files", () => {
     const uiFiles = srcFiles.filter(
       (f) => f.includes(`${path.sep}app${path.sep}`) || f.includes(`${path.sep}components${path.sep}`)
     );
@@ -79,7 +79,7 @@ describe("Constitutional security & copy invariants (T-21)", () => {
         ) {
           continue;
         }
-        expect(line, `${file}: ${line}`).not.toMatch(/\b(web3|crypto|wagmi|escrow)\b/i);
+        expect(line, `${file}: ${line}`).not.toMatch(/\b(web3|crypto|wagmi)\b/i);
         expect(line, `${file}: ${line}`).not.toContain("—");
       }
     }

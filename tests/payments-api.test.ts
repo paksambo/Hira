@@ -281,7 +281,52 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/db", () => ({
-  getDb: mocks.getDb,
+  withRlsContext: async (
+    _ctx: unknown,
+    cb: (tx: unknown) => Promise<unknown>
+  ) => {
+    const db = mocks.getDb();
+    const store = db?.store;
+    const snapshot = store
+      ? {
+          users: store.users.map((r: Row) => ({ ...r })),
+          invoices: store.invoices.map((r: Row) => ({ ...r })),
+          milestones: store.milestones.map((r: Row) => ({ ...r })),
+          paymentAttempts: store.paymentAttempts.map((r: Row) => ({ ...r })),
+          submissions: store.submissions.map((r: Row) => ({ ...r })),
+        }
+      : null;
+    try {
+      return await cb(db);
+    } catch (err) {
+      if (store && snapshot) {
+        store.users.splice(0, store.users.length, ...snapshot.users);
+        store.invoices.splice(0, store.invoices.length, ...snapshot.invoices);
+        store.milestones.splice(0, store.milestones.length, ...snapshot.milestones);
+        store.paymentAttempts.splice(
+          0,
+          store.paymentAttempts.length,
+          ...snapshot.paymentAttempts
+        );
+        store.submissions.splice(
+          0,
+          store.submissions.length,
+          ...snapshot.submissions
+        );
+      }
+      throw err;
+    }
+  },
+  getInvoiceCreatorTelegramChatIdRls: async (
+    tx: { store?: { users?: Row[]; invoices?: Row[] } },
+    invoiceId: string
+  ) => {
+    const inv = tx?.store?.invoices?.find((i) => i.id === invoiceId);
+    const creator = inv
+      ? tx?.store?.users?.find((u) => u.id === inv.creatorId)
+      : tx?.store?.users?.[0];
+    return (creator?.telegramChatId as string | null) ?? null;
+  },
 }));
 
 vi.mock("@/lib/rpc", () => ({

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { getDb } from "@/db";
+import { withRlsContext } from "@/db";
 import { invoices, milestones, paymentAttempts } from "@/db/schema";
 import { renderReceiptPdfBuffer } from "@/lib/pdf-receipt";
 import {
@@ -58,27 +58,43 @@ export async function GET(
   }
 
   try {
-    const db = getDb();
+    const loaded = await withRlsContext(
+      { invoiceSlug: expectedSlug },
+      async (tx) => {
+        const rows = await tx
+          .select({
+            attempt: paymentAttempts,
+            milestone: milestones,
+            invoice: invoices,
+          })
+          .from(paymentAttempts)
+          .innerJoin(milestones, eq(paymentAttempts.milestoneId, milestones.id))
+          .innerJoin(invoices, eq(milestones.invoiceId, invoices.id))
+          .where(eq(paymentAttempts.id, cleanAttemptId))
+          .limit(1);
 
-    const rows = await db
-      .select({
-        attempt: paymentAttempts,
-        milestone: milestones,
-        invoice: invoices,
-      })
-      .from(paymentAttempts)
-      .innerJoin(milestones, eq(paymentAttempts.milestoneId, milestones.id))
-      .innerJoin(invoices, eq(milestones.invoiceId, invoices.id))
-      .where(eq(paymentAttempts.id, cleanAttemptId))
-      .limit(1);
+        const rec = rows[0];
+        if (!rec) {
+          return null;
+        }
 
-    const record = rows[0];
-    if (!record) {
+        const msRows = await tx
+          .select({ id: milestones.id })
+          .from(milestones)
+          .where(eq(milestones.invoiceId, rec.invoice.id));
+
+        return { record: rec, invoiceMilestones: msRows };
+      }
+    );
+
+    if (!loaded) {
       return NextResponse.json(
         { error: "Payment attempt not found." },
         { status: 404, headers: PRIVATE_RECEIPT_HEADERS }
       );
     }
+
+    const { record, invoiceMilestones } = loaded;
 
     if (expectedSlug !== record.invoice.slug) {
       return NextResponse.json(
@@ -97,11 +113,6 @@ export async function GET(
         { status: 409, headers: PRIVATE_RECEIPT_HEADERS }
       );
     }
-
-    const invoiceMilestones = await db
-      .select({ id: milestones.id })
-      .from(milestones)
-      .where(eq(milestones.invoiceId, record.invoice.id));
 
     const pdfBuffer = await renderReceiptPdfBuffer({
       attemptId: record.attempt.id,

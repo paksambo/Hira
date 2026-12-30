@@ -349,7 +349,167 @@ function createMockDb() {
 }
 
 vi.mock("@/db", () => ({
-  getDb: () => createMockDb(),
+  withRlsContext: async (
+    _ctx: unknown,
+    cb: (tx: unknown) => Promise<unknown>
+  ) => cb(createMockDb()),
+  queryHirerReputationRls: async (_tx: unknown, creatorIds: readonly string[]) =>
+    creatorIds.map((cid) => {
+      const totalBounties = state.opportunities.filter(
+        (o) =>
+          o.creatorId === cid && o.origin === "NATIVE" && o.jobType === "BOUNTY"
+      ).length;
+      const paidOppIds = new Set(
+        state.submissions
+          .filter((s) => {
+            const opp = state.opportunities.find((o) => o.id === s.opportunityId);
+            if (!opp || opp.creatorId !== cid || s.status !== "PAID") return false;
+            if (s.talentId === opp.creatorId) return false;
+            const creator = state.users.find((u) => u.id === opp.creatorId);
+            const inv = state.invoices.find((i) => i.id === s.invoiceId);
+            if (
+              inv &&
+              creator &&
+              String(inv.recipientAddress ?? "").toLowerCase() ===
+                creator.walletAddress.toLowerCase()
+            ) {
+              return false;
+            }
+            return true;
+          })
+          .map((s) => s.opportunityId)
+      );
+      return {
+        creatorId: cid,
+        totalBounties,
+        paidCount: paidOppIds.size,
+      };
+    }),
+  listOpportunitySubmissionsRls: async (_tx: unknown, opportunityId: string) => {
+    const opp = state.opportunities.find((o) => o.id === opportunityId);
+    if (!opp || opp.jobType !== "BOUNTY") return [];
+    const viewerId = state.activeUser?.id ?? null;
+    const isCreator = Boolean(viewerId && opp.creatorId === viewerId);
+    return state.submissions
+      .filter((s) => s.opportunityId === opportunityId)
+      .map((s) => {
+        const talent = state.users.find((u) => u.id === s.talentId);
+        const inv = state.invoices.find((i) => i.id === s.invoiceId);
+        const canSeePrivate = Boolean(
+          isCreator || (viewerId && s.talentId === viewerId)
+        );
+        return {
+          id: s.id,
+          opportunityId: s.opportunityId,
+          talentId: s.talentId,
+          talentName: talent?.displayName ?? null,
+          talentWalletAddress: canSeePrivate
+            ? (talent?.walletAddress ?? null)
+            : null,
+          previewUrl: s.previewUrl,
+          previewSummary: s.previewSummary ?? null,
+          proofSha256: s.proofSha256,
+          status: s.status,
+          invoiceId: canSeePrivate ? (s.invoiceId ?? null) : null,
+          invoiceSlug: canSeePrivate ? ((inv?.slug as string) ?? null) : null,
+          createdAt: (s.createdAt as Date) ?? new Date(),
+        };
+      });
+  },
+  countOpportunitySubmissionsRls: async (_tx: unknown, opportunityId: string) =>
+    state.submissions.filter((s) => s.opportunityId === opportunityId).length,
+  countOpportunityProposalsRls: async (_tx: unknown, opportunityId: string) =>
+    state.proposals.filter((p) => p.opportunityId === opportunityId).length,
+  listOpportunityProposalsRls: async (_tx: unknown, opportunityId: string) => {
+    const opp = state.opportunities.find((o) => o.id === opportunityId);
+    const viewerId = state.activeUser?.id ?? null;
+    if (!opp || !viewerId) return [];
+    const isCreator = opp.creatorId === viewerId;
+    const creator = state.users.find((u) => u.id === opp.creatorId);
+    return state.proposals
+      .filter(
+        (p) =>
+          p.opportunityId === opportunityId &&
+          (isCreator || p.talentId === viewerId)
+      )
+      .map((p) => {
+        const talent = state.users.find((u) => u.id === p.talentId);
+        const inv = state.invoices.find((i) => i.id === p.invoiceId);
+        const isHired = p.status === "HIRED";
+        return {
+          id: p.id,
+          opportunityId: p.opportunityId,
+          talentId: p.talentId,
+          talentName: talent?.displayName ?? null,
+          talentWalletAddress: talent?.walletAddress ?? "",
+          talentEmail: isHired && isCreator ? (talent?.email ?? null) : null,
+          talentTelegram:
+            isHired && isCreator ? (talent?.telegramHandle ?? null) : null,
+          creatorDisplayName:
+            isHired && p.talentId === viewerId
+              ? (creator?.displayName ?? null)
+              : null,
+          creatorEmail:
+            isHired && p.talentId === viewerId ? (creator?.email ?? null) : null,
+          creatorTelegram:
+            isHired && p.talentId === viewerId
+              ? (creator?.telegramHandle ?? null)
+              : null,
+          creatorWalletAddress:
+            isHired && p.talentId === viewerId
+              ? (creator?.walletAddress ?? null)
+              : null,
+          pitch: p.pitch,
+          portfolioUrl: p.portfolioUrl,
+          proposedBudgetUnits: p.proposedBudgetUnits,
+          status: p.status,
+          invoiceId: p.invoiceId ?? null,
+          invoiceSlug: (inv?.slug as string) ?? null,
+          createdAt: (p.createdAt as Date) ?? new Date(),
+        };
+      });
+  },
+  getCounterpartyPayoutProfileRls: async (
+    _tx: unknown,
+    opportunityId: string,
+    talentId: string
+  ) => {
+    const opp = state.opportunities.find((o) => o.id === opportunityId);
+    if (!opp || !state.activeUser || opp.creatorId !== state.activeUser.id) {
+      return null;
+    }
+    const talent = state.users.find((u) => u.id === talentId);
+    if (!talent) return null;
+    const hasProposal = state.proposals.some(
+      (p) => p.opportunityId === opportunityId && p.talentId === talentId
+    );
+    const hasSubmission = state.submissions.some(
+      (s) => s.opportunityId === opportunityId && s.talentId === talentId
+    );
+    if (!hasProposal && !hasSubmission) return null;
+    return {
+      id: talent.id,
+      displayName: talent.displayName,
+      walletAddress: talent.walletAddress,
+      defaultPayoutChainId: talent.defaultPayoutChainId,
+      defaultPayoutToken: talent.defaultPayoutToken,
+      email: hasProposal ? talent.email : null,
+      telegramHandle: hasProposal ? talent.telegramHandle : null,
+    };
+  },
+  isSameWalletAsOpportunityCreatorRls: async (
+    _tx: unknown,
+    opportunityId: string
+  ) => {
+    const opp = state.opportunities.find((o) => o.id === opportunityId);
+    const viewerWallet = state.activeUser?.walletAddress?.toLowerCase();
+    if (!opp || !opp.creatorId || !viewerWallet) return false;
+    const creator = state.users.find((u) => u.id === opp.creatorId);
+    return Boolean(
+      creator?.walletAddress &&
+        creator.walletAddress.toLowerCase() === viewerWallet
+    );
+  },
 }));
 
 vi.mock("@/lib/auth", () => {

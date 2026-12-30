@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isSupportedChainId } from "@/config/chains";
 import { SUPPORTED_TOKEN_SYMBOLS } from "@/config/tokens";
-import { getDb } from "@/db";
+import { withRlsContext } from "@/db";
 import { opportunities } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
 import { toBigIntUnits } from "@/lib/money";
@@ -44,13 +44,17 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     const { id } = await context.params;
-    const db = getDb();
-
-    const [opp] = await db
-      .select()
-      .from(opportunities)
-      .where(eq(opportunities.id, id))
-      .limit(1);
+    const opp = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(opportunities)
+          .where(eq(opportunities.id, id))
+          .limit(1);
+        return row;
+      }
+    );
 
     if (!opp) {
       return NextResponse.json({ error: "Opportunity not found." }, { status: 404 });
@@ -157,13 +161,18 @@ export async function POST(request: Request, context: RouteContext) {
 
     const verifiedAt = proof.verified ? new Date() : null;
 
-    await db
-      .update(opportunities)
-      .set({
-        fundsVerified: proof.verified,
-        fundsVerifiedAt: verifiedAt,
-      })
-      .where(eq(opportunities.id, opp.id));
+    await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        await tx
+          .update(opportunities)
+          .set({
+            fundsVerified: proof.verified,
+            fundsVerifiedAt: verifiedAt,
+          })
+          .where(eq(opportunities.id, opp.id));
+      }
+    );
 
     return NextResponse.json(
       {

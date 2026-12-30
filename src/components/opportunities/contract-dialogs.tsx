@@ -9,15 +9,22 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  CHAIN_LIST,
-  isSupportedChainId,
-  type SupportedChainId,
+  getEscrowChainList,
+  isSupportedEscrowChainId,
+  isTestnetsEnabled,
+  type EscrowChainId,
 } from "@/config/chains";
 import {
+  ESCROW_DEFAULT_MAX_REVISIONS,
+  ESCROW_DEFAULT_REVIEW_WINDOW_SECONDS,
+} from "@/config/escrow-contracts";
+import {
+  getEscrowTokensForChain,
   getTokensForChain,
   isRegionalToken,
   type SupportedTokenSymbol,
 } from "@/config/tokens";
+import type { EscrowFundingMode } from "@/db/schema";
 import { useIdrxRate } from "@/hooks/use-idrx-rate";
 import { formatUsdApproxFromIdrxInput } from "@/lib/fx-format";
 import { formatCurrencyDisplay, parseTokenAmount } from "@/lib/money";
@@ -55,8 +62,7 @@ export function ProposalSubmitDialog({
   const [pitch, setPitch] = useState("");
   const [portfolioUrl, setPortfolioUrl] = useState("");
   const [proposedBudgetAmount, setProposedBudgetAmount] = useState("");
-  const [proposalChainId, setProposalChainId] =
-    useState<SupportedChainId>(8453);
+  const [proposalChainId, setProposalChainId] = useState<EscrowChainId>(8453);
   const [proposalTokenSymbol, setProposalTokenSymbol] =
     useState<SupportedTokenSymbol>("USDC");
   const [proposalError, setProposalError] = useState<string | null>(null);
@@ -71,7 +77,7 @@ export function ProposalSubmitDialog({
     if (!open) return;
     if (
       budgetMeta?.budgetChainId &&
-      isSupportedChainId(budgetMeta.budgetChainId)
+      isSupportedEscrowChainId(budgetMeta.budgetChainId)
     ) {
       const matchedChainId = budgetMeta.budgetChainId;
       setProposalChainId(matchedChainId);
@@ -391,7 +397,7 @@ export function ProposalSubmitDialog({
               id="proposal-chain"
               value={proposalChainId}
               onChange={(e) => {
-                const nextChain = Number(e.target.value) as SupportedChainId;
+                const nextChain = Number(e.target.value) as EscrowChainId;
                 setProposalChainId(nextChain);
                 const tokens = getTokensForChain(nextChain);
                 if (!tokens.some((t) => t.symbol === proposalTokenSymbol)) {
@@ -400,7 +406,7 @@ export function ProposalSubmitDialog({
               }}
               className="mt-1.5 min-h-12"
             >
-              {CHAIN_LIST.map((chain) => (
+              {getEscrowChainList().map((chain) => (
                 <option key={chain.id} value={chain.id}>
                   {chain.shortName}
                 </option>
@@ -483,9 +489,17 @@ export function HireMilestonesDialog({
   const router = useRouter();
   const hireErrorRef = useRef<HTMLDivElement>(null);
 
-  const [hireChainId, setHireChainId] = useState<SupportedChainId>(8453);
+  const [hireChainId, setHireChainId] = useState<EscrowChainId>(8453);
   const [hireTokenSymbol, setHireTokenSymbol] =
     useState<SupportedTokenSymbol>("USDC");
+  const [settlementMode, setSettlementMode] = useState<"ESCROW" | "DIRECT_INVOICE">("ESCROW");
+  const [fundingMode, setFundingMode] = useState<EscrowFundingMode>("SEQUENTIAL_PER_MILESTONE");
+  const [reviewWindowSeconds, setReviewWindowSeconds] = useState<number>(
+    ESCROW_DEFAULT_REVIEW_WINDOW_SECONDS
+  );
+  const [maxRevisions, setMaxRevisions] = useState<number>(
+    ESCROW_DEFAULT_MAX_REVISIONS
+  );
   const [hireMilestones, setHireMilestones] = useState<
     OpportunityMilestoneDraft[]
   >([]);
@@ -495,11 +509,13 @@ export function HireMilestonesDialog({
   useEffect(() => {
     if (!proposal) return;
     setHireError(null);
-    const initialChain: SupportedChainId =
-      budgetMeta?.budgetChainId && isSupportedChainId(budgetMeta.budgetChainId)
+    const initialChain: EscrowChainId =
+      budgetMeta?.budgetChainId && isSupportedEscrowChainId(budgetMeta.budgetChainId)
         ? budgetMeta.budgetChainId
-        : 8453;
-    const chainTokens = getTokensForChain(initialChain);
+        : isTestnetsEnabled()
+          ? 84532
+          : 8453;
+    const chainTokens = getEscrowTokensForChain(initialChain);
     const matchedToken = budgetMeta?.budgetTokenSymbol
       ? chainTokens.find((t) => t.symbol === budgetMeta.budgetTokenSymbol)
       : undefined;
@@ -510,12 +526,16 @@ export function HireMilestonesDialog({
 
     setHireChainId(initialChain);
     setHireTokenSymbol(initialTokenSymbol);
+    setSettlementMode("ESCROW");
+    setFundingMode("SEQUENTIAL_PER_MILESTONE");
+    setReviewWindowSeconds(ESCROW_DEFAULT_REVIEW_WINDOW_SECONDS);
+    setMaxRevisions(ESCROW_DEFAULT_MAX_REVISIONS);
     setHireMilestones(
       splitTwoMilestones(proposal.proposedBudgetUnits, initialDecimals)
     );
   }, [proposal, budgetMeta]);
 
-  const hireAvailableTokens = getTokensForChain(hireChainId);
+  const hireAvailableTokens = getEscrowTokensForChain(hireChainId);
 
   async function handleConfirmHire(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -577,6 +597,14 @@ export function HireMilestonesDialog({
         },
         body: JSON.stringify({
           proposalId: proposal.id,
+          settlementMode,
+          ...(settlementMode === "ESCROW"
+            ? {
+                fundingMode,
+                reviewWindowSeconds,
+                maxRevisions,
+              }
+            : {}),
           targetChainId: hireChainId,
           targetTokenSymbol: hireTokenSymbol,
           milestones: hireMilestones.map((m) => ({
@@ -704,6 +732,98 @@ export function HireMilestonesDialog({
       ) : null}
 
       <form onSubmit={handleConfirmHire} noValidate className="mt-5 space-y-4">
+        <div className="rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-canvas)] p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-[var(--hira-ink)]">
+                Settlement protection
+              </p>
+              <p className="text-[11px] text-[var(--hira-ink-muted)]">
+                Lock funds on-chain with review window, revision loop, auto-release, and hybrid dispute resolution.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setSettlementMode("ESCROW")}
+                className={`cursor-pointer rounded-[6px] px-2.5 py-1.5 font-medium ${
+                  settlementMode === "ESCROW"
+                    ? "bg-[var(--hira-cta-bg)] text-[var(--hira-cta-text)]"
+                    : "text-[var(--hira-ink-secondary)]"
+                }`}
+              >
+                Escrow Vault
+              </button>
+              <button
+                type="button"
+                onClick={() => setSettlementMode("DIRECT_INVOICE")}
+                className={`cursor-pointer rounded-[6px] px-2.5 py-1.5 font-medium ${
+                  settlementMode === "DIRECT_INVOICE"
+                    ? "bg-[var(--hira-cta-bg)] text-[var(--hira-cta-text)]"
+                    : "text-[var(--hira-ink-secondary)]"
+                }`}
+              >
+                Direct Invoice
+              </button>
+            </div>
+          </div>
+
+          {settlementMode === "ESCROW" ? (
+            <div className="grid grid-cols-1 gap-2.5 border-t border-[var(--hira-border)] pt-3 sm:grid-cols-3">
+              <div>
+                <label htmlFor="hire-funding-mode" className="block text-[11px] font-medium text-[var(--hira-ink)]">
+                  Funding mode
+                </label>
+                <Select
+                  id="hire-funding-mode"
+                  value={fundingMode}
+                  onChange={(e) => setFundingMode(e.target.value as EscrowFundingMode)}
+                  className="mt-1"
+                >
+                  <option value="SEQUENTIAL_PER_MILESTONE">Per milestone</option>
+                  <option value="UPFRONT_FULL">Upfront full lock</option>
+                </Select>
+              </div>
+              <div>
+                <label htmlFor="hire-review-window" className="block text-[11px] font-medium text-[var(--hira-ink)]">
+                  Review window
+                </label>
+                <Select
+                  id="hire-review-window"
+                  value={reviewWindowSeconds}
+                  onChange={(e) => setReviewWindowSeconds(Number(e.target.value))}
+                  className="mt-1"
+                >
+                  {isTestnetsEnabled() ? (
+                    <option value={300}>5 minutes (Testnet)</option>
+                  ) : null}
+                  <option value={3 * 86_400}>3 days</option>
+                  <option value={7 * 86_400}>7 days (Recommended)</option>
+                  <option value={14 * 86_400}>14 days</option>
+                </Select>
+              </div>
+              <div>
+                <label htmlFor="hire-max-revisions" className="block text-[11px] font-medium text-[var(--hira-ink)]">
+                  Max revisions
+                </label>
+                <Select
+                  id="hire-max-revisions"
+                  value={maxRevisions}
+                  onChange={(e) => setMaxRevisions(Number(e.target.value))}
+                  className="mt-1"
+                >
+                  <option value={1}>1 revision</option>
+                  <option value={2}>2 revisions</option>
+                  <option value={3}>3 revisions</option>
+                </Select>
+              </div>
+              <p className="sm:col-span-3 text-[11px] text-[var(--hira-ink-muted)]">
+                Fees: 0.5% on milestone release · 0% on refund or mutual split · 2% only if escalated to arbiter.
+              </p>
+            </div>
+          ) : null}
+        </div>
+
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label
@@ -717,16 +837,16 @@ export function HireMilestonesDialog({
               autoFocus
               value={hireChainId}
               onChange={(e) => {
-                const nextChain = Number(e.target.value) as SupportedChainId;
+                const nextChain = Number(e.target.value) as EscrowChainId;
                 setHireChainId(nextChain);
-                const tokens = getTokensForChain(nextChain);
+                const tokens = getEscrowTokensForChain(nextChain);
                 if (!tokens.some((t) => t.symbol === hireTokenSymbol)) {
                   setHireTokenSymbol(tokens[0]?.symbol ?? "USDC");
                 }
               }}
               className="mt-1.5"
             >
-              {CHAIN_LIST.map((chain) => (
+              {getEscrowChainList().map((chain) => (
                 <option key={chain.id} value={chain.id}>
                   {chain.name}
                 </option>

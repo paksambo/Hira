@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getDb } from "@/db";
+import { withRlsContext } from "@/db";
 import {
   invoices,
   milestones,
@@ -116,35 +116,51 @@ export async function GET(
       return NextResponse.json({ error: "Invoice not found." }, { status: 404 });
     }
 
-    const db = getDb();
-    const [invoice] = await db
-      .select()
-      .from(invoices)
-      .where(eq(invoices.slug, cleanSlug))
-      .limit(1);
+    const checkoutData = await withRlsContext(
+      { invoiceSlug: cleanSlug },
+      async (tx) => {
+        const [inv] = await tx
+          .select()
+          .from(invoices)
+          .where(eq(invoices.slug, cleanSlug))
+          .limit(1);
 
-    if (!invoice) {
+        if (!inv) {
+          return null;
+        }
+
+        const msRows = await tx
+          .select()
+          .from(milestones)
+          .where(eq(milestones.invoiceId, inv.id))
+          .orderBy(asc(milestones.sequenceOrder));
+
+        const milestoneIds = msRows.map((m) => m.id);
+        const attemptRows =
+          milestoneIds.length > 0
+            ? await tx
+                .select()
+                .from(paymentAttempts)
+                .where(inArray(paymentAttempts.milestoneId, milestoneIds))
+                .orderBy(desc(paymentAttempts.createdAt))
+            : [];
+
+        return {
+          invoice: inv,
+          invoiceMilestones: msRows,
+          attempts: attemptRows,
+        };
+      }
+    );
+
+    if (!checkoutData) {
       return NextResponse.json(
         { error: "Invoice not found." },
         { status: 404, headers: { "Cache-Control": "no-store" } }
       );
     }
 
-    const invoiceMilestones = await db
-      .select()
-      .from(milestones)
-      .where(eq(milestones.invoiceId, invoice.id))
-      .orderBy(asc(milestones.sequenceOrder));
-
-    const milestoneIds = invoiceMilestones.map((m) => m.id);
-    const attempts =
-      milestoneIds.length > 0
-        ? await db
-            .select()
-            .from(paymentAttempts)
-            .where(inArray(paymentAttempts.milestoneId, milestoneIds))
-            .orderBy(desc(paymentAttempts.createdAt))
-        : [];
+    const { invoice, invoiceMilestones, attempts } = checkoutData;
 
     const latestByMilestone = new Map<string, PaymentAttempt>();
     for (const attempt of attempts) {
@@ -293,79 +309,119 @@ export async function PATCH(
       );
     }
 
-    const db = getDb();
-    const [invoice] = await db
-      .select()
-      .from(invoices)
-      .where(eq(invoices.slug, cleanSlug))
-      .limit(1);
+    const cancelResult = await withRlsContext(
+      {
+        userId: user.id,
+        walletAddress: user.walletAddress,
+        invoiceSlug: cleanSlug,
+      },
+      async (tx) => {
+        const [invoice] = await tx
+          .select()
+          .from(invoices)
+          .where(eq(invoices.slug, cleanSlug))
+          .limit(1);
 
-    if (!invoice) {
-      return NextResponse.json({ error: "Invoice not found." }, { status: 404 });
-    }
+        if (!invoice) {
+          return {
+            kind: "error" as const,
+            status: 404,
+            body: { error: "Invoice not found." },
+          };
+        }
 
-    if (invoice.creatorId !== user.id) {
-      return NextResponse.json(
-        { error: "Only the invoice creator can cancel this invoice." },
-        { status: 403 }
-      );
-    }
+        if (invoice.creatorId !== user.id) {
+          return {
+            kind: "error" as const,
+            status: 403,
+            body: { error: "Only the invoice creator can cancel this invoice." },
+          };
+        }
 
-    if (invoice.status === "CANCELLED") {
-      return NextResponse.json({ invoice, alreadyCancelled: true });
-    }
+        if (invoice.status === "CANCELLED") {
+          return {
+            kind: "already" as const,
+            invoice,
+          };
+        }
 
-    if (invoice.status !== "AWAITING_PAYMENT") {
-      return NextResponse.json(
-        {
-          error:
-            "Only unpaid invoices awaiting payment can be cancelled.",
-          code: "CANNOT_CANCEL_STATUS",
-        },
-        { status: 409 }
-      );
-    }
+        if (invoice.status !== "AWAITING_PAYMENT") {
+          return {
+            kind: "error" as const,
+            status: 409,
+            body: {
+              error:
+                "Only unpaid invoices awaiting payment can be cancelled.",
+              code: "CANNOT_CANCEL_STATUS",
+            },
+          };
+        }
 
-    const invoiceMilestones = await db
-      .select({ status: milestones.status })
-      .from(milestones)
-      .where(eq(milestones.invoiceId, invoice.id));
+        const invoiceMilestones = await tx
+          .select({ status: milestones.status })
+          .from(milestones)
+          .where(eq(milestones.invoiceId, invoice.id));
 
-    const hasActiveOrSettledMilestone = invoiceMilestones.some(
-      (m) => m.status === "PROCESSING" || m.status === "COMPLETED"
+        const hasActiveOrSettledMilestone = invoiceMilestones.some(
+          (m) => m.status === "PROCESSING" || m.status === "COMPLETED"
+        );
+        if (hasActiveOrSettledMilestone) {
+          return {
+            kind: "error" as const,
+            status: 409,
+            body: {
+              error:
+                "Cannot cancel an invoice that already has a processing or completed payment.",
+              code: "MILESTONE_IN_PROGRESS",
+            },
+          };
+        }
+
+        const [updated] = await tx
+          .update(invoices)
+          .set({ status: "CANCELLED" })
+          .where(
+            and(
+              eq(invoices.id, invoice.id),
+              eq(invoices.creatorId, user.id),
+              eq(invoices.status, "AWAITING_PAYMENT")
+            )
+          )
+          .returning();
+
+        if (!updated) {
+          return {
+            kind: "error" as const,
+            status: 409,
+            body: {
+              error:
+                "Invoice status changed while cancelling. Refresh and try again.",
+            },
+          };
+        }
+
+        return {
+          kind: "cancelled" as const,
+          invoice: updated,
+        };
+      }
     );
-    if (hasActiveOrSettledMilestone) {
-      return NextResponse.json(
-        {
-          error:
-            "Cannot cancel an invoice that already has a processing or completed payment.",
-          code: "MILESTONE_IN_PROGRESS",
-        },
-        { status: 409 }
-      );
+
+    if (cancelResult.kind === "error") {
+      return NextResponse.json(cancelResult.body, {
+        status: cancelResult.status,
+      });
     }
 
-    const [updated] = await db
-      .update(invoices)
-      .set({ status: "CANCELLED" })
-      .where(
-        and(
-          eq(invoices.id, invoice.id),
-          eq(invoices.creatorId, user.id),
-          eq(invoices.status, "AWAITING_PAYMENT")
-        )
-      )
-      .returning();
-
-    if (!updated) {
-      return NextResponse.json(
-        { error: "Invoice status changed while cancelling. Refresh and try again." },
-        { status: 409 }
-      );
+    if (cancelResult.kind === "already") {
+      return NextResponse.json({
+        invoice: cancelResult.invoice,
+        alreadyCancelled: true,
+      });
     }
 
     return NextResponse.json(
-      { invoice: updated },
+      { invoice: cancelResult.invoice },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {

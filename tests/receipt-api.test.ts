@@ -136,8 +136,8 @@ describe("PDF Receipt & Transactions APIs (T-16)", () => {
     );
     expect(missingSlugRes.status).toBe(400);
 
-    vi.spyOn(dbModule, "getDb").mockReturnValue(
-      createReceiptDbMock([]) as unknown as ReturnType<typeof dbModule.getDb>
+    vi.spyOn(dbModule, "withRlsContext").mockImplementation(async (_ctx, cb) =>
+      cb(createReceiptDbMock([]) as unknown as dbModule.RlsDb)
     );
 
     const res = await getReceipt(
@@ -165,17 +165,19 @@ describe("PDF Receipt & Transactions APIs (T-16)", () => {
   });
 
   it("GET /api/receipt/[attemptId] returns 409 when status is not COMPLETED", async () => {
-    vi.spyOn(dbModule, "getDb").mockReturnValue(
-      createReceiptDbMock([
-        {
-          attempt: {
-            id: "att_pending",
-            status: "BRIDGING",
+    vi.spyOn(dbModule, "withRlsContext").mockImplementation(async (_ctx, cb) =>
+      cb(
+        createReceiptDbMock([
+          {
+            attempt: {
+              id: "att_pending",
+              status: "BRIDGING",
+            },
+            milestone: { id: "ms_1" },
+            invoice: { id: "inv_1", slug: "inv_slug_pending" },
           },
-          milestone: { id: "ms_1" },
-          invoice: { id: "inv_1", slug: "inv_slug_pending" },
-        },
-      ]) as unknown as ReturnType<typeof dbModule.getDb>
+        ]) as unknown as dbModule.RlsDb
+      )
     );
 
     const res = await getReceipt(
@@ -187,43 +189,45 @@ describe("PDF Receipt & Transactions APIs (T-16)", () => {
 
   it("GET /api/receipt/[attemptId] streams PDF when status === COMPLETED with matching ?slug=", async () => {
     const now = new Date("2026-12-23T10:30:00.000Z");
-    vi.spyOn(dbModule, "getDb").mockReturnValue(
-      createReceiptDbMock([
-        {
-          attempt: {
-            id: SAMPLE_RECEIPT.attemptId,
-            status: "COMPLETED",
-            senderAddress: SAMPLE_RECEIPT.senderAddress,
-            sourceChainId: SAMPLE_RECEIPT.sourceChainId,
-            sourceTokenAddress: SAMPLE_RECEIPT.sourceTokenAddress,
-            sourceAmountUnits: SAMPLE_RECEIPT.sourceAmountUnits,
-            minAmountOutUnits: SAMPLE_RECEIPT.minAmountOutUnits,
-            platformFeeBps: SAMPLE_RECEIPT.platformFeeBps,
-            lifiTool: SAMPLE_RECEIPT.lifiTool,
-            sourceTxHash: SAMPLE_RECEIPT.sourceTxHash,
-            destTxHash: SAMPLE_RECEIPT.destTxHash,
-            updatedAt: now,
+    vi.spyOn(dbModule, "withRlsContext").mockImplementation(async (_ctx, cb) =>
+      cb(
+        createReceiptDbMock([
+          {
+            attempt: {
+              id: SAMPLE_RECEIPT.attemptId,
+              status: "COMPLETED",
+              senderAddress: SAMPLE_RECEIPT.senderAddress,
+              sourceChainId: SAMPLE_RECEIPT.sourceChainId,
+              sourceTokenAddress: SAMPLE_RECEIPT.sourceTokenAddress,
+              sourceAmountUnits: SAMPLE_RECEIPT.sourceAmountUnits,
+              minAmountOutUnits: SAMPLE_RECEIPT.minAmountOutUnits,
+              platformFeeBps: SAMPLE_RECEIPT.platformFeeBps,
+              lifiTool: SAMPLE_RECEIPT.lifiTool,
+              sourceTxHash: SAMPLE_RECEIPT.sourceTxHash,
+              destTxHash: SAMPLE_RECEIPT.destTxHash,
+              updatedAt: now,
+            },
+            milestone: {
+              id: "ms_2",
+              title: SAMPLE_RECEIPT.milestoneTitle,
+              sequenceOrder: 2,
+              amountUnits: SAMPLE_RECEIPT.targetAmountUnits,
+              unlockedAt: now,
+            },
+            invoice: {
+              id: "inv_1",
+              slug: SAMPLE_RECEIPT.invoiceSlug,
+              title: SAMPLE_RECEIPT.invoiceTitle,
+              mode: "INVOICE",
+              recipientAddress: SAMPLE_RECEIPT.recipientAddress,
+              targetChainId: SAMPLE_RECEIPT.targetChainId,
+              targetTokenAddress: SAMPLE_RECEIPT.targetTokenAddress,
+              targetTokenSymbol: SAMPLE_RECEIPT.targetTokenSymbol,
+              targetTokenDecimals: SAMPLE_RECEIPT.targetTokenDecimals,
+            },
           },
-          milestone: {
-            id: "ms_2",
-            title: SAMPLE_RECEIPT.milestoneTitle,
-            sequenceOrder: 2,
-            amountUnits: SAMPLE_RECEIPT.targetAmountUnits,
-            unlockedAt: now,
-          },
-          invoice: {
-            id: "inv_1",
-            slug: SAMPLE_RECEIPT.invoiceSlug,
-            title: SAMPLE_RECEIPT.invoiceTitle,
-            mode: "INVOICE",
-            recipientAddress: SAMPLE_RECEIPT.recipientAddress,
-            targetChainId: SAMPLE_RECEIPT.targetChainId,
-            targetTokenAddress: SAMPLE_RECEIPT.targetTokenAddress,
-            targetTokenSymbol: SAMPLE_RECEIPT.targetTokenSymbol,
-            targetTokenDecimals: SAMPLE_RECEIPT.targetTokenDecimals,
-          },
-        },
-      ]) as unknown as ReturnType<typeof dbModule.getDb>
+        ]) as unknown as dbModule.RlsDb
+      )
     );
 
     const res = await getReceipt(
@@ -244,43 +248,45 @@ describe("PDF Receipt & Transactions APIs (T-16)", () => {
     expect(bytes.subarray(0, 5).toString("ascii")).toBe("%PDF-");
 
     // Mismatched ?slug= must fail with 404 (OFF-06)
-    vi.spyOn(dbModule, "getDb").mockReturnValue(
-      createReceiptDbMock([
-        {
-          attempt: {
-            id: SAMPLE_RECEIPT.attemptId,
-            status: "COMPLETED",
-            senderAddress: SAMPLE_RECEIPT.senderAddress,
-            sourceChainId: SAMPLE_RECEIPT.sourceChainId,
-            sourceTokenAddress: SAMPLE_RECEIPT.sourceTokenAddress,
-            sourceAmountUnits: SAMPLE_RECEIPT.sourceAmountUnits,
-            minAmountOutUnits: SAMPLE_RECEIPT.minAmountOutUnits,
-            platformFeeBps: SAMPLE_RECEIPT.platformFeeBps,
-            lifiTool: SAMPLE_RECEIPT.lifiTool,
-            sourceTxHash: SAMPLE_RECEIPT.sourceTxHash,
-            destTxHash: SAMPLE_RECEIPT.destTxHash,
-            updatedAt: now,
+    vi.spyOn(dbModule, "withRlsContext").mockImplementation(async (_ctx, cb) =>
+      cb(
+        createReceiptDbMock([
+          {
+            attempt: {
+              id: SAMPLE_RECEIPT.attemptId,
+              status: "COMPLETED",
+              senderAddress: SAMPLE_RECEIPT.senderAddress,
+              sourceChainId: SAMPLE_RECEIPT.sourceChainId,
+              sourceTokenAddress: SAMPLE_RECEIPT.sourceTokenAddress,
+              sourceAmountUnits: SAMPLE_RECEIPT.sourceAmountUnits,
+              minAmountOutUnits: SAMPLE_RECEIPT.minAmountOutUnits,
+              platformFeeBps: SAMPLE_RECEIPT.platformFeeBps,
+              lifiTool: SAMPLE_RECEIPT.lifiTool,
+              sourceTxHash: SAMPLE_RECEIPT.sourceTxHash,
+              destTxHash: SAMPLE_RECEIPT.destTxHash,
+              updatedAt: now,
+            },
+            milestone: {
+              id: "ms_2",
+              title: SAMPLE_RECEIPT.milestoneTitle,
+              sequenceOrder: 2,
+              amountUnits: SAMPLE_RECEIPT.targetAmountUnits,
+              unlockedAt: now,
+            },
+            invoice: {
+              id: "inv_1",
+              slug: SAMPLE_RECEIPT.invoiceSlug,
+              title: SAMPLE_RECEIPT.invoiceTitle,
+              mode: "INVOICE",
+              recipientAddress: SAMPLE_RECEIPT.recipientAddress,
+              targetChainId: SAMPLE_RECEIPT.targetChainId,
+              targetTokenAddress: SAMPLE_RECEIPT.targetTokenAddress,
+              targetTokenSymbol: SAMPLE_RECEIPT.targetTokenSymbol,
+              targetTokenDecimals: SAMPLE_RECEIPT.targetTokenDecimals,
+            },
           },
-          milestone: {
-            id: "ms_2",
-            title: SAMPLE_RECEIPT.milestoneTitle,
-            sequenceOrder: 2,
-            amountUnits: SAMPLE_RECEIPT.targetAmountUnits,
-            unlockedAt: now,
-          },
-          invoice: {
-            id: "inv_1",
-            slug: SAMPLE_RECEIPT.invoiceSlug,
-            title: SAMPLE_RECEIPT.invoiceTitle,
-            mode: "INVOICE",
-            recipientAddress: SAMPLE_RECEIPT.recipientAddress,
-            targetChainId: SAMPLE_RECEIPT.targetChainId,
-            targetTokenAddress: SAMPLE_RECEIPT.targetTokenAddress,
-            targetTokenSymbol: SAMPLE_RECEIPT.targetTokenSymbol,
-            targetTokenDecimals: SAMPLE_RECEIPT.targetTokenDecimals,
-          },
-        },
-      ]) as unknown as ReturnType<typeof dbModule.getDb>
+        ]) as unknown as dbModule.RlsDb
+      )
     );
     const mismatchRes = await getReceipt(
       new Request(`http://localhost/api/receipt/${SAMPLE_RECEIPT.attemptId}?slug=wrong-slug`),
@@ -318,48 +324,50 @@ describe("PDF Receipt & Transactions APIs (T-16)", () => {
 
     const createdAt = new Date("2026-12-23T10:00:00.000Z");
     const updatedAt = new Date("2026-12-23T10:05:00.000Z");
-    vi.spyOn(dbModule, "getDb").mockReturnValue(
-      createTransactionsDbMock([
-        {
-          attempt: {
-            id: SAMPLE_RECEIPT.attemptId,
-            senderAddress: SAMPLE_RECEIPT.senderAddress,
-            sourceChainId: SAMPLE_RECEIPT.sourceChainId,
-            sourceTokenAddress: SAMPLE_RECEIPT.sourceTokenAddress,
-            sourceAmountUnits: SAMPLE_RECEIPT.sourceAmountUnits,
-            minAmountOutUnits: SAMPLE_RECEIPT.minAmountOutUnits,
-            platformFeeBps: 30,
-            lifiTool: "stargateV2",
-            sourceTxHash: SAMPLE_RECEIPT.sourceTxHash,
-            destTxHash: SAMPLE_RECEIPT.destTxHash,
-            status: "COMPLETED",
-            failureReason: null,
-            createdAt,
-            updatedAt,
+    vi.spyOn(dbModule, "withRlsContext").mockImplementation(async (_ctx, cb) =>
+      cb(
+        createTransactionsDbMock([
+          {
+            attempt: {
+              id: SAMPLE_RECEIPT.attemptId,
+              senderAddress: SAMPLE_RECEIPT.senderAddress,
+              sourceChainId: SAMPLE_RECEIPT.sourceChainId,
+              sourceTokenAddress: SAMPLE_RECEIPT.sourceTokenAddress,
+              sourceAmountUnits: SAMPLE_RECEIPT.sourceAmountUnits,
+              minAmountOutUnits: SAMPLE_RECEIPT.minAmountOutUnits,
+              platformFeeBps: 30,
+              lifiTool: "stargateV2",
+              sourceTxHash: SAMPLE_RECEIPT.sourceTxHash,
+              destTxHash: SAMPLE_RECEIPT.destTxHash,
+              status: "COMPLETED",
+              failureReason: null,
+              createdAt,
+              updatedAt,
+            },
+            milestone: {
+              id: "ms_2",
+              title: "Final Handover",
+              sequenceOrder: 2,
+              amountUnits: "500000000",
+              status: "COMPLETED",
+              unlockedAt: updatedAt,
+            },
+            invoice: {
+              id: "inv_1",
+              slug: SAMPLE_RECEIPT.invoiceSlug,
+              title: SAMPLE_RECEIPT.invoiceTitle,
+              mode: "INVOICE",
+              paymentType: "MILESTONE",
+              creatorId: "user_other",
+              recipientAddress: SAMPLE_RECEIPT.recipientAddress,
+              targetChainId: 8453,
+              targetTokenAddress: SAMPLE_RECEIPT.targetTokenAddress,
+              targetTokenSymbol: "USDC",
+              targetTokenDecimals: 6,
+            },
           },
-          milestone: {
-            id: "ms_2",
-            title: "Final Handover",
-            sequenceOrder: 2,
-            amountUnits: "500000000",
-            status: "COMPLETED",
-            unlockedAt: updatedAt,
-          },
-          invoice: {
-            id: "inv_1",
-            slug: SAMPLE_RECEIPT.invoiceSlug,
-            title: SAMPLE_RECEIPT.invoiceTitle,
-            mode: "INVOICE",
-            paymentType: "MILESTONE",
-            creatorId: "user_other",
-            recipientAddress: SAMPLE_RECEIPT.recipientAddress,
-            targetChainId: 8453,
-            targetTokenAddress: SAMPLE_RECEIPT.targetTokenAddress,
-            targetTokenSymbol: "USDC",
-            targetTokenDecimals: 6,
-          },
-        },
-      ]) as unknown as ReturnType<typeof dbModule.getDb>
+        ]) as unknown as dbModule.RlsDb
+      )
     );
 
     const res200 = await getTransactions(

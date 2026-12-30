@@ -3,6 +3,7 @@ import {
   createDecipheriv,
   createHash,
   createHmac,
+  hkdfSync,
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
@@ -12,9 +13,17 @@ const IV_BYTE_LENGTH = 12;
 const AUTH_TAG_BYTE_LENGTH = 16;
 const DEFAULT_KEY_VERSION = "v1";
 const HEX_KEY_REGEX = /^[0-9a-fA-F]{64}$/;
+const ALL_ZERO_KEY_REGEX = /^0{64}$/;
 const HEX_REGEX = /^[0-9a-fA-F]*$/;
 const KEY_VERSION_REGEX = /^[a-zA-Z0-9_-]{1,16}$/;
 const VERSIONED_CIPHERTEXT_REGEX = /^([a-zA-Z0-9_-]{1,16}):([0-9a-fA-F]*)$/;
+const EXPIRING_PROOF_TOKEN_REGEX =
+  /^([a-zA-Z0-9_-]{1,16}):(\d{9,12}):([0-9a-fA-F]{64})$/;
+const HANDOVER_PROOF_HKDF_INFO = Buffer.from(
+  "hira:handover-proof:hmac-sha256:v1",
+  "utf8"
+);
+const DEFAULT_HANDOVER_PROOF_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 
 export interface EncryptedPayload {
   readonly ciphertext: string;
@@ -51,6 +60,9 @@ function parseKeyHex(raw: string, label: string): Buffer {
       `${label} must be a 64-character hex string (32 bytes)`
     );
   }
+  if (ALL_ZERO_KEY_REGEX.test(trimmed)) {
+    throw new Error(`${label} cannot be an all-zero key`);
+  }
   return Buffer.from(trimmed, "hex");
 }
 
@@ -64,11 +76,15 @@ function validateKeyVersion(version: string): string {
   return trimmed;
 }
 
-function resolveKeyRingFromEnv(): ResolvedKeyRing {
+function resolveKeyRingFromEnv(
+  env: NodeJS.ProcessEnv = process.env
+): ResolvedKeyRing {
   const keys = new Map<string, Buffer>();
-  const rawKeyRing = (process.env.HANDOVER_ENCRYPTION_KEYS ?? "").trim();
-  const explicitVersionRaw = (process.env.HANDOVER_ENCRYPTION_KEY_VERSION ?? "").trim();
-  const rawLegacyKey = (process.env.HANDOVER_ENCRYPTION_KEY ?? "").trim();
+  const rawKeyRing = (env.HANDOVER_ENCRYPTION_KEYS ?? "").trim();
+  const explicitVersionRaw = (
+    env.HANDOVER_ENCRYPTION_KEY_VERSION ?? ""
+  ).trim();
+  const rawLegacyKey = (env.HANDOVER_ENCRYPTION_KEY ?? "").trim();
 
   let firstKeyRingVersion: string | undefined;
 
@@ -90,6 +106,11 @@ function resolveKeyRingFromEnv(): ResolvedKeyRing {
         );
       }
       const version = validateKeyVersion(entry.slice(0, separatorIdx));
+      if (keys.has(version)) {
+        throw new Error(
+          `Duplicate encryption key version "${version}" in HANDOVER_ENCRYPTION_KEYS`
+        );
+      }
       const keyBuf = parseKeyHex(
         entry.slice(separatorIdx + 1),
         `HANDOVER_ENCRYPTION_KEYS[${version}]`
@@ -230,6 +251,22 @@ export function buildSubmissionMasterAad(submissionId: string): string {
   return `hira:submission-master:submission:${normalized}`;
 }
 
+export function buildEscrowReviewDeliverableAad(milestoneId: string): string {
+  const normalized = milestoneId.trim();
+  if (!normalized) {
+    throw new Error("milestoneId is required for escrow review deliverable AAD");
+  }
+  return `hira:escrow-review-deliverable:${normalized}`;
+}
+
+export function buildEscrowFinalHandoverAad(milestoneId: string): string {
+  const normalized = milestoneId.trim();
+  if (!normalized) {
+    throw new Error("milestoneId is required for escrow final handover AAD");
+  }
+  return `hira:escrow-final-handover:${normalized}`;
+}
+
 export function encryptHandover(
   plaintext: string,
   keyHexOrOptions?: string | EncryptOptions
@@ -327,30 +364,68 @@ export interface HandoverProofClaims {
   readonly sourceTxHash: string;
 }
 
-function buildHandoverProofPayload(claims: HandoverProofClaims): string {
-  return [
-    "hira:handover-proof:v1",
+function buildHandoverProofPayload(
+  claims: HandoverProofClaims,
+  expiresAtSec?: number
+): string {
+  const parts = [
+    expiresAtSec !== undefined
+      ? "hira:handover-proof:v2"
+      : "hira:handover-proof:v1",
     claims.slug.trim(),
     claims.milestoneId.trim(),
     claims.senderAddress.trim().toLowerCase(),
     claims.sourceTxHash.trim().toLowerCase(),
-  ].join("|");
+  ];
+  if (expiresAtSec !== undefined) {
+    parts.push(String(expiresAtSec));
+  }
+  return parts.join("|");
+}
+
+function deriveHandoverProofMacKey(masterKey: Buffer, version: string): Buffer {
+  return Buffer.from(
+    hkdfSync(
+      "sha256",
+      masterKey,
+      Buffer.from(`hira:key-version:${version}`, "utf8"),
+      HANDOVER_PROOF_HKDF_INFO,
+      32
+    )
+  );
 }
 
 export function createHandoverProofToken(
   claims: HandoverProofClaims,
-  options?: { readonly keyHex?: string; readonly keyVersion?: string }
+  options?: {
+    readonly keyHex?: string;
+    readonly keyVersion?: string;
+    readonly ttlSeconds?: number;
+    readonly nowMs?: number;
+  }
 ): string {
   const { key, version } = resolveEncryptKey(options);
-  const digest = createHmac("sha256", key)
-    .update(buildHandoverProofPayload(claims), "utf8")
+  const ttlSeconds = options?.ttlSeconds ?? DEFAULT_HANDOVER_PROOF_TTL_SECONDS;
+  if (!Number.isInteger(ttlSeconds) || ttlSeconds <= 0) {
+    throw new RangeError(`Invalid handover proof ttlSeconds: ${ttlSeconds}`);
+  }
+  const nowSec = Math.floor((options?.nowMs ?? Date.now()) / 1000);
+  const expiresAtSec = nowSec + ttlSeconds;
+  const macKey = deriveHandoverProofMacKey(key, version);
+  const digest = createHmac("sha256", macKey)
+    .update(buildHandoverProofPayload(claims, expiresAtSec), "utf8")
     .digest("hex");
-  return `${version}:${digest}`;
+  return `${version}:${expiresAtSec}:${digest}`;
 }
 
 export function tryCreateHandoverProofToken(
   claims: HandoverProofClaims,
-  options?: { readonly keyHex?: string; readonly keyVersion?: string }
+  options?: {
+    readonly keyHex?: string;
+    readonly keyVersion?: string;
+    readonly ttlSeconds?: number;
+    readonly nowMs?: number;
+  }
 ): string | undefined {
   try {
     return createHandoverProofToken(claims, options);
@@ -362,26 +437,113 @@ export function tryCreateHandoverProofToken(
 export function verifyHandoverProofToken(
   token: string | null | undefined,
   claims: HandoverProofClaims,
-  options?: { readonly keyHex?: string }
+  options?: {
+    readonly keyHex?: string;
+    readonly nowMs?: number;
+  }
 ): boolean {
   if (!token) return false;
   const trimmed = token.trim();
-  const match = VERSIONED_CIPHERTEXT_REGEX.exec(trimmed);
-  if (!match) return false;
 
-  const version = match[1]!;
-  const providedHex = match[2]!;
-  if (providedHex.length !== 64) return false;
+  const expiringMatch = EXPIRING_PROOF_TOKEN_REGEX.exec(trimmed);
+  if (expiringMatch) {
+    const version = expiringMatch[1]!;
+    const expiresAtSec = Number(expiringMatch[2]!);
+    const providedHex = expiringMatch[3]!;
+    const nowSec = Math.floor((options?.nowMs ?? Date.now()) / 1000);
+    if (!Number.isFinite(expiresAtSec) || expiresAtSec <= nowSec) {
+      return false;
+    }
+
+    try {
+      const masterKey = resolveDecryptKey(version, options?.keyHex);
+      const macKey = deriveHandoverProofMacKey(masterKey, version);
+      const expected = createHmac("sha256", macKey)
+        .update(buildHandoverProofPayload(claims, expiresAtSec), "utf8")
+        .digest();
+      const provided = Buffer.from(providedHex, "hex");
+      if (expected.length !== provided.length) return false;
+      return timingSafeEqual(expected, provided);
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
+export interface EncryptionKeyAuditReport {
+  readonly ok: boolean;
+  readonly usingKeyRing: boolean;
+  readonly activeVersion: string | null;
+  readonly versions: readonly string[];
+  readonly hasLegacySingleKey: boolean;
+  readonly warnings: readonly string[];
+  readonly errors: readonly string[];
+}
+
+/**
+ * Audits current encryption key configuration without exposing any key material.
+ */
+export function auditEncryptionKeyConfig(
+  env: NodeJS.ProcessEnv = process.env
+): EncryptionKeyAuditReport {
+  const warnings: string[] = [];
+  const errors: string[] = [];
 
   try {
-    const key = resolveDecryptKey(version, options?.keyHex);
-    const expected = createHmac("sha256", key)
-      .update(buildHandoverProofPayload(claims), "utf8")
-      .digest();
-    const provided = Buffer.from(providedHex, "hex");
-    if (expected.length !== provided.length) return false;
-    return timingSafeEqual(expected, provided);
-  } catch {
-    return false;
+    const rawKeyRing = (env.HANDOVER_ENCRYPTION_KEYS ?? "").trim();
+    const rawSingle = (env.HANDOVER_ENCRYPTION_KEY ?? "").trim();
+    const usingKeyRing = rawKeyRing.length > 0;
+    const hasLegacySingleKey = rawSingle.length > 0;
+
+    const ring = resolveKeyRingFromEnv(env);
+    const versions = Array.from(ring.keys.keys());
+
+    if (!usingKeyRing) {
+      warnings.push(
+        "Using single HANDOVER_ENCRYPTION_KEY without HANDOVER_ENCRYPTION_KEYS keyring; zero-downtime key rotation is not yet enabled."
+      );
+    }
+    if (usingKeyRing && hasLegacySingleKey) {
+      warnings.push(
+        "Both HANDOVER_ENCRYPTION_KEYS and legacy HANDOVER_ENCRYPTION_KEY are set; remove legacy HANDOVER_ENCRYPTION_KEY once all v1 rows are rotated."
+      );
+    }
+    if (versions.length > 3) {
+      warnings.push(
+        `Keyring holds ${versions.length} versions; retire old key versions after re-encrypting historical ciphertexts.`
+      );
+    }
+
+    for (const [ver, buf] of ring.keys) {
+      const uniqueBytes = new Set(buf.values()).size;
+      if (uniqueBytes < 8) {
+        errors.push(
+          `Encryption key version "${ver}" appears low-entropy (only ${uniqueBytes} distinct byte values).`
+        );
+      }
+    }
+
+    return {
+      ok: errors.length === 0,
+      usingKeyRing,
+      activeVersion: ring.activeVersion,
+      versions,
+      hasLegacySingleKey,
+      warnings,
+      errors,
+    };
+  } catch (err) {
+    errors.push(err instanceof Error ? err.message : String(err));
+    return {
+      ok: false,
+      usingKeyRing: Boolean((env.HANDOVER_ENCRYPTION_KEYS ?? "").trim()),
+      activeVersion: null,
+      versions: [],
+      hasLegacySingleKey: Boolean((env.HANDOVER_ENCRYPTION_KEY ?? "").trim()),
+      warnings,
+      errors,
+    };
   }
 }

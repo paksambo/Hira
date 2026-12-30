@@ -26,16 +26,20 @@ vi.mock("@/lib/rate-limit", () => ({
 }));
 
 vi.mock("@/db", () => ({
-  getDb: () => ({
-    update: () => ({
-      set: (values: Record<string, unknown>) => {
-        updateCalls.push(values);
-        return {
-          where: async () => [],
-        };
-      },
+  withRlsContext: async (
+    _ctx: unknown,
+    cb: (tx: unknown) => Promise<unknown>
+  ) =>
+    cb({
+      update: () => ({
+        set: (values: Record<string, unknown>) => {
+          updateCalls.push(values);
+          return {
+            where: async () => [],
+          };
+        },
+      }),
     }),
-  }),
 }));
 
 describe("DELETE /api/settings/telegram", () => {

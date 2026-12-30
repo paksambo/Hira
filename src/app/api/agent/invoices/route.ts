@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isSupportedChainId } from "@/config/chains";
 import { getTokenBySymbol, SUPPORTED_TOKEN_SYMBOLS } from "@/config/tokens";
-import { getDb } from "@/db";
+import { withRlsContext } from "@/db";
 import { invoices, milestones, opportunities, PAYMENT_TYPES } from "@/db/schema";
 import { AgentAuthError, authenticateAgentRequest } from "@/lib/agent-auth";
 import { buildMilestoneHandoverAad, encryptHandover } from "@/lib/crypto";
@@ -126,52 +126,57 @@ export async function GET(request: Request) {
     if (!rate.allowed) {
       return rateLimitResponse(rate);
     }
-    const db = getDb();
+    const { invoiceRows, milestoneRows } = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        // Only list invoices created by the authenticated account (prevents unsolicited third-party spam).
+        const invRows = await tx
+          .select({
+            id: invoices.id,
+            slug: invoices.slug,
+            creatorId: invoices.creatorId,
+            opportunityId: invoices.opportunityId,
+            mode: invoices.mode,
+            paymentType: invoices.paymentType,
+            title: invoices.title,
+            description: invoices.description,
+            recipientAddress: invoices.recipientAddress,
+            targetChainId: invoices.targetChainId,
+            targetTokenAddress: invoices.targetTokenAddress,
+            targetTokenSymbol: invoices.targetTokenSymbol,
+            targetTokenDecimals: invoices.targetTokenDecimals,
+            totalAmountUnits: invoices.totalAmountUnits,
+            status: invoices.status,
+            expiresAt: invoices.expiresAt,
+            createdAt: invoices.createdAt,
+          })
+          .from(invoices)
+          .where(eq(invoices.creatorId, user.id))
+          .orderBy(desc(invoices.createdAt))
+          .limit(50);
 
-    // Only list invoices created by the authenticated account (prevents unsolicited third-party spam).
-    const invoiceRows = await db
-      .select({
-        id: invoices.id,
-        slug: invoices.slug,
-        creatorId: invoices.creatorId,
-        opportunityId: invoices.opportunityId,
-        mode: invoices.mode,
-        paymentType: invoices.paymentType,
-        title: invoices.title,
-        description: invoices.description,
-        recipientAddress: invoices.recipientAddress,
-        targetChainId: invoices.targetChainId,
-        targetTokenAddress: invoices.targetTokenAddress,
-        targetTokenSymbol: invoices.targetTokenSymbol,
-        targetTokenDecimals: invoices.targetTokenDecimals,
-        totalAmountUnits: invoices.totalAmountUnits,
-        status: invoices.status,
-        expiresAt: invoices.expiresAt,
-        createdAt: invoices.createdAt,
-      })
-      .from(invoices)
-      .where(eq(invoices.creatorId, user.id))
-      .orderBy(desc(invoices.createdAt))
-      .limit(50);
+        const invoiceIds = invRows.map((inv) => inv.id);
+        const msRows =
+          invoiceIds.length > 0
+            ? await tx
+                .select({
+                  id: milestones.id,
+                  invoiceId: milestones.invoiceId,
+                  sequenceOrder: milestones.sequenceOrder,
+                  title: milestones.title,
+                  amountUnits: milestones.amountUnits,
+                  status: milestones.status,
+                  hasHandover: sql<boolean>`${milestones.handoverCiphertext} IS NOT NULL`,
+                  unlockedAt: milestones.unlockedAt,
+                })
+                .from(milestones)
+                .where(inArray(milestones.invoiceId, invoiceIds))
+                .orderBy(asc(milestones.sequenceOrder))
+            : [];
 
-    const invoiceIds = invoiceRows.map((inv) => inv.id);
-    const milestoneRows =
-      invoiceIds.length > 0
-        ? await db
-            .select({
-              id: milestones.id,
-              invoiceId: milestones.invoiceId,
-              sequenceOrder: milestones.sequenceOrder,
-              title: milestones.title,
-              amountUnits: milestones.amountUnits,
-              status: milestones.status,
-              hasHandover: sql<boolean>`${milestones.handoverCiphertext} IS NOT NULL`,
-              unlockedAt: milestones.unlockedAt,
-            })
-            .from(milestones)
-            .where(inArray(milestones.invoiceId, invoiceIds))
-            .orderBy(asc(milestones.sequenceOrder))
-        : [];
+        return { invoiceRows: invRows, milestoneRows: msRows };
+      }
+    );
 
     const milestonesByInvoice = new Map<string, typeof milestoneRows>();
     for (const ms of milestoneRows) {
@@ -298,12 +303,17 @@ export async function POST(request: Request) {
     }
 
     if (data.opportunityId) {
-      const db = getDb();
-      const [opp] = await db
-        .select({ id: opportunities.id, creatorId: opportunities.creatorId })
-        .from(opportunities)
-        .where(eq(opportunities.id, data.opportunityId))
-        .limit(1);
+      const opp = await withRlsContext(
+        { userId: user.id, walletAddress: user.walletAddress },
+        async (tx) => {
+          const [row] = await tx
+            .select({ id: opportunities.id, creatorId: opportunities.creatorId })
+            .from(opportunities)
+            .where(eq(opportunities.id, data.opportunityId!))
+            .limit(1);
+          return row;
+        }
+      );
 
       if (!opp) {
         return NextResponse.json(
@@ -426,61 +436,64 @@ export async function POST(request: Request) {
       Date.now() + data.expiresInDays * 24 * 60 * 60 * 1000
     );
 
-    const db = getDb();
-    const [createdRows] = await db.batch([
-      db
-        .insert(invoices)
-        .values({
-          id: invoiceId,
-          slug,
-          creatorId: user.id,
-          opportunityId: data.opportunityId ?? null,
-          mode: "INVOICE",
-          paymentType: data.paymentType,
-          title: data.title,
-          description: data.description ?? null,
-          recipientAddress,
-          targetChainId: token.chainId,
-          targetTokenAddress: token.address,
-          targetTokenSymbol: token.symbol,
-          targetTokenDecimals: token.decimals,
-          totalAmountUnits,
-          status: "AWAITING_PAYMENT",
-          expiresAt,
-        })
-        .returning({
-          id: invoices.id,
-          slug: invoices.slug,
-          title: invoices.title,
-          paymentType: invoices.paymentType,
-          status: invoices.status,
-          targetChainId: invoices.targetChainId,
-          targetTokenSymbol: invoices.targetTokenSymbol,
-          targetTokenDecimals: invoices.targetTokenDecimals,
-          totalAmountUnits: invoices.totalAmountUnits,
-          recipientAddress: invoices.recipientAddress,
-          expiresAt: invoices.expiresAt,
-          createdAt: invoices.createdAt,
-        }),
-      db.insert(milestones).values(
-        preparedMilestones.map((m) => ({
-          id: m.id,
-          invoiceId,
-          sequenceOrder: m.sequenceOrder,
-          title: m.title,
-          amountUnits: m.amountUnits,
-          status:
-            m.sequenceOrder === 1
-              ? ("AWAITING_PAYMENT" as const)
-              : ("LOCKED" as const),
-          handoverCiphertext: m.encrypted?.ciphertext ?? null,
-          handoverIv: m.encrypted?.iv ?? null,
-          handoverAuthTag: m.encrypted?.authTag ?? null,
-        }))
-      ),
-    ]);
+    const created = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        const [createdRow] = await tx
+          .insert(invoices)
+          .values({
+            id: invoiceId,
+            slug,
+            creatorId: user.id,
+            opportunityId: data.opportunityId ?? null,
+            mode: "INVOICE",
+            paymentType: data.paymentType,
+            title: data.title,
+            description: data.description ?? null,
+            recipientAddress,
+            targetChainId: token.chainId,
+            targetTokenAddress: token.address,
+            targetTokenSymbol: token.symbol,
+            targetTokenDecimals: token.decimals,
+            totalAmountUnits,
+            status: "AWAITING_PAYMENT",
+            expiresAt,
+          })
+          .returning({
+            id: invoices.id,
+            slug: invoices.slug,
+            title: invoices.title,
+            paymentType: invoices.paymentType,
+            status: invoices.status,
+            targetChainId: invoices.targetChainId,
+            targetTokenSymbol: invoices.targetTokenSymbol,
+            targetTokenDecimals: invoices.targetTokenDecimals,
+            totalAmountUnits: invoices.totalAmountUnits,
+            recipientAddress: invoices.recipientAddress,
+            expiresAt: invoices.expiresAt,
+            createdAt: invoices.createdAt,
+          });
 
-    const created = createdRows[0];
+        await tx.insert(milestones).values(
+          preparedMilestones.map((m) => ({
+            id: m.id,
+            invoiceId,
+            sequenceOrder: m.sequenceOrder,
+            title: m.title,
+            amountUnits: m.amountUnits,
+            status:
+              m.sequenceOrder === 1
+                ? ("AWAITING_PAYMENT" as const)
+                : ("LOCKED" as const),
+            handoverCiphertext: m.encrypted?.ciphertext ?? null,
+            handoverIv: m.encrypted?.iv ?? null,
+            handoverAuthTag: m.encrypted?.authTag ?? null,
+          }))
+        );
+
+        return createdRow;
+      }
+    );
 
     return NextResponse.json(
       {

@@ -60,6 +60,7 @@ import {
   formatQuotedExchangeRate,
   formatUsdApproxFromIdrxUnits,
 } from "@/lib/fx-format";
+import { formatFeePercentage } from "@/lib/fees";
 import { formatCurrencyDisplay, formatTokenAmount } from "@/lib/money";
 import { buildPaymentTrackingMessage } from "@/lib/payment-verification";
 import { formatShortWallet } from "@/lib/privy-wallet";
@@ -720,6 +721,9 @@ function CheckoutInner({ slug }: { slug: string }) {
           sourceTokenAddress: quote.fromToken.address,
           sourceAmountUnits: quote.fromAmountUnits,
           minAmountOutUnits: quote.minAmountOutUnits,
+          ...(quote.platformFeeBps !== undefined
+            ? { platformFeeBps: quote.platformFeeBps }
+            : {}),
           lifiTool: quote.tool,
           sourceTxHash,
         }),
@@ -1495,14 +1499,14 @@ function CheckoutInner({ slug }: { slug: string }) {
                     <div className="flex items-center justify-between gap-2">
                       <dt className="text-[var(--hira-ink-secondary)]">
                         {(quote.platformFeeBps ?? 0) > 0
-                          ? `Hira fee (${Number(((quote.platformFeeBps ?? 0) / 100).toFixed(2))}%)`
+                          ? `Hira fee (${formatFeePercentage(quote.platformFeeBps ?? 0)})`
                           : "Routing fee"}
                       </dt>
                       <dd className="tabular-money text-[var(--hira-ink)]">
                         {quote.tool === "direct"
                           ? `0 ${quote.fromToken.symbol} (0% direct transfer)`
                           : formattedFeeAmount
-                            ? `${formattedFeeAmount} ${quote.fromToken.symbol} (${Number(((quote.platformFeeBps ?? 0) / 100).toFixed(2))}%)`
+                            ? `${formattedFeeAmount} ${quote.fromToken.symbol} (${formatFeePercentage(quote.platformFeeBps ?? 0)})`
                             : `0 ${quote.fromToken.symbol} (0% swap/bridge)`}
                       </dd>
                     </div>

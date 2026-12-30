@@ -35,6 +35,7 @@ import {
 import type { PaymentType } from "@/db/schema";
 import { useIdrxRate } from "@/hooks/use-idrx-rate";
 import { formatUsdApproxFromIdrxUnits } from "@/lib/fx-format";
+import { HIRA_PLATFORM_FEE_BPS } from "@/lib/fees";
 import {
   applyFeeBps,
   formatCurrencyDisplay,
@@ -390,7 +391,7 @@ export default function NewInvoicePage() {
 
   const feeEstimate = useMemo(() => {
     if (parsedPreview.totalUnits <= 0n) return null;
-    return applyFeeBps(parsedPreview.totalUnits, 30);
+    return applyFeeBps(parsedPreview.totalUnits, HIRA_PLATFORM_FEE_BPS);
   }, [parsedPreview.totalUnits]);
 
   function handleAddMilestone() {

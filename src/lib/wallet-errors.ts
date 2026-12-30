@@ -1,4 +1,9 @@
-export type WalletErrorContext = "approve" | "pay" | "sign" | "switch_chain";
+export type WalletErrorContext =
+  | "approve"
+  | "pay"
+  | "sign"
+  | "switch_chain"
+  | "transfer";
 
 interface ErrorLike {
   name?: string;
@@ -74,6 +79,7 @@ function defaultFallback(context?: WalletErrorContext): string {
       return "Could not verify your wallet signature. Your on-chain payment is unaffected; retry signing to unlock tracking and your receipt.";
     case "switch_chain":
       return "Could not switch your wallet to the selected network. Switch networks in your wallet and try again.";
+    case "transfer":
     case "pay":
     default:
       return "Payment could not be completed. Refresh the quote and try again.";
@@ -109,6 +115,7 @@ export function formatWalletError(
         return "Verification signature was cancelled. Your payment was already sent on-chain; retry signing to unlock live tracking and your deliverable.";
       case "switch_chain":
         return "Network switch was cancelled in your wallet. Switch to the selected network to continue.";
+      case "transfer":
       case "pay":
         return "Payment was cancelled in your wallet. No funds were sent.";
       default:

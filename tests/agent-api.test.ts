@@ -56,6 +56,22 @@ function makeSelectChain(rows: unknown[]) {
   return chain;
 }
 
+function mockRlsDb(fakeTx: Record<string, unknown>) {
+  return vi
+    .spyOn(dbModule, "withRlsContext")
+    .mockImplementation(async (_ctx, cb) =>
+      cb(fakeTx as unknown as dbModule.RlsDb)
+    );
+}
+
+function mockRlsDbOnce(fakeTx: Record<string, unknown>) {
+  return vi
+    .spyOn(dbModule, "withRlsContext")
+    .mockImplementationOnce(async (_ctx, cb) =>
+      cb(fakeTx as unknown as dbModule.RlsDb)
+    );
+}
+
 describe("Agent Auth & Settings/Agent API (T-20)", () => {
   const prevEncKey = process.env.HANDOVER_ENCRYPTION_KEY;
 
@@ -174,9 +190,9 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     const returning = vi.fn(async () => [updatedUser]);
     const where = vi.fn(() => ({ returning }));
     const set = vi.fn(() => ({ where }));
-    vi.spyOn(dbModule, "getDb").mockReturnValue({
+    mockRlsDb({
       update: vi.fn(() => ({ set })),
-    } as unknown as ReturnType<typeof dbModule.getDb>);
+    });
 
     const okRes = await patchProfile(
       new Request("http://localhost/api/settings/profile", {
@@ -215,9 +231,9 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     );
     const where = vi.fn(async () => []);
     const set = vi.fn(() => ({ where }));
-    vi.spyOn(dbModule, "getDb").mockReturnValue({
+    mockRlsDb({
       update: vi.fn(() => ({ set })),
-    } as unknown as ReturnType<typeof dbModule.getDb>);
+    });
 
     const res = await postTelegram(
       new Request("http://localhost/api/settings/telegram", { method: "POST" })
@@ -251,9 +267,9 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     };
 
     // GET list
-    vi.spyOn(dbModule, "getDb").mockReturnValue({
+    mockRlsDb({
       select: vi.fn(() => makeSelectChain([safeRow])),
-    } as unknown as ReturnType<typeof dbModule.getDb>);
+    });
 
     const listRes = await getAgentKeys(
       new Request("http://localhost/api/settings/agent-keys")
@@ -266,10 +282,10 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     // POST create
     const insertReturning = vi.fn(async () => [safeRow]);
     const insertValues = vi.fn(() => ({ returning: insertReturning }));
-    vi.spyOn(dbModule, "getDb").mockReturnValue({
+    mockRlsDb({
       select: vi.fn(() => makeSelectChain([])),
       insert: vi.fn(() => ({ values: insertValues })),
-    } as unknown as ReturnType<typeof dbModule.getDb>);
+    });
 
     const createRes = await postAgentKey(
       new Request("http://localhost/api/settings/agent-keys", {
@@ -295,10 +311,10 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     const revokeWhere = vi.fn(() => ({ returning: revokeReturning }));
     const revokeSet = vi.fn(() => ({ where: revokeWhere }));
 
-    vi.spyOn(dbModule, "getDb").mockReturnValue({
+    mockRlsDb({
       select: vi.fn(() => makeSelectChain([safeRow])),
       update: vi.fn(() => ({ set: revokeSet })),
-    } as unknown as ReturnType<typeof dbModule.getDb>);
+    });
 
     const revokeRes = await deleteAgentKey(
       new Request("http://localhost/api/settings/agent-keys/key_1", {
@@ -340,7 +356,7 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
       },
     });
 
-    vi.spyOn(dbModule, "getDb").mockReturnValue({
+    mockRlsDb({
       select: vi.fn(() =>
         makeSelectChain([
           {
@@ -363,7 +379,7 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
           },
         ])
       ),
-    } as unknown as ReturnType<typeof dbModule.getDb>);
+    });
 
     const okRes = await getAgentOpportunities(
       new Request("http://localhost/api/agent/opportunities?category=TECH")
@@ -448,7 +464,7 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     let insertedInvoiceValues: Record<string, unknown> | undefined;
     let insertedMilestonesValues: Array<Record<string, unknown>> | undefined;
 
-    vi.spyOn(dbModule, "getDb").mockReturnValue({
+    mockRlsDb({
       insert: vi.fn(() => ({
         values: vi.fn((vals: unknown) => {
           if (Array.isArray(vals)) {
@@ -461,8 +477,7 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
           };
         }),
       })),
-      batch: vi.fn(async (queries: Promise<unknown>[]) => Promise.all(queries)),
-    } as unknown as ReturnType<typeof dbModule.getDb>);
+    });
 
     const okRes = await postAgentInvoice(
       new Request("http://localhost/api/agent/invoices", {
@@ -518,7 +533,7 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     expect(thirdPartyJson.code).toBe("THIRD_PARTY_RECIPIENT_BLOCKED");
 
     // GET /api/agent/invoices omits encrypted ciphertext and redacts bearer slug on handover invoices (F-05)
-    vi.spyOn(dbModule, "getDb").mockReturnValue({
+    mockRlsDb({
       select: vi
         .fn()
         .mockImplementationOnce(() =>
@@ -587,7 +602,7 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
             },
           ])
         ),
-    } as unknown as ReturnType<typeof dbModule.getDb>);
+    });
 
     const getRes = await getAgentInvoices(
       new Request("http://localhost/api/agent/invoices")
@@ -649,7 +664,10 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     const insertReturning = vi.fn(async () => [createdProposal]);
     const insertValues = vi.fn(() => ({ returning: insertReturning }));
 
-    vi.spyOn(dbModule, "getDb").mockReturnValue({
+    vi.spyOn(dbModule, "isSameWalletAsOpportunityCreatorRls").mockResolvedValue(
+      false
+    );
+    mockRlsDb({
       select: vi
         .fn()
         .mockImplementationOnce(() =>
@@ -665,7 +683,7 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
         )
         .mockImplementationOnce(() => makeSelectChain([])),
       insert: vi.fn(() => ({ values: insertValues })),
-    } as unknown as ReturnType<typeof dbModule.getDb>);
+    });
 
     const res = await postAgentProposal(
       new Request("http://localhost/api/agent/proposals", {
@@ -716,7 +734,10 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
       creatorId: "company_user_2",
       compensationText: "1500 DAI",
     };
-    vi.spyOn(dbModule, "getDb").mockReturnValue({
+    vi.spyOn(dbModule, "isSameWalletAsOpportunityCreatorRls").mockResolvedValue(
+      false
+    );
+    mockRlsDb({
       select: vi.fn((fields?: Record<string, unknown>) =>
         fields && "origin" in fields
           ? makeSelectChain([oppRow])
@@ -730,7 +751,7 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
           };
         }),
       })),
-    } as unknown as ReturnType<typeof dbModule.getDb>);
+    });
 
     // DAI (18 decimals) inferred from tokenSymbol or compensationText
     const daiRes = await postAgentProposal(
@@ -807,7 +828,7 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
       scanStatus: "ALLOWLIST_ONLY",
     });
 
-    vi.spyOn(dbModule, "getDb").mockReturnValue({
+    mockRlsDb({
       select: vi.fn(() =>
         makeSelectChain([
           {
@@ -821,7 +842,7 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
           },
         ])
       ),
-    } as unknown as ReturnType<typeof dbModule.getDb>);
+    });
 
     const res = await postAgentProposal(
       new Request("http://localhost/api/agent/proposals", {
@@ -843,11 +864,11 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     vi.spyOn(authModule, "getOrCreateAuthenticatedUser").mockResolvedValue(
       SAMPLE_USER
     );
-    vi.spyOn(dbModule, "getDb").mockReturnValue({
+    mockRlsDb({
       select: vi.fn(() =>
         makeSelectChain(Array.from({ length: 10 }, (_, i) => ({ id: `k_${i}` })))
       ),
-    } as unknown as ReturnType<typeof dbModule.getDb>);
+    });
 
     const capKeyRes = await postAgentKey(
       new Request("http://localhost/api/settings/agent-keys", {
@@ -878,7 +899,11 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
       normalizedUrl: "https://github.com/nadia",
       scanStatus: "ALLOWLIST_ONLY",
     });
-    vi.spyOn(dbModule, "getDb").mockReturnValue({
+    vi.spyOn(
+      dbModule,
+      "isSameWalletAsOpportunityCreatorRls"
+    ).mockResolvedValueOnce(true);
+    mockRlsDb({
       select: vi.fn(() =>
         makeSelectChain([
           {
@@ -887,7 +912,6 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
             jobType: "CONTRACT",
             status: "ACTIVE",
             creatorId: "other_user_same_wallet",
-            creatorWalletAddress: SAMPLE_USER.walletAddress.toUpperCase(),
             budgetChainId: 8453,
             budgetTokenSymbol: "USDC",
             compensationText: "1000 USDC",
@@ -895,7 +919,7 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
           },
         ])
       ),
-    } as unknown as ReturnType<typeof dbModule.getDb>);
+    });
 
     const sameWalletProp = await postAgentProposal(
       new Request("http://localhost/api/agent/proposals", {
@@ -912,7 +936,11 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     expect(sameWalletProp.status).toBe(409);
 
     // 3. Agent proposal: DB unique constraint violation (23505) translates cleanly to 409
-    vi.spyOn(dbModule, "getDb").mockReturnValue({
+    vi.spyOn(
+      dbModule,
+      "isSameWalletAsOpportunityCreatorRls"
+    ).mockResolvedValueOnce(false);
+    mockRlsDb({
       select: vi
         .fn()
         .mockImplementationOnce(() =>
@@ -923,7 +951,6 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
               jobType: "CONTRACT",
               status: "ACTIVE",
               creatorId: "company_2",
-              creatorWalletAddress: "0x9999999999999999999999999999999999999999",
               budgetChainId: 8453,
               budgetTokenSymbol: "USDC",
               compensationText: "1000 USDC",
@@ -941,7 +968,7 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
           }),
         })),
       })),
-    } as unknown as ReturnType<typeof dbModule.getDb>);
+    });
 
     const uniqueRaceRes = await postAgentProposal(
       new Request("http://localhost/api/agent/proposals", {
@@ -1002,9 +1029,9 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
         createdAt: new Date(),
       },
     });
-    vi.spyOn(dbModule, "getDb").mockReturnValueOnce({
+    mockRlsDbOnce({
       select: vi.fn(() => makeSelectChain([])),
-    } as unknown as ReturnType<typeof dbModule.getDb>);
+    });
 
     const missingOppInv = await postAgentInvoice(
       new Request("http://localhost/api/agent/invoices", {
@@ -1022,11 +1049,11 @@ describe("Agent Auth & Settings/Agent API (T-20)", () => {
     );
     expect(missingOppInv.status).toBe(404);
 
-    vi.spyOn(dbModule, "getDb").mockReturnValueOnce({
+    mockRlsDbOnce({
       select: vi.fn(() =>
         makeSelectChain([{ id: "opp_other", creatorId: "someone_else" }])
       ),
-    } as unknown as ReturnType<typeof dbModule.getDb>);
+    });
 
     const foreignOppInv = await postAgentInvoice(
       new Request("http://localhost/api/agent/invoices", {

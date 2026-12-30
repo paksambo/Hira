@@ -5,13 +5,12 @@ import { isAddress } from "viem";
 import { z } from "zod";
 import { isSupportedChainId } from "@/config/chains";
 import { SUPPORTED_TOKEN_SYMBOLS } from "@/config/tokens";
-import { getDb } from "@/db";
+import { getCounterpartyPayoutProfileRls, withRlsContext } from "@/db";
 import {
   invoices,
   milestones,
   opportunities,
   submissions,
-  users,
 } from "@/db/schema";
 import { getOrCreateAuthenticatedUser } from "@/lib/auth";
 import {
@@ -53,35 +52,6 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     const { id } = await context.params;
-    const db = getDb();
-
-    const [opp] = await db
-      .select()
-      .from(opportunities)
-      .where(eq(opportunities.id, id))
-      .limit(1);
-
-    if (!opp) {
-      return NextResponse.json({ error: "Opportunity not found." }, { status: 404 });
-    }
-    if (opp.origin !== "NATIVE" || opp.jobType !== "BOUNTY") {
-      return NextResponse.json(
-        { error: "Winner selection is only available for native bounties." },
-        { status: 400 }
-      );
-    }
-    if (opp.creatorId !== user.id) {
-      return NextResponse.json(
-        { error: "Only the opportunity creator can select a winner." },
-        { status: 403 }
-      );
-    }
-    if (opp.status !== "ACTIVE") {
-      return NextResponse.json(
-        { error: "A winner has already been selected or this bounty is closed." },
-        { status: 409 }
-      );
-    }
 
     let rawBody: unknown;
     try {
@@ -101,127 +71,174 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
-    const [sub] = await db
-      .select()
-      .from(submissions)
-      .where(
-        and(
-          eq(submissions.id, parsed.data.submissionId),
-          eq(submissions.opportunityId, opp.id)
-        )
-      )
-      .limit(1);
+    const result = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        const [opp] = await tx
+          .select()
+          .from(opportunities)
+          .where(eq(opportunities.id, id))
+          .limit(1);
 
-    if (!sub) {
-      return NextResponse.json(
-        { error: "Submission not found for this bounty." },
-        { status: 404 }
-      );
-    }
-    if (sub.status !== "SUBMITTED") {
-      return NextResponse.json(
-        { error: "This submission has already been processed." },
-        { status: 409 }
-      );
-    }
-    if (sub.talentId === user.id) {
-      return NextResponse.json(
-        { error: "You cannot select your own submission as the bounty winner." },
-        { status: 409 }
-      );
-    }
+        if (!opp) {
+          return {
+            kind: "error" as const,
+            status: 404,
+            body: { error: "Opportunity not found." },
+          };
+        }
+        if (opp.origin !== "NATIVE" || opp.jobType !== "BOUNTY") {
+          return {
+            kind: "error" as const,
+            status: 400,
+            body: { error: "Winner selection is only available for native bounties." },
+          };
+        }
+        if (opp.creatorId !== user.id) {
+          return {
+            kind: "error" as const,
+            status: 403,
+            body: { error: "Only the opportunity creator can select a winner." },
+          };
+        }
+        if (opp.status !== "ACTIVE") {
+          return {
+            kind: "error" as const,
+            status: 409,
+            body: {
+              error: "A winner has already been selected or this bounty is closed.",
+            },
+          };
+        }
 
-    const [winner] = await db
-      .select()
-      .from(users)
-      .where(eq(users.id, sub.talentId))
-      .limit(1);
+        const [sub] = await tx
+          .select()
+          .from(submissions)
+          .where(
+            and(
+              eq(submissions.id, parsed.data.submissionId),
+              eq(submissions.opportunityId, opp.id)
+            )
+          )
+          .limit(1);
 
-    if (!winner || !winner.walletAddress || !isAddress(winner.walletAddress)) {
-      return NextResponse.json(
-        { error: "Winner does not have a valid payout wallet address." },
-        { status: 400 }
-      );
-    }
-    if (
-      user.walletAddress &&
-      winner.walletAddress.toLowerCase() === user.walletAddress.toLowerCase()
-    ) {
-      return NextResponse.json(
-        { error: "You cannot select a submission linked to your own wallet address." },
-        { status: 409 }
-      );
-    }
+        if (!sub) {
+          return {
+            kind: "error" as const,
+            status: 404,
+            body: { error: "Submission not found for this bounty." },
+          };
+        }
+        if (sub.status !== "SUBMITTED") {
+          return {
+            kind: "error" as const,
+            status: 409,
+            body: { error: "This submission has already been processed." },
+          };
+        }
+        if (sub.talentId === user.id) {
+          return {
+            kind: "error" as const,
+            status: 409,
+            body: {
+              error: "You cannot select your own submission as the bounty winner.",
+            },
+          };
+        }
 
-    const tokenRes = resolveTargetToken({
-      chainId: parsed.data.targetChainId,
-      tokenSymbol: parsed.data.targetTokenSymbol,
-      fallbackChainId: opp.budgetChainId ?? winner.defaultPayoutChainId,
-      fallbackTokenSymbol: opp.budgetTokenSymbol ?? winner.defaultPayoutToken,
-      compensationText: opp.compensationText,
-    });
-    if (!tokenRes.ok) {
-      return NextResponse.json({ error: tokenRes.error }, { status: 400 });
-    }
+        const winner = await getCounterpartyPayoutProfileRls(
+          tx,
+          opp.id,
+          sub.talentId
+        );
 
-    const unitsRes = resolveOpportunityPayoutUnits(opp, tokenRes.token);
-    if (!unitsRes.ok) {
-      return NextResponse.json({ error: unitsRes.error }, { status: 400 });
-    }
+        if (!winner || !winner.walletAddress || !isAddress(winner.walletAddress)) {
+          return {
+            kind: "error" as const,
+            status: 400,
+            body: { error: "Winner does not have a valid payout wallet address." },
+          };
+        }
+        if (
+          user.walletAddress &&
+          winner.walletAddress.toLowerCase() === user.walletAddress.toLowerCase()
+        ) {
+          return {
+            kind: "error" as const,
+            status: 409,
+            body: {
+              error:
+                "You cannot select a submission linked to your own wallet address.",
+            },
+          };
+        }
 
-    const invoiceId = nanoid();
-    const invoiceSlug = nanoid(21);
-    const milestoneId = nanoid();
-    const totalAmountUnits = unitsRes.units.toString();
-    const expiresAt = new Date(Date.now() + 7 * 86_400_000);
+        const tokenRes = resolveTargetToken({
+          chainId: parsed.data.targetChainId,
+          tokenSymbol: parsed.data.targetTokenSymbol,
+          fallbackChainId: opp.budgetChainId ?? winner.defaultPayoutChainId,
+          fallbackTokenSymbol: opp.budgetTokenSymbol ?? winner.defaultPayoutToken,
+          compensationText: opp.compensationText,
+        });
+        if (!tokenRes.ok) {
+          return {
+            kind: "error" as const,
+            status: 400,
+            body: { error: tokenRes.error },
+          };
+        }
 
-    // Re-bind the master deliverable ciphertext from submission AAD to the new milestone AAD
-    // (and upgrade key version / legacy rows) before claiming the bounty.
-    const milestoneHandover = reencryptHandover(
-      {
-        ciphertext: sub.masterCiphertext,
-        iv: sub.masterIv,
-        authTag: sub.masterAuthTag,
-      },
-      {
-        aad: buildSubmissionMasterAad(sub.id),
-        allowLegacyUnbound: true,
-      },
-      {
-        aad: buildMilestoneHandoverAad(milestoneId),
-      }
-    );
+        const unitsRes = resolveOpportunityPayoutUnits(opp, tokenRes.token);
+        if (!unitsRes.ok) {
+          return {
+            kind: "error" as const,
+            status: 400,
+            body: { error: unitsRes.error },
+          };
+        }
 
-    // Atomically claim the ACTIVE bounty before creating payout records (prevents TOCTOU double-winner).
-    const claimedOpps = await db
-      .update(opportunities)
-      .set({ status: "CLOSED" })
-      .where(and(eq(opportunities.id, opp.id), eq(opportunities.status, "ACTIVE")))
-      .returning({ id: opportunities.id });
+        const invoiceId = nanoid();
+        const invoiceSlug = nanoid(21);
+        const milestoneId = nanoid();
+        const totalAmountUnits = unitsRes.units.toString();
+        const expiresAt = new Date(Date.now() + 7 * 86_400_000);
 
-    if (claimedOpps.length === 0) {
-      return NextResponse.json(
-        { error: "A winner has already been selected or this bounty is closed." },
-        { status: 409 }
-      );
-    }
+        // Re-bind the master deliverable ciphertext from submission AAD to the new milestone AAD
+        // (and upgrade key version / legacy rows) before claiming the bounty.
+        const milestoneHandover = reencryptHandover(
+          {
+            ciphertext: sub.masterCiphertext,
+            iv: sub.masterIv,
+            authTag: sub.masterAuthTag,
+          },
+          {
+            aad: buildSubmissionMasterAad(sub.id),
+            allowLegacyUnbound: true,
+          },
+          {
+            aad: buildMilestoneHandoverAad(milestoneId),
+          }
+        );
 
-    let createdInvoices: Array<typeof invoices.$inferSelect>;
-    let updatedSubmissions: Array<{
-      id: string;
-      opportunityId: string;
-      talentId: string;
-      previewUrl: string;
-      previewSummary: string | null;
-      proofSha256: string;
-      status: string;
-      invoiceId: string | null;
-      createdAt: Date;
-    }>;
+        // Atomically claim the ACTIVE bounty inside this RLS transaction (prevents TOCTOU double-winner).
+        const claimedOpps = await tx
+          .update(opportunities)
+          .set({ status: "CLOSED" })
+          .where(and(eq(opportunities.id, opp.id), eq(opportunities.status, "ACTIVE")))
+          .returning({ id: opportunities.id });
 
-    try {
-      [createdInvoices, , updatedSubmissions] = await db.batch([
-        db
+        if (claimedOpps.length === 0) {
+          return {
+            kind: "error" as const,
+            status: 409,
+            body: {
+              error:
+                "A winner has already been selected or this bounty is closed.",
+            },
+          };
+        }
+
+        const [createdInvoice] = await tx
           .insert(invoices)
           .values({
             id: invoiceId,
@@ -241,8 +258,9 @@ export async function POST(request: Request, context: RouteContext) {
             status: "AWAITING_PAYMENT",
             expiresAt,
           })
-          .returning(),
-        db.insert(milestones).values({
+          .returning();
+
+        await tx.insert(milestones).values({
           id: milestoneId,
           invoiceId,
           sequenceOrder: 1,
@@ -253,14 +271,17 @@ export async function POST(request: Request, context: RouteContext) {
           handoverIv: milestoneHandover.iv,
           handoverAuthTag: milestoneHandover.authTag,
           unlockedAt: null,
-        }),
-        db
+        });
+
+        const [updatedSubmission] = await tx
           .update(submissions)
           .set({
             status: "WINNER_SELECTED",
             invoiceId,
           })
-          .where(and(eq(submissions.id, sub.id), eq(submissions.status, "SUBMITTED")))
+          .where(
+            and(eq(submissions.id, sub.id), eq(submissions.status, "SUBMITTED"))
+          )
           .returning({
             id: submissions.id,
             opportunityId: submissions.opportunityId,
@@ -271,23 +292,27 @@ export async function POST(request: Request, context: RouteContext) {
             status: submissions.status,
             invoiceId: submissions.invoiceId,
             createdAt: submissions.createdAt,
-          }),
-      ]);
-    } catch (batchError) {
-      await db
-        .update(opportunities)
-        .set({ status: "ACTIVE" })
-        .where(and(eq(opportunities.id, opp.id), eq(opportunities.status, "CLOSED")))
-        .catch(() => undefined);
-      throw batchError;
+          });
+
+        return {
+          kind: "ok" as const,
+          invoiceSlug,
+          invoice: createdInvoice,
+          submission: updatedSubmission,
+        };
+      }
+    );
+
+    if (result.kind === "error") {
+      return NextResponse.json(result.body, { status: result.status });
     }
 
     return NextResponse.json(
       {
-        paymentUrl: `/pay/${invoiceSlug}`,
-        invoiceSlug,
-        invoice: createdInvoices[0],
-        submission: updatedSubmissions[0],
+        paymentUrl: `/pay/${result.invoiceSlug}`,
+        invoiceSlug: result.invoiceSlug,
+        invoice: result.invoice,
+        submission: result.submission,
       },
       { status: 201 }
     );

@@ -11,7 +11,8 @@ import {
 import type { SupportedChainId } from "@/config/chains";
 import type { TokenConfig } from "@/config/tokens";
 import type { PaymentAttemptStatus } from "@/db/schema";
-import { applyFeeBps, formatCurrencyDisplay } from "@/lib/money";
+import { calculatePaymentFee } from "@/lib/fees";
+import { formatCurrencyDisplay } from "@/lib/money";
 import { formatWalletError } from "@/lib/wallet-errors";
 
 export interface QuotePayload {
@@ -30,6 +31,7 @@ export interface QuotePayload {
   executionDurationSeconds: number;
   priceImpactPct: number;
   platformFeeBps?: number;
+  platformFeeUnits?: string;
   gasCosts?: Array<{ amountUSD?: string; token?: { symbol?: string } }>;
   transactionRequest?: {
     to?: string;
@@ -227,10 +229,16 @@ export function usePaymentExecution({
 
   const formattedFeeAmount = useMemo(() => {
     if (!quote || (quote.platformFeeBps ?? 0) <= 0) return null;
-    const feeUnits = applyFeeBps(
-      quote.fromAmountUnits,
-      quote.platformFeeBps ?? 0
-    ).feeUnits;
+    const feeUnits =
+      quote.platformFeeUnits ??
+      calculatePaymentFee({
+        sourceChainId: quote.fromChainId,
+        sourceTokenAddress: quote.fromToken.address,
+        targetChainId: quote.toChainId,
+        targetTokenAddress: quote.toToken.address,
+        sourceAmountUnits: quote.fromAmountUnits,
+        quotedFeeBps: quote.platformFeeBps ?? 0,
+      }).feeUnits;
     return formatCurrencyDisplay(
       feeUnits,
       quote.fromToken.decimals,

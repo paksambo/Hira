@@ -2,14 +2,14 @@ import { desc, eq, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getExplorerTxUrl, isSupportedChainId } from "@/config/chains";
 import { getTokenByAddress } from "@/config/tokens";
-import { getDb } from "@/db";
+import { withRlsContext } from "@/db";
 import { invoices, milestones, paymentAttempts } from "@/db/schema";
 import { AuthError, getOrCreateAuthenticatedUser } from "@/lib/auth";
+import { calculatePaymentFee } from "@/lib/fees";
 
 export async function GET(request: Request) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
-    const db = getDb();
     const walletLower = user.walletAddress.trim().toLowerCase();
 
     const ownershipFilter = walletLower
@@ -20,36 +20,40 @@ export async function GET(request: Request) {
         )
       : eq(invoices.creatorId, user.id);
 
-    const rows = await db
-      .select({
-        attempt: paymentAttempts,
-        milestone: {
-          id: milestones.id,
-          title: milestones.title,
-          sequenceOrder: milestones.sequenceOrder,
-          amountUnits: milestones.amountUnits,
-          status: milestones.status,
-          unlockedAt: milestones.unlockedAt,
-        },
-        invoice: {
-          id: invoices.id,
-          slug: invoices.slug,
-          title: invoices.title,
-          mode: invoices.mode,
-          paymentType: invoices.paymentType,
-          creatorId: invoices.creatorId,
-          recipientAddress: invoices.recipientAddress,
-          targetChainId: invoices.targetChainId,
-          targetTokenAddress: invoices.targetTokenAddress,
-          targetTokenSymbol: invoices.targetTokenSymbol,
-          targetTokenDecimals: invoices.targetTokenDecimals,
-        },
-      })
-      .from(paymentAttempts)
-      .innerJoin(milestones, eq(paymentAttempts.milestoneId, milestones.id))
-      .innerJoin(invoices, eq(milestones.invoiceId, invoices.id))
-      .where(ownershipFilter)
-      .orderBy(desc(paymentAttempts.createdAt));
+    const rows = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) =>
+        tx
+          .select({
+            attempt: paymentAttempts,
+            milestone: {
+              id: milestones.id,
+              title: milestones.title,
+              sequenceOrder: milestones.sequenceOrder,
+              amountUnits: milestones.amountUnits,
+              status: milestones.status,
+              unlockedAt: milestones.unlockedAt,
+            },
+            invoice: {
+              id: invoices.id,
+              slug: invoices.slug,
+              title: invoices.title,
+              mode: invoices.mode,
+              paymentType: invoices.paymentType,
+              creatorId: invoices.creatorId,
+              recipientAddress: invoices.recipientAddress,
+              targetChainId: invoices.targetChainId,
+              targetTokenAddress: invoices.targetTokenAddress,
+              targetTokenSymbol: invoices.targetTokenSymbol,
+              targetTokenDecimals: invoices.targetTokenDecimals,
+            },
+          })
+          .from(paymentAttempts)
+          .innerJoin(milestones, eq(paymentAttempts.milestoneId, milestones.id))
+          .innerJoin(invoices, eq(milestones.invoiceId, invoices.id))
+          .where(ownershipFilter)
+          .orderBy(desc(paymentAttempts.createdAt))
+    );
 
     const transactions = rows.map(({ attempt, milestone, invoice }) => {
       const sourceToken = getTokenByAddress(
@@ -81,6 +85,15 @@ export async function GET(request: Request) {
           ? getExplorerTxUrl(invoice.targetChainId, attempt.destTxHash)
           : null;
 
+      const feeSummary = calculatePaymentFee({
+        sourceChainId: attempt.sourceChainId,
+        sourceTokenAddress: attempt.sourceTokenAddress,
+        targetChainId: invoice.targetChainId,
+        targetTokenAddress: invoice.targetTokenAddress,
+        sourceAmountUnits: attempt.sourceAmountUnits,
+        quotedFeeBps: attempt.platformFeeBps,
+      });
+
       return {
         id: attempt.id,
         direction,
@@ -93,7 +106,8 @@ export async function GET(request: Request) {
           sourceToken?.decimals ?? invoice.targetTokenDecimals,
         sourceAmountUnits: attempt.sourceAmountUnits,
         minAmountOutUnits: attempt.minAmountOutUnits,
-        platformFeeBps: attempt.platformFeeBps,
+        platformFeeBps: feeSummary.feeBps,
+        platformFeeUnits: feeSummary.feeUnits,
         lifiTool: attempt.lifiTool,
         sourceTxHash: attempt.sourceTxHash,
         destTxHash: attempt.destTxHash,

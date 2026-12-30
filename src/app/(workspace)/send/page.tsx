@@ -591,6 +591,9 @@ export default function ManageAssetsPage() {
           sourceTokenAddress: quote.fromToken.address,
           sourceAmountUnits: quote.fromAmountUnits,
           minAmountOutUnits: quote.minAmountOutUnits,
+          ...(quote.platformFeeBps !== undefined
+            ? { platformFeeBps: quote.platformFeeBps }
+            : {}),
           lifiTool: quote.tool,
           sourceTxHash,
         }),
@@ -647,6 +650,7 @@ export default function ManageAssetsPage() {
   }
 
   function selectAssetForSend(token: TokenConfig) {
+    if (!isSupportedChainId(token.chainId)) return;
     setFromChainId(token.chainId);
     setFromTokenAddress(token.address);
     setDifferentDestination(false);
@@ -947,13 +951,15 @@ export default function ManageAssetsPage() {
               All networks
             </button>
             {CHAIN_LIST.map((chain) => {
-              const active = chainFilter === chain.id;
+              if (!isSupportedChainId(chain.id)) return null;
+              const chainId = chain.id;
+              const active = chainFilter === chainId;
               return (
                 <button
-                  key={chain.id}
+                  key={chainId}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setChainFilter(chain.id)}
+                  onClick={() => setChainFilter(chainId)}
                   className={cn(
                     "min-h-11 rounded-[var(--hira-radius-pill)] border px-3.5 py-1.5 text-xs font-medium transition-colors",
                     active
@@ -1091,9 +1097,11 @@ export default function ManageAssetsPage() {
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() =>
-                            openDeposit(holding.token.chainId, displayAddress)
-                          }
+                          onClick={() => {
+                            if (isSupportedChainId(holding.token.chainId)) {
+                              openDeposit(holding.token.chainId, displayAddress);
+                            }
+                          }}
                           className="inline-flex min-h-11 items-center gap-1 rounded-[var(--hira-radius-control)] border border-[var(--hira-border)] bg-[var(--hira-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hira-ink)] transition-colors hover:bg-[var(--hira-subtle)]"
                         >
                           <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />

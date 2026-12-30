@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isSupportedChainId } from "@/config/chains";
 import { getTokenBySymbol, SUPPORTED_TOKEN_SYMBOLS } from "@/config/tokens";
-import { getDb } from "@/db";
+import { withRlsContext } from "@/db";
 import { USER_MODES, users } from "@/db/schema";
 import {
   AuthError,
@@ -124,24 +124,33 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const db = getDb();
-    const [updated] = await db
-      .update(users)
-      .set({
-        displayName:
-          data.displayName !== undefined ? data.displayName : user.displayName,
-        defaultMode:
-          data.defaultMode !== undefined ? data.defaultMode : user.defaultMode,
-        email: data.email !== undefined ? data.email : user.email,
-        telegramHandle:
-          data.telegramHandle !== undefined
-            ? data.telegramHandle
-            : user.telegramHandle,
-        defaultPayoutChainId: nextChainId,
-        defaultPayoutToken: nextToken,
-      })
-      .where(eq(users.id, user.id))
-      .returning();
+    const updated = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        const [row] = await tx
+          .update(users)
+          .set({
+            displayName:
+              data.displayName !== undefined
+                ? data.displayName
+                : user.displayName,
+            defaultMode:
+              data.defaultMode !== undefined
+                ? data.defaultMode
+                : user.defaultMode,
+            email: data.email !== undefined ? data.email : user.email,
+            telegramHandle:
+              data.telegramHandle !== undefined
+                ? data.telegramHandle
+                : user.telegramHandle,
+            defaultPayoutChainId: nextChainId,
+            defaultPayoutToken: nextToken,
+          })
+          .where(eq(users.id, user.id))
+          .returning();
+        return row;
+      }
+    );
 
     if (!updated) {
       return NextResponse.json(

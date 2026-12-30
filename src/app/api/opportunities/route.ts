@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getChainConfig, isSupportedChainId } from "@/config/chains";
 import { SUPPORTED_TOKEN_SYMBOLS } from "@/config/tokens";
-import { getDb } from "@/db";
+import { withRlsContext } from "@/db";
 import {
   opportunities,
   OPPORTUNITY_CATEGORIES,
@@ -74,7 +74,6 @@ export async function GET(request: Request) {
       return rateLimitResponse(rate);
     }
 
-    const db = getDb();
     const { searchParams } = new URL(request.url);
     const category = searchParams.get("category")?.toUpperCase();
     const jobType = searchParams.get("jobType")?.toUpperCase();
@@ -90,9 +89,11 @@ export async function GET(request: Request) {
 
     const now = new Date();
     const conditions: SQL[] = [];
+    let rlsContext: { userId?: string | null; walletAddress?: string | null } = {};
 
     if (mine) {
       const user = await getOrCreateAuthenticatedUser(request);
+      rlsContext = { userId: user.id, walletAddress: user.walletAddress };
       conditions.push(eq(opportunities.creatorId, user.id));
     } else {
       conditions.push(buildActiveOpportunityCondition(now));
@@ -127,23 +128,30 @@ export async function GET(request: Request) {
       if (searchCond) conditions.push(searchCond);
     }
 
-    const baseQuery = db
-      .select()
-      .from(opportunities)
-      .where(and(...conditions))
-      .orderBy(desc(sql`COALESCE(${opportunities.publishedAt}, ${opportunities.scrapedAt})`));
+    const { pageRows, hasMore, repMap } = await withRlsContext(
+      rlsContext,
+      async (tx) => {
+        const baseQuery = tx
+          .select()
+          .from(opportunities)
+          .where(and(...conditions))
+          .orderBy(
+            desc(sql`COALESCE(${opportunities.publishedAt}, ${opportunities.scrapedAt})`)
+          );
 
-    const rows =
-      offset > 0
-        ? await baseQuery.limit(limit + 1).offset(offset)
-        : await baseQuery.limit(limit + 1);
+        const rows =
+          offset > 0
+            ? await baseQuery.limit(limit + 1).offset(offset)
+            : await baseQuery.limit(limit + 1);
 
-    const hasMore = rows.length > limit;
-    const pageRows = hasMore ? rows.slice(0, limit) : rows;
-
-    const repMap = await getReputationMap(
-      db,
-      pageRows.filter((r) => r.origin === "NATIVE").map((r) => r.creatorId)
+        const more = rows.length > limit;
+        const page = more ? rows.slice(0, limit) : rows;
+        const reps = await getReputationMap(
+          tx,
+          page.filter((r) => r.origin === "NATIVE").map((r) => r.creatorId)
+        );
+        return { pageRows: page, hasMore: more, repMap: reps };
+      }
     );
 
     let lastSyncedMs = 0;
@@ -366,87 +374,104 @@ export async function POST(request: Request) {
     }
 
     const now = new Date();
-    const db = getDb();
-
-    // Prevent accidental duplicate active native postings by the same creator.
     const incomingFingerprint = buildJobFingerprint({
       companyName: data.companyName,
       title: data.title,
     });
-    if (incomingFingerprint) {
-      const existingActive = await db
-        .select({
-          id: opportunities.id,
-          origin: opportunities.origin,
-          status: opportunities.status,
-          jobType: opportunities.jobType,
-          title: opportunities.title,
-          companyName: opportunities.companyName,
-          deadlineAt: opportunities.deadlineAt,
-          publishedAt: opportunities.publishedAt,
-          scrapedAt: opportunities.scrapedAt,
-        })
-        .from(opportunities)
-        .where(
-          and(
-            eq(opportunities.creatorId, user.id),
-            eq(opportunities.origin, "NATIVE"),
-            eq(opportunities.status, "ACTIVE"),
-            eq(opportunities.jobType, data.jobType)
-          )
-        );
+    const { created, repMap, duplicateId } = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        if (incomingFingerprint) {
+          const existingActive = await tx
+            .select({
+              id: opportunities.id,
+              origin: opportunities.origin,
+              status: opportunities.status,
+              jobType: opportunities.jobType,
+              title: opportunities.title,
+              companyName: opportunities.companyName,
+              deadlineAt: opportunities.deadlineAt,
+              publishedAt: opportunities.publishedAt,
+              scrapedAt: opportunities.scrapedAt,
+            })
+            .from(opportunities)
+            .where(
+              and(
+                eq(opportunities.creatorId, user.id),
+                eq(opportunities.origin, "NATIVE"),
+                eq(opportunities.status, "ACTIVE"),
+                eq(opportunities.jobType, data.jobType)
+              )
+            );
 
-      const duplicate = existingActive.find(
-        (row) =>
-          row.origin === "NATIVE" &&
-          row.jobType === data.jobType &&
-          !isOpportunityExpired(row, now) &&
-          buildJobFingerprint({
-            companyName: row.companyName,
-            title: row.title,
-          }) === incomingFingerprint
-      );
+          const duplicate = existingActive.find(
+            (row) =>
+              row.origin === "NATIVE" &&
+              row.jobType === data.jobType &&
+              !isOpportunityExpired(row, now) &&
+              buildJobFingerprint({
+                companyName: row.companyName,
+                title: row.title,
+              }) === incomingFingerprint
+          );
 
-      if (duplicate) {
-        return NextResponse.json(
-          {
-            error:
-              "An active opportunity with the same title and company already exists.",
-            existingOpportunityId: duplicate.id,
-          },
-          { status: 409 }
-        );
+          if (duplicate) {
+            return {
+              created: undefined,
+              repMap: new Map(),
+              duplicateId: duplicate.id,
+            };
+          }
+        }
+
+        const [inserted] = await tx
+          .insert(opportunities)
+          .values({
+            id: nanoid(),
+            origin: "NATIVE",
+            creatorId: user.id,
+            sourceName: "Hira",
+            externalId: null,
+            sourceUrl: null,
+            title: data.title,
+            companyName: data.companyName,
+            description: data.description,
+            category: data.category,
+            jobType: data.jobType,
+            tags: data.tags,
+            compensationText,
+            budgetUnits,
+            budgetChainId,
+            budgetTokenSymbol,
+            budgetDecimals,
+            fundsVerified,
+            fundsVerifiedAt,
+            deadlineAt,
+            publishedAt: now,
+            status: "ACTIVE",
+            scrapedAt: now,
+          })
+          .returning();
+
+        if (!inserted) {
+          return { created: undefined, repMap: new Map(), duplicateId: null };
+        }
+
+        const reps = await getReputationMap(tx, [user.id]);
+        return { created: inserted, repMap: reps, duplicateId: null };
       }
-    }
+    );
 
-    const [created] = await db
-      .insert(opportunities)
-      .values({
-        id: nanoid(),
-        origin: "NATIVE",
-        creatorId: user.id,
-        sourceName: "Hira",
-        externalId: null,
-        sourceUrl: null,
-        title: data.title,
-        companyName: data.companyName,
-        description: data.description,
-        category: data.category,
-        jobType: data.jobType,
-        tags: data.tags,
-        compensationText,
-        budgetUnits,
-        budgetChainId,
-        budgetTokenSymbol,
-        budgetDecimals,
-        fundsVerified,
-        fundsVerifiedAt,
-        deadlineAt,
-        publishedAt: now,
-        status: "ACTIVE",
-        scrapedAt: now,
-      })
-      .returning();
+    if (duplicateId) {
+      return NextResponse.json(
+        {
+          error:
+            "An active opportunity with the same title and company already exists.",
+          existingOpportunityId: duplicateId,
+        },
+        { status: 409 }
+      );
+    }
 
     if (!created) {
       return NextResponse.json(
@@ -455,7 +480,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const repMap = await getReputationMap(db, [user.id]);
     return NextResponse.json(
       {
         opportunity: {

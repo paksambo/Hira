@@ -12,6 +12,8 @@
     "db:push": "drizzle-kit push",
     "db:generate": "drizzle-kit generate",
     "db:rls": "tsx scripts/apply-rls.ts",
+    "crypto:rotate": "tsx scripts/rotate-encryption-key.ts",
+    "audit:prod-config": "tsx scripts/audit-prod-config.ts",
     "telegram:setup": "tsx scripts/setup-telegram-bot.ts"
   },
   "dependencies": {

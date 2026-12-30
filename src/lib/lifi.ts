@@ -11,13 +11,20 @@ import {
 import { encodeFunctionData, erc20Abi, isAddress } from "viem";
 import { isSupportedChainId, type SupportedChainId } from "@/config/chains";
 import { getTokenByAddress, type TokenConfig } from "@/config/tokens";
-import { applyFeeBps, scaleTokenUnits, toBigIntUnits } from "./money";
+import {
+  calculateGrossSourceUnits,
+  calculatePaymentFee,
+  DIRECT_TRANSFER_TOOL,
+  HIRA_PLATFORM_FEE_BPS,
+  HIRA_PLATFORM_FEE_RATE,
+  isDirectSameAssetTransfer,
+  type FeeCostLike,
+} from "./fees";
+import { scaleTokenUnits, toBigIntUnits } from "./money";
 
-export const HIRA_PLATFORM_FEE_RATE = 0.003; // 0.3%
-export const HIRA_PLATFORM_FEE_BPS = 30;
+export { DIRECT_TRANSFER_TOOL, HIRA_PLATFORM_FEE_BPS, HIRA_PLATFORM_FEE_RATE };
 export const QUOTE_TTL_SECONDS = 45;
 export const MAX_PRICE_IMPACT_PCT = 2.0;
-export const DIRECT_TRANSFER_TOOL = "direct";
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 let lifiConfigured = false;
@@ -59,6 +66,7 @@ export interface HiraQuoteSuccess {
   readonly executionDurationSeconds: number;
   readonly priceImpactPct: number;
   readonly platformFeeBps: number;
+  readonly platformFeeUnits: string;
   readonly slippage: number;
   readonly feeCosts: NonNullable<LiFiStep["estimate"]>["feeCosts"];
   readonly gasCosts: NonNullable<LiFiStep["estimate"]>["gasCosts"];
@@ -118,7 +126,8 @@ export type PriceImpactEvaluation =
 function computeSamePegUnitImpactPct(
   step: LiFiStep,
   fromToken: TokenConfig,
-  toToken: TokenConfig
+  toToken: TokenConfig,
+  platformFeeBps = HIRA_PLATFORM_FEE_BPS
 ): number | null {
   try {
     const fromUnits = toBigIntUnits(step.estimate?.fromAmount ?? "");
@@ -128,8 +137,14 @@ function computeSamePegUnitImpactPct(
     const maxDecimals = Math.max(fromToken.decimals, toToken.decimals);
     const normFrom = fromUnits * 10n ** BigInt(maxDecimals - fromToken.decimals);
     const normTo = toUnits * 10n ** BigInt(maxDecimals - toToken.decimals);
+    const effectiveBps =
+      Number.isInteger(platformFeeBps) &&
+      platformFeeBps >= 0 &&
+      platformFeeBps < 10_000
+        ? platformFeeBps
+        : HIRA_PLATFORM_FEE_BPS;
     const netFromAfterFee =
-      (normFrom * BigInt(10_000 - HIRA_PLATFORM_FEE_BPS)) / 10_000n;
+      (normFrom * BigInt(10_000 - effectiveBps)) / 10_000n;
     if (netFromAfterFee <= 0n) return null;
     if (normTo >= netFromAfterFee) return 0;
 
@@ -144,7 +159,8 @@ function computeSamePegUnitImpactPct(
 export function evaluatePriceImpact(
   step: LiFiStep,
   fromToken?: TokenConfig,
-  toToken?: TokenConfig
+  toToken?: TokenConfig,
+  platformFeeBps = HIRA_PLATFORM_FEE_BPS
 ): PriceImpactEvaluation {
   const fromUsdRaw = String(step.estimate?.fromAmountUSD ?? "").trim();
   const toUsdRaw = String(step.estimate?.toAmountUSD ?? "").trim();
@@ -187,7 +203,12 @@ export function evaluatePriceImpact(
     };
   }
 
-  const unitImpactPct = computeSamePegUnitImpactPct(step, fromToken, toToken);
+  const unitImpactPct = computeSamePegUnitImpactPct(
+    step,
+    fromToken,
+    toToken,
+    platformFeeBps
+  );
   if (unitImpactPct === null) {
     return {
       ok: false,
@@ -310,10 +331,21 @@ export async function getHiraQuote(
   // Fast-path: Direct same-chain, same-token ERC-20 transfer.
   // LI.FI rejects quotes where source and destination token on the same chain are identical.
   if (
-    input.fromChainId === input.toChainId &&
-    fromToken.address.toLowerCase() === toToken.address.toLowerCase()
+    isDirectSameAssetTransfer({
+      sourceChainId: input.fromChainId,
+      sourceTokenAddress: fromToken.address,
+      targetChainId: input.toChainId,
+      targetTokenAddress: toToken.address,
+    })
   ) {
     const directUnits = requestedToUnits ?? requestedFromUnits!;
+    const directFee = calculatePaymentFee({
+      sourceChainId: input.fromChainId,
+      sourceTokenAddress: fromToken.address,
+      targetChainId: input.toChainId,
+      targetTokenAddress: toToken.address,
+      sourceAmountUnits: directUnits,
+    });
     const calldata = encodeFunctionData({
       abi: erc20Abi,
       functionName: "transfer",
@@ -335,7 +367,8 @@ export async function getHiraQuote(
       approvalAddress: ZERO_ADDRESS,
       executionDurationSeconds: 15,
       priceImpactPct: 0,
-      platformFeeBps: 0,
+      platformFeeBps: directFee.feeBps,
+      platformFeeUnits: directFee.feeUnits,
       slippage: 0,
       feeCosts: [],
       gasCosts: [],
@@ -403,7 +436,7 @@ export async function getHiraQuote(
       // Fallback to grossed-up exact-input quote when LI.FI rejects toAmount.
       if (fromToken.peggedCurrency === toToken.peggedCurrency) {
         const grossTarget = useIntegratorFee
-          ? applyFeeBps(requestedToUnits, HIRA_PLATFORM_FEE_BPS).grossUnits
+          ? calculateGrossSourceUnits(requestedToUnits, HIRA_PLATFORM_FEE_BPS)
           : requestedToUnits;
         const fallbackFromUnits = scaleTokenUnits(
           grossTarget,
@@ -444,8 +477,8 @@ export async function getHiraQuote(
         // Cross-currency exact-output fallback (e.g., USD <-> IDR) using live token USD pricing.
         try {
           const [fromInfo, toInfo] = await Promise.all([
-            callGetToken(fromToken.chainId, fromToken.address),
-            callGetToken(toToken.chainId, toToken.address),
+            callGetToken(input.fromChainId, fromToken.address),
+            callGetToken(input.toChainId, toToken.address),
           ]);
           const fromPriceUsd = Number(fromInfo.priceUSD ?? "");
           const toPriceUsd = Number(toInfo.priceUSD ?? "");
@@ -529,7 +562,22 @@ export async function getHiraQuote(
     }
   }
 
-  const priceImpact = evaluatePriceImpact(step, fromToken, toToken);
+  const quoteFee = calculatePaymentFee({
+    sourceChainId: input.fromChainId,
+    sourceTokenAddress: fromToken.address,
+    targetChainId: input.toChainId,
+    targetTokenAddress: toToken.address,
+    sourceAmountUnits: step.estimate.fromAmount,
+    integratorFeeActive: useIntegratorFee,
+    feeCosts: step.estimate.feeCosts,
+  });
+
+  const priceImpact = evaluatePriceImpact(
+    step,
+    fromToken,
+    toToken,
+    quoteFee.feeBps
+  );
   if (!priceImpact.ok) {
     return {
       ok: false,
@@ -559,7 +607,8 @@ export async function getHiraQuote(
     approvalAddress: step.estimate.approvalAddress,
     executionDurationSeconds: step.estimate.executionDuration,
     priceImpactPct,
-    platformFeeBps: useIntegratorFee ? HIRA_PLATFORM_FEE_BPS : 0,
+    platformFeeBps: quoteFee.feeBps,
+    platformFeeUnits: quoteFee.feeUnits,
     slippage,
     feeCosts: step.estimate.feeCosts ?? [],
     gasCosts: step.estimate.gasCosts ?? [],
@@ -592,6 +641,7 @@ export interface TransferStatusResult {
   readonly explorerLink?: string;
   readonly sending?: TransferEndpointDetails;
   readonly receiving?: TransferEndpointDetails;
+  readonly feeCosts?: readonly FeeCostLike[];
 }
 
 function extractTransferEndpoint(
@@ -677,6 +727,14 @@ export async function getTransferStatus(
   const explorerLink =
     typeof rawExplorerLink === "string" ? rawExplorerLink : undefined;
 
+  const rawFeeCosts = Array.isArray(record.feeCosts)
+    ? (record.feeCosts as FeeCostLike[])
+    : record.sending &&
+        typeof record.sending === "object" &&
+        Array.isArray((record.sending as Record<string, unknown>).feeCosts)
+      ? ((record.sending as Record<string, unknown>).feeCosts as FeeCostLike[])
+      : undefined;
+
   return {
     status,
     substatus: response.substatus,
@@ -685,5 +743,6 @@ export async function getTransferStatus(
     explorerLink,
     sending,
     receiving,
+    ...(rawFeeCosts ? { feeCosts: rawFeeCosts } : {}),
   };
 }

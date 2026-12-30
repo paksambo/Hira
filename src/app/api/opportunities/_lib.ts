@@ -1,4 +1,3 @@
-import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { isSupportedChainId, type SupportedChainId } from "@/config/chains";
 import {
@@ -6,15 +5,8 @@ import {
   type SupportedTokenSymbol,
   type TokenConfig,
 } from "@/config/tokens";
-import { getDb } from "@/db";
-import {
-  invoices,
-  opportunities,
-  submissions,
-  users,
-  type Opportunity,
-  type User,
-} from "@/db/schema";
+import { queryHirerReputationRls, type RlsDb } from "@/db";
+import type { Opportunity, User } from "@/db/schema";
 import {
   AuthError,
   extractAccessToken,
@@ -42,7 +34,7 @@ export async function getOptionalUser(request: Request): Promise<User | null> {
 }
 
 export async function getReputationMap(
-  db: ReturnType<typeof getDb>,
+  tx: RlsDb,
   creatorIds: readonly (string | null | undefined)[]
 ): Promise<Map<string, HirerReputation>> {
   const uniqueIds = Array.from(
@@ -51,59 +43,12 @@ export async function getReputationMap(
   const map = new Map<string, HirerReputation>();
   if (uniqueIds.length === 0) return map;
 
-  const [bountyTotals, paidTotals] = await Promise.all([
-    db
-      .select({
-        creatorId: opportunities.creatorId,
-        count: sql<number>`count(*)::int`,
-      })
-      .from(opportunities)
-      .where(
-        and(
-          eq(opportunities.origin, "NATIVE"),
-          eq(opportunities.jobType, "BOUNTY"),
-          inArray(opportunities.creatorId, uniqueIds)
-        )
-      )
-      .groupBy(opportunities.creatorId),
-    db
-      .select({
-        creatorId: opportunities.creatorId,
-        count: sql<number>`count(distinct ${submissions.opportunityId})::int`,
-      })
-      .from(submissions)
-      .innerJoin(opportunities, eq(submissions.opportunityId, opportunities.id))
-      .leftJoin(users, eq(opportunities.creatorId, users.id))
-      .leftJoin(invoices, eq(submissions.invoiceId, invoices.id))
-      .where(
-        and(
-          eq(submissions.status, "PAID"),
-          ne(submissions.talentId, opportunities.creatorId),
-          or(
-            isNull(invoices.id),
-            isNull(users.id),
-            sql`lower(${invoices.recipientAddress}) <> lower(${users.walletAddress})`
-          ),
-          inArray(opportunities.creatorId, uniqueIds)
-        )
-      )
-      .groupBy(opportunities.creatorId),
-  ]);
-
-  const paidByCreator = new Map<string, number>();
-  for (const row of paidTotals) {
-    if (row.creatorId) {
-      paidByCreator.set(row.creatorId, Number(row.count) || 0);
-    }
-  }
-
-  for (const row of bountyTotals) {
-    if (row.creatorId) {
-      map.set(row.creatorId, {
-        totalBounties: Number(row.count) || 0,
-        paidCount: paidByCreator.get(row.creatorId) ?? 0,
-      });
-    }
+  const rows = await queryHirerReputationRls(tx, uniqueIds);
+  for (const row of rows) {
+    map.set(row.creatorId, {
+      totalBounties: row.totalBounties,
+      paidCount: row.paidCount,
+    });
   }
 
   return map;

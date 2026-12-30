@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { NextResponse } from "next/server";
-import { getDb } from "@/db";
+import { withRlsContext } from "@/db";
 import { users } from "@/db/schema";
 import { AuthError, getOrCreateAuthenticatedUser } from "@/lib/auth";
 import { checkDistributedRateLimit, rateLimitResponse } from "@/lib/rate-limit";
@@ -21,14 +21,18 @@ export async function POST(request: Request) {
     const token = nanoid(24);
     const expiresAt = new Date(Date.now() + TELEGRAM_LINK_TOKEN_TTL_MS);
 
-    const db = getDb();
-    await db
-      .update(users)
-      .set({
-        telegramLinkToken: token,
-        telegramLinkTokenExpiresAt: expiresAt,
-      })
-      .where(eq(users.id, user.id));
+    await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        await tx
+          .update(users)
+          .set({
+            telegramLinkToken: token,
+            telegramLinkTokenExpiresAt: expiresAt,
+          })
+          .where(eq(users.id, user.id));
+      }
+    );
 
     const botUsername =
       (
@@ -79,15 +83,19 @@ export async function DELETE(request: Request) {
       return rateLimitResponse(rate);
     }
 
-    const db = getDb();
-    await db
-      .update(users)
-      .set({
-        telegramChatId: null,
-        telegramLinkToken: null,
-        telegramLinkTokenExpiresAt: null,
-      })
-      .where(eq(users.id, user.id));
+    await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        await tx
+          .update(users)
+          .set({
+            telegramChatId: null,
+            telegramLinkToken: null,
+            telegramLinkTokenExpiresAt: null,
+          })
+          .where(eq(users.id, user.id));
+      }
+    );
 
     return NextResponse.json(
       { connected: false },

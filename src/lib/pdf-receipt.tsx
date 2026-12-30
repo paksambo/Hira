@@ -15,7 +15,8 @@ import {
 import { getChainConfig } from "@/config/chains";
 import { getTokenByAddress } from "@/config/tokens";
 import type { PaymentAttemptStatus } from "@/db/schema";
-import { applyFeeBps, formatTokenAmount } from "@/lib/money";
+import { calculatePaymentFee, formatFeePercentage } from "@/lib/fees";
+import { formatTokenAmount } from "@/lib/money";
 import {
   NON_CUSTODIAL_SETTLEMENT_NOTE,
   getAttemptStatusMeta,
@@ -173,12 +174,6 @@ const styles = StyleSheet.create({
 
 const h = React.createElement;
 
-function formatFeePct(bps: number): string {
-  const whole = Math.floor(bps / 100);
-  const rem = bps % 100;
-  return `${whole}.${rem.toString().padStart(2, "0")}%`;
-}
-
 function receiptRow(
   label: string,
   value: string,
@@ -259,10 +254,17 @@ export function HiraReceiptDocument({ data }: { data: ReceiptData }) {
     data.targetTokenDecimals,
     6
   );
-  const isZeroFeeDirect = data.platformFeeBps === 0;
-  const feeBreakdown = applyFeeBps(data.sourceAmountUnits, data.platformFeeBps);
+  const feeSummary = calculatePaymentFee({
+    sourceChainId: data.sourceChainId,
+    sourceTokenAddress: data.sourceTokenAddress,
+    targetChainId: data.targetChainId,
+    targetTokenAddress: data.targetTokenAddress,
+    sourceAmountUnits: data.sourceAmountUnits,
+    quotedFeeBps: data.platformFeeBps,
+  });
+  const isZeroFeeDirect = feeSummary.feeBps === 0 && feeSummary.isDirectTransfer;
   const formattedFeeAmount = formatTokenAmount(
-    feeBreakdown.feeUnits,
+    feeSummary.feeUnits,
     sourceDecimals,
     6
   );
@@ -354,11 +356,15 @@ export function HiraReceiptDocument({ data }: { data: ReceiptData }) {
             ? receiptRow("Hira fee", "0% (Direct transfer)", {
                 divider: true,
               })
-            : receiptRow(
-                `Hira fee (${formatFeePct(data.platformFeeBps)})`,
-                `${formattedFeeAmount} ${sourceSymbol}`,
-                { divider: true, mono: true }
-              ),
+            : feeSummary.feeBps === 0
+              ? receiptRow("Hira fee", "0% (Swap / bridge)", {
+                  divider: true,
+                })
+              : receiptRow(
+                  `Hira fee (${formatFeePercentage(feeSummary.feeBps)})`,
+                  `${formattedFeeAmount} ${sourceSymbol}`,
+                  { divider: true, mono: true }
+                ),
           receiptRow(
             "Minimum received output",
             `${formattedMinOut} ${data.targetTokenSymbol}`,

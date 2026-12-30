@@ -5,7 +5,7 @@ import { isAddress } from "viem";
 import { z } from "zod";
 import { isSupportedChainId } from "@/config/chains";
 import { getTokenByAddress, getTokenBySymbol, type TokenConfig } from "@/config/tokens";
-import { getDb } from "@/db";
+import { withRlsContext } from "@/db";
 import {
   INVOICE_MODES,
   PAYMENT_TYPES,
@@ -186,7 +186,6 @@ function parseMilestoneUnits(
 export async function GET(request: Request) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
-    const db = getDb();
     const userWallet = user.walletAddress.trim().toLowerCase();
 
     const invoiceCondition = userWallet
@@ -196,59 +195,70 @@ export async function GET(request: Request) {
         )
       : eq(invoices.creatorId, user.id);
 
-    const directInvoices = await db
-      .select()
-      .from(invoices)
-      .where(invoiceCondition)
-      .orderBy(desc(invoices.createdAt));
+    const { allInvoices, allMilestones, paidInvoiceIds } = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        const directInvoices = await tx
+          .select()
+          .from(invoices)
+          .where(invoiceCondition)
+          .orderBy(desc(invoices.createdAt));
 
-    const paidInvoiceIds = new Set<string>();
-    if (userWallet) {
-      const sentAttempts = await db
-        .select({ milestoneId: paymentAttempts.milestoneId })
-        .from(paymentAttempts)
-        .where(eq(paymentAttempts.senderAddress, userWallet));
+        const paidIds = new Set<string>();
+        if (userWallet) {
+          const sentAttempts = await tx
+            .select({ milestoneId: paymentAttempts.milestoneId })
+            .from(paymentAttempts)
+            .where(eq(paymentAttempts.senderAddress, userWallet));
 
-      const attemptMilestoneIds = Array.from(
-        new Set(sentAttempts.map((a) => a.milestoneId))
-      );
-      if (attemptMilestoneIds.length > 0) {
-        const paidMilestones = await db
-          .select({ invoiceId: milestones.invoiceId })
-          .from(milestones)
-          .where(inArray(milestones.id, attemptMilestoneIds));
-        for (const row of paidMilestones) {
-          paidInvoiceIds.add(row.invoiceId);
+          const attemptMilestoneIds = Array.from(
+            new Set(sentAttempts.map((a) => a.milestoneId))
+          );
+          if (attemptMilestoneIds.length > 0) {
+            const paidMilestones = await tx
+              .select({ invoiceId: milestones.invoiceId })
+              .from(milestones)
+              .where(inArray(milestones.id, attemptMilestoneIds));
+            for (const row of paidMilestones) {
+              paidIds.add(row.invoiceId);
+            }
+          }
         }
+
+        const knownIds = new Set(directInvoices.map((inv) => inv.id));
+        const missingPaidIds = Array.from(paidIds).filter(
+          (id) => !knownIds.has(id)
+        );
+
+        const extraPaidInvoices =
+          missingPaidIds.length > 0
+            ? await tx
+                .select()
+                .from(invoices)
+                .where(inArray(invoices.id, missingPaidIds))
+                .orderBy(desc(invoices.createdAt))
+            : [];
+
+        const combinedInvoices = [...directInvoices, ...extraPaidInvoices].sort(
+          (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
+        );
+
+        const allInvoiceIds = combinedInvoices.map((inv) => inv.id);
+        const msRows =
+          allInvoiceIds.length > 0
+            ? await tx
+                .select()
+                .from(milestones)
+                .where(inArray(milestones.invoiceId, allInvoiceIds))
+            : [];
+
+        return {
+          allInvoices: combinedInvoices,
+          allMilestones: msRows,
+          paidInvoiceIds: paidIds,
+        };
       }
-    }
-
-    const knownIds = new Set(directInvoices.map((inv) => inv.id));
-    const missingPaidIds = Array.from(paidInvoiceIds).filter(
-      (id) => !knownIds.has(id)
     );
-
-    const extraPaidInvoices =
-      missingPaidIds.length > 0
-        ? await db
-            .select()
-            .from(invoices)
-            .where(inArray(invoices.id, missingPaidIds))
-            .orderBy(desc(invoices.createdAt))
-        : [];
-
-    const allInvoices = [...directInvoices, ...extraPaidInvoices].sort(
-      (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
-    );
-
-    const allInvoiceIds = allInvoices.map((inv) => inv.id);
-    const allMilestones =
-      allInvoiceIds.length > 0
-        ? await db
-            .select()
-            .from(milestones)
-            .where(inArray(milestones.invoiceId, allInvoiceIds))
-        : [];
 
     const milestonesByInvoice = new Map<string, ReturnType<typeof sanitizeMilestone>[]>();
     for (const m of allMilestones) {
@@ -441,12 +451,17 @@ export async function POST(request: Request) {
     }
 
     if (data.opportunityId) {
-      const db = getDb();
-      const [opp] = await db
-        .select({ id: opportunities.id, creatorId: opportunities.creatorId })
-        .from(opportunities)
-        .where(eq(opportunities.id, data.opportunityId))
-        .limit(1);
+      const opp = await withRlsContext(
+        { userId: user.id, walletAddress: user.walletAddress },
+        async (tx) => {
+          const [row] = await tx
+            .select({ id: opportunities.id, creatorId: opportunities.creatorId })
+            .from(opportunities)
+            .where(eq(opportunities.id, data.opportunityId!))
+            .limit(1);
+          return row;
+        }
+      );
 
       if (!opp) {
         return NextResponse.json(
@@ -588,42 +603,45 @@ export async function POST(request: Request) {
     }
 
     const totalAmountUnits = sumMilestoneUnits(parsedAmounts).toString();
-    const db = getDb();
 
-    const [createdRows, insertedMilestones] = await db.batch([
-      db
-        .insert(invoices)
-        .values({
-          id: invoiceId,
-          slug,
-          creatorId: user.id,
-          opportunityId: data.opportunityId ?? null,
-          mode: data.mode,
-          paymentType: data.paymentType,
-          title: data.title,
-          description: data.description ?? null,
-          recipientAddress: data.recipientAddress.toLowerCase(),
-          targetChainId: token.chainId,
-          targetTokenAddress: token.address,
-          targetTokenSymbol: token.symbol,
-          targetTokenDecimals: token.decimals,
-          totalAmountUnits,
-          status: "AWAITING_PAYMENT",
-          expiresAt,
-        })
-        .returning(),
-      db
-        .insert(milestones)
-        .values(
-          preparedMilestones.map((m) => ({
-            ...m,
-            invoiceId,
-          }))
-        )
-        .returning(),
-    ]);
+    const { createdInvoice, insertedMilestones } = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        const [created] = await tx
+          .insert(invoices)
+          .values({
+            id: invoiceId,
+            slug,
+            creatorId: user.id,
+            opportunityId: data.opportunityId ?? null,
+            mode: data.mode,
+            paymentType: data.paymentType,
+            title: data.title,
+            description: data.description ?? null,
+            recipientAddress: data.recipientAddress.toLowerCase(),
+            targetChainId: token.chainId,
+            targetTokenAddress: token.address,
+            targetTokenSymbol: token.symbol,
+            targetTokenDecimals: token.decimals,
+            totalAmountUnits,
+            status: "AWAITING_PAYMENT",
+            expiresAt,
+          })
+          .returning();
 
-    const createdInvoice = createdRows[0];
+        const msRows = await tx
+          .insert(milestones)
+          .values(
+            preparedMilestones.map((m) => ({
+              ...m,
+              invoiceId,
+            }))
+          )
+          .returning();
+
+        return { createdInvoice: created, insertedMilestones: msRows };
+      }
+    );
     if (!createdInvoice) {
       return NextResponse.json(
         { error: "Failed to create invoice." },

@@ -2,7 +2,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getDb } from "@/db";
+import { withRlsContext } from "@/db";
 import { agentApiKeys } from "@/db/schema";
 import { AGENT_SCOPES, generateAgentApiKey } from "@/lib/agent-auth";
 import { AuthError, getOrCreateAuthenticatedUser } from "@/lib/auth";
@@ -25,21 +25,23 @@ const createAgentKeySchema = z.object({
 export async function GET(request: Request) {
   try {
     const user = await getOrCreateAuthenticatedUser(request);
-    const db = getDb();
-
-    const keys = await db
-      .select({
-        id: agentApiKeys.id,
-        name: agentApiKeys.name,
-        keyPrefix: agentApiKeys.keyPrefix,
-        scopes: agentApiKeys.scopes,
-        lastUsedAt: agentApiKeys.lastUsedAt,
-        revokedAt: agentApiKeys.revokedAt,
-        createdAt: agentApiKeys.createdAt,
-      })
-      .from(agentApiKeys)
-      .where(eq(agentApiKeys.userId, user.id))
-      .orderBy(desc(agentApiKeys.createdAt));
+    const keys = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) =>
+        tx
+          .select({
+            id: agentApiKeys.id,
+            name: agentApiKeys.name,
+            keyPrefix: agentApiKeys.keyPrefix,
+            scopes: agentApiKeys.scopes,
+            lastUsedAt: agentApiKeys.lastUsedAt,
+            revokedAt: agentApiKeys.revokedAt,
+            createdAt: agentApiKeys.createdAt,
+          })
+          .from(agentApiKeys)
+          .where(eq(agentApiKeys.userId, user.id))
+          .orderBy(desc(agentApiKeys.createdAt))
+    );
 
     return NextResponse.json(
       { keys },
@@ -97,16 +99,46 @@ export async function POST(request: Request) {
       : [...AGENT_SCOPES];
 
     const { plainKey, prefix, keyHash } = generateAgentApiKey();
-    const db = getDb();
 
-    const activeKeys = await db
-      .select({ id: agentApiKeys.id })
-      .from(agentApiKeys)
-      .where(
-        and(eq(agentApiKeys.userId, user.id), isNull(agentApiKeys.revokedAt))
-      );
+    const result = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        const activeKeys = await tx
+          .select({ id: agentApiKeys.id })
+          .from(agentApiKeys)
+          .where(
+            and(eq(agentApiKeys.userId, user.id), isNull(agentApiKeys.revokedAt))
+          );
 
-    if (activeKeys.length >= MAX_ACTIVE_AGENT_KEYS) {
+        if (activeKeys.length >= MAX_ACTIVE_AGENT_KEYS) {
+          return { limitReached: true as const };
+        }
+
+        const [created] = await tx
+          .insert(agentApiKeys)
+          .values({
+            id: nanoid(),
+            userId: user.id,
+            name: parsed.data.name,
+            keyPrefix: prefix,
+            keyHash,
+            scopes,
+          })
+          .returning({
+            id: agentApiKeys.id,
+            name: agentApiKeys.name,
+            keyPrefix: agentApiKeys.keyPrefix,
+            scopes: agentApiKeys.scopes,
+            lastUsedAt: agentApiKeys.lastUsedAt,
+            revokedAt: agentApiKeys.revokedAt,
+            createdAt: agentApiKeys.createdAt,
+          });
+
+        return { limitReached: false as const, created };
+      }
+    );
+
+    if (result.limitReached) {
       return NextResponse.json(
         {
           error: `Maximum of ${MAX_ACTIVE_AGENT_KEYS} active agent API keys reached. Revoke an unused key before creating a new one.`,
@@ -115,25 +147,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const [created] = await db
-      .insert(agentApiKeys)
-      .values({
-        id: nanoid(),
-        userId: user.id,
-        name: parsed.data.name,
-        keyPrefix: prefix,
-        keyHash,
-        scopes,
-      })
-      .returning({
-        id: agentApiKeys.id,
-        name: agentApiKeys.name,
-        keyPrefix: agentApiKeys.keyPrefix,
-        scopes: agentApiKeys.scopes,
-        lastUsedAt: agentApiKeys.lastUsedAt,
-        revokedAt: agentApiKeys.revokedAt,
-        createdAt: agentApiKeys.createdAt,
-      });
+    const created = result.created;
 
     if (!created) {
       return NextResponse.json(

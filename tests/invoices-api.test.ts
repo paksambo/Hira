@@ -67,12 +67,16 @@ function createFakeDb() {
           updatedAt: r.updatedAt ?? new Date(),
         }));
         return {
-          returning: () => ({
-            __exec: () => {
+          returning: () => {
+            const exec = () => {
               tableList(table).push(...inserted);
               return inserted;
-            },
-          }),
+            };
+            return {
+              __exec: exec,
+              then: (resolve: (rows: Row[]) => void) => resolve(exec()),
+            };
+          },
         };
       },
     }),
@@ -113,7 +117,10 @@ vi.mock("@/lib/url-safety", () => ({
 }));
 
 vi.mock("@/db", () => ({
-  getDb: mocks.getDb,
+  withRlsContext: async (
+    _ctx: unknown,
+    cb: (tx: unknown) => Promise<unknown>
+  ) => cb(mocks.getDb()),
 }));
 
 import { GET as listInvoices, POST as createInvoice } from "@/app/api/invoices/route";

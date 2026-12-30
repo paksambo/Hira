@@ -1,5 +1,5 @@
 import { desc, eq, sql } from "drizzle-orm";
-import { getDb } from "@/db";
+import { getAdminDb, withRlsContext } from "@/db";
 import {
   opportunities,
   type OpportunityCategory,
@@ -51,11 +51,6 @@ export interface InitialOpportunitiesFeed {
   readonly lastSyncedAt: string | null;
 }
 
-export interface PublicOpportunityLookup {
-  readonly opportunity: SerializedOpportunity | null;
-  readonly existsAsClosedNative: boolean;
-}
-
 function serializeOpportunityRow(
   row: typeof opportunities.$inferSelect,
   reputation: { paidCount: number; totalBounties: number }
@@ -103,22 +98,24 @@ export async function getInitialOpportunitiesFeed(
 
   try {
     const now = new Date();
-    const db = getDb();
-    const rows = await db
-      .select()
-      .from(opportunities)
-      .where(buildActiveOpportunityCondition(now))
-      .orderBy(
-        desc(sql`COALESCE(${opportunities.publishedAt}, ${opportunities.scrapedAt})`)
-      )
-      .limit(limit + 1);
+    const { pageRows, hasMore, repMap } = await withRlsContext({}, async (tx) => {
+      const rows = await tx
+        .select()
+        .from(opportunities)
+        .where(buildActiveOpportunityCondition(now))
+        .orderBy(
+          desc(sql`COALESCE(${opportunities.publishedAt}, ${opportunities.scrapedAt})`)
+        )
+        .limit(limit + 1);
 
-    const hasMore = rows.length > limit;
-    const pageRows = hasMore ? rows.slice(0, limit) : rows;
-    const repMap = await getReputationMap(
-      db,
-      pageRows.filter((r) => r.origin === "NATIVE").map((r) => r.creatorId)
-    );
+      const more = rows.length > limit;
+      const page = more ? rows.slice(0, limit) : rows;
+      const reps = await getReputationMap(
+        tx,
+        page.filter((r) => r.origin === "NATIVE").map((r) => r.creatorId)
+      );
+      return { pageRows: page, hasMore: more, repMap: reps };
+    });
 
     let lastSyncedMs = 0;
     const serialized = pageRows.map((row) => {
@@ -142,6 +139,11 @@ export async function getInitialOpportunitiesFeed(
   }
 }
 
+export interface PublicOpportunityLookup {
+  readonly opportunity: SerializedOpportunity | null;
+  readonly existsAsClosedNative: boolean;
+}
+
 /**
  * Fetches a single public opportunity for SSR rendering and dynamic `generateMetadata`.
  * Distinguishes non-existent / expired external listings (404) from closed native
@@ -155,34 +157,44 @@ export async function getPublicOpportunityLookup(
   }
 
   try {
-    const db = getDb();
-    const [row] = await db
-      .select()
+    const publicRow = await withRlsContext({}, async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(opportunities)
+        .where(eq(opportunities.id, id))
+        .limit(1);
+
+      if (!row) return null;
+
+      const repMap =
+        row.origin === "NATIVE" && row.creatorId
+          ? await getReputationMap(tx, [row.creatorId])
+          : new Map();
+      const rep =
+        (row.creatorId ? repMap.get(row.creatorId) : undefined) ?? EMPTY_REPUTATION;
+
+      return serializeOpportunityRow(row, rep);
+    });
+
+    if (publicRow) {
+      return { opportunity: publicRow, existsAsClosedNative: false };
+    }
+
+    // Audited read-only existence check (origin/status only, zero PII) so SSR
+    // can distinguish closed native postings from missing IDs under public RLS.
+    const adminDb = getAdminDb();
+    const [meta] = await adminDb
+      .select({
+        origin: opportunities.origin,
+        status: opportunities.status,
+      })
       .from(opportunities)
       .where(eq(opportunities.id, id))
       .limit(1);
 
-    if (!row) {
-      return { opportunity: null, existsAsClosedNative: false };
-    }
-
-    if (row.status !== "ACTIVE") {
-      return {
-        opportunity: null,
-        existsAsClosedNative: row.origin === "NATIVE",
-      };
-    }
-
-    const repMap =
-      row.origin === "NATIVE" && row.creatorId
-        ? await getReputationMap(db, [row.creatorId])
-        : new Map();
-    const rep =
-      (row.creatorId ? repMap.get(row.creatorId) : undefined) ?? EMPTY_REPUTATION;
-
     return {
-      opportunity: serializeOpportunityRow(row, rep),
-      existsAsClosedNative: false,
+      opportunity: null,
+      existsAsClosedNative: Boolean(meta && meta.origin === "NATIVE"),
     };
   } catch (error) {
     console.warn("[opportunities-server] Failed to preload opportunity:", error);
@@ -209,19 +221,20 @@ export async function getActiveOpportunitySitemapEntries(
 
   try {
     const now = new Date();
-    const db = getDb();
-    const rows = await db
-      .select({
-        id: opportunities.id,
-        publishedAt: opportunities.publishedAt,
-        scrapedAt: opportunities.scrapedAt,
-      })
-      .from(opportunities)
-      .where(buildActiveOpportunityCondition(now))
-      .orderBy(
-        desc(sql`COALESCE(${opportunities.publishedAt}, ${opportunities.scrapedAt})`)
-      )
-      .limit(limit);
+    const rows = await withRlsContext({}, async (tx) =>
+      tx
+        .select({
+          id: opportunities.id,
+          publishedAt: opportunities.publishedAt,
+          scrapedAt: opportunities.scrapedAt,
+        })
+        .from(opportunities)
+        .where(buildActiveOpportunityCondition(now))
+        .orderBy(
+          desc(sql`COALESCE(${opportunities.publishedAt}, ${opportunities.scrapedAt})`)
+        )
+        .limit(limit)
+    );
 
     return rows.map((row) => ({
       id: row.id,

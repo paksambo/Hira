@@ -55,6 +55,7 @@ const TALENT_NAV_GROUPS: readonly NavGroup[] = [
   {
     label: "Finance",
     items: [
+      { label: "Escrows", href: "/escrows", matchPath: "/escrows", icon: ShieldCheck },
       { label: "My invoices", href: "/invoices", matchPath: "/invoices", icon: FileText },
       { label: "Wallet & Send", href: "/send", matchPath: "/send", icon: Wallet },
       { label: "Transactions", href: "/transactions", matchPath: "/transactions", icon: ArrowLeftRight },
@@ -79,6 +80,7 @@ const COMPANY_NAV_GROUPS: readonly NavGroup[] = [
   {
     label: "Finance",
     items: [
+      { label: "Escrows", href: "/escrows", matchPath: "/escrows", icon: ShieldCheck },
       { label: "Wallet & Send", href: "/send", matchPath: "/send", icon: Wallet },
       { label: "Payables", href: "/invoices?tab=payables", matchPath: "/invoices", icon: FileText },
       { label: "Transactions", href: "/transactions", matchPath: "/transactions", icon: Receipt },
@@ -134,6 +136,9 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
         (pathname.startsWith("/opportunities/") &&
           pathname !== "/opportunities/new")
       );
+    }
+    if (item.matchPath === "/escrows") {
+      return pathname === "/escrows" || pathname.startsWith("/escrows/");
     }
     if (item.matchPath === "/invoices") {
       return pathname === "/invoices" || pathname.startsWith("/invoices/");

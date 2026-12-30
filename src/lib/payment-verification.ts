@@ -59,7 +59,12 @@ export type SourceTxVerificationResult =
     };
 
 export type SettlementVerificationResult =
-  | { readonly ok: true; readonly destTxHash: string }
+  | {
+      readonly ok: true;
+      readonly destTxHash: string;
+      readonly settledAmountUnits: string;
+      readonly settledSourceAmountUnits?: string;
+    }
   | {
       readonly ok: false;
       readonly retryable: boolean;
@@ -71,6 +76,7 @@ export type SettlementVerificationResult =
         | "AMOUNT_MISMATCH"
         | "SOURCE_CHAIN_MISMATCH"
         | "SOURCE_TOKEN_MISMATCH"
+        | "SOURCE_AMOUNT_INVALID"
         | "SENDER_MISMATCH"
         | "MISSING_DEST_TX_HASH"
         | "DEST_TX_NOT_FOUND"
@@ -133,9 +139,9 @@ export function sumMatchingErc20Transfers(
       continue;
     }
     if (
-      normalizedFrom &&
+      args.from &&
       args.to &&
-      args.to.toLowerCase() === normalizedFrom
+      args.from.toLowerCase() === args.to.toLowerCase()
     ) {
       // Ignore self-transfers to prevent zero-effect loop spoofing.
       continue;
@@ -416,6 +422,21 @@ export async function verifySettlementOutcome(
         message: "Transfer source asset does not match payment attempt.",
       };
     }
+    if (sending.amount !== undefined) {
+      try {
+        const settledSource = BigInt(sending.amount);
+        if (settledSource <= 0n) {
+          throw new Error("non-positive");
+        }
+      } catch {
+        return {
+          ok: false,
+          retryable: false,
+          code: "SOURCE_AMOUNT_INVALID",
+          message: "Transfer source amount format is invalid.",
+        };
+      }
+    }
   }
 
   if (
@@ -539,7 +560,12 @@ export async function verifySettlementOutcome(
       };
     }
 
-    return { ok: true, destTxHash: destHash };
+    return {
+      ok: true,
+      destTxHash: destHash,
+      settledAmountUnits: delivered.total.toString(),
+      ...(sending?.amount ? { settledSourceAmountUnits: sending.amount } : {}),
+    };
   } catch (err) {
     if (isNotFoundError(err)) {
       return {

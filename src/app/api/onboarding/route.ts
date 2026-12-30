@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { getDb } from "@/db";
+import { withRlsContext } from "@/db";
 import { users } from "@/db/schema";
 import {
   AuthError,
@@ -55,22 +55,27 @@ export async function POST(request: Request) {
       defaultPayoutToken,
     } = parsed.data;
 
-    const db = getDb();
-    const [updated] = await db
-      .update(users)
-      .set({
-        defaultMode,
-        displayName,
-        email: email !== undefined ? email : user.email,
-        telegramHandle: telegramHandle ?? null,
-        defaultPayoutChainId:
-          defaultMode === "TALENT" ? (defaultPayoutChainId ?? null) : null,
-        defaultPayoutToken:
-          defaultMode === "TALENT" ? (defaultPayoutToken ?? null) : null,
-        onboardingCompleted: true,
-      })
-      .where(eq(users.id, user.id))
-      .returning();
+    const updated = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) => {
+        const [row] = await tx
+          .update(users)
+          .set({
+            defaultMode,
+            displayName,
+            email: email !== undefined ? email : user.email,
+            telegramHandle: telegramHandle ?? null,
+            defaultPayoutChainId:
+              defaultMode === "TALENT" ? (defaultPayoutChainId ?? null) : null,
+            defaultPayoutToken:
+              defaultMode === "TALENT" ? (defaultPayoutToken ?? null) : null,
+            onboardingCompleted: true,
+          })
+          .where(eq(users.id, user.id))
+          .returning();
+        return row;
+      }
+    );
 
     if (!updated) {
       return NextResponse.json(

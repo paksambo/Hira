@@ -1,6 +1,6 @@
 import { and, desc, eq, ilike, or, type SQL } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { getDb } from "@/db";
+import { withRlsContext } from "@/db";
 import {
   OPPORTUNITY_CATEGORIES,
   OPPORTUNITY_JOB_TYPES,
@@ -78,35 +78,38 @@ export async function GET(request: Request) {
       if (searchCond) conditions.push(searchCond);
     }
 
-    const db = getDb();
-    const rows = await db
-      .select({
-        id: opportunities.id,
-        origin: opportunities.origin,
-        sourceName: opportunities.sourceName,
-        sourceUrl: opportunities.sourceUrl,
-        title: opportunities.title,
-        companyName: opportunities.companyName,
-        description: opportunities.description,
-        category: opportunities.category,
-        jobType: opportunities.jobType,
-        tags: opportunities.tags,
-        compensationText: opportunities.compensationText,
-        budgetUnits: opportunities.budgetUnits,
-        budgetChainId: opportunities.budgetChainId,
-        budgetTokenSymbol: opportunities.budgetTokenSymbol,
-        budgetDecimals: opportunities.budgetDecimals,
-        fundsVerified: opportunities.fundsVerified,
-        fundsVerifiedAt: opportunities.fundsVerifiedAt,
-        deadlineAt: opportunities.deadlineAt,
-        publishedAt: opportunities.publishedAt,
-        scrapedAt: opportunities.scrapedAt,
-        status: opportunities.status,
-      })
-      .from(opportunities)
-      .where(and(...conditions))
-      .orderBy(desc(opportunities.publishedAt), desc(opportunities.scrapedAt))
-      .limit(limit);
+    const rows = await withRlsContext(
+      { userId: user.id, walletAddress: user.walletAddress },
+      async (tx) =>
+        tx
+          .select({
+            id: opportunities.id,
+            origin: opportunities.origin,
+            sourceName: opportunities.sourceName,
+            sourceUrl: opportunities.sourceUrl,
+            title: opportunities.title,
+            companyName: opportunities.companyName,
+            description: opportunities.description,
+            category: opportunities.category,
+            jobType: opportunities.jobType,
+            tags: opportunities.tags,
+            compensationText: opportunities.compensationText,
+            budgetUnits: opportunities.budgetUnits,
+            budgetChainId: opportunities.budgetChainId,
+            budgetTokenSymbol: opportunities.budgetTokenSymbol,
+            budgetDecimals: opportunities.budgetDecimals,
+            fundsVerified: opportunities.fundsVerified,
+            fundsVerifiedAt: opportunities.fundsVerifiedAt,
+            deadlineAt: opportunities.deadlineAt,
+            publishedAt: opportunities.publishedAt,
+            scrapedAt: opportunities.scrapedAt,
+            status: opportunities.status,
+          })
+          .from(opportunities)
+          .where(and(...conditions))
+          .orderBy(desc(opportunities.publishedAt), desc(opportunities.scrapedAt))
+          .limit(limit)
+    );
 
     const enrichedRows = rows.map((row) => ({
       ...row,

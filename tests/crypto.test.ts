@@ -1,12 +1,15 @@
-import { createCipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createHmac, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  auditEncryptionKeyConfig,
   buildMilestoneHandoverAad,
   buildSubmissionMasterAad,
+  createHandoverProofToken,
   decryptHandover,
   encryptHandover,
   reencryptHandover,
   sha256Hex,
+  verifyHandoverProofToken,
 } from "@/lib/crypto";
 
 const TEST_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -201,5 +204,93 @@ describe("AES-256-GCM handover encryption & SHA-256 (T-06 + Sec 3 #1)", () => {
       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
     expect(sha256Hex(new Uint8Array([97, 98, 99]))).toBe(sha256Hex("abc"));
+  });
+
+  it("rejects all-zero keys and duplicate versions in HANDOVER_ENCRYPTION_KEYS", () => {
+    expect(() => encryptHandover("secret", "0".repeat(64))).toThrow(
+      /all-zero/i
+    );
+
+    const prevKeys = process.env.HANDOVER_ENCRYPTION_KEYS;
+    try {
+      process.env.HANDOVER_ENCRYPTION_KEYS = `v1:${TEST_KEY},v1:${TEST_KEY_V2}`;
+      expect(() => encryptHandover("secret")).toThrow(/Duplicate/i);
+    } finally {
+      if (prevKeys === undefined) delete process.env.HANDOVER_ENCRYPTION_KEYS;
+      else process.env.HANDOVER_ENCRYPTION_KEYS = prevKeys;
+    }
+  });
+
+  it("derives HKDF-separated expiring handover proof tokens and rejects expired or raw-key HMAC tokens", () => {
+    const claims = {
+      slug: "slug-1",
+      milestoneId: "ms-1",
+      senderAddress: "0x1111111111111111111111111111111111111111",
+      sourceTxHash: `0x${"a".repeat(64)}`,
+    };
+    const nowMs = 1_700_000_000_000;
+    const token = createHandoverProofToken(claims, {
+      keyHex: TEST_KEY,
+      ttlSeconds: 300,
+      nowMs,
+    });
+
+    expect(
+      verifyHandoverProofToken(token, claims, {
+        keyHex: TEST_KEY,
+        nowMs: nowMs + 100_000,
+      })
+    ).toBe(true);
+
+    // Expired token must fail
+    expect(
+      verifyHandoverProofToken(token, claims, {
+        keyHex: TEST_KEY,
+        nowMs: nowMs + 301_000,
+      })
+    ).toBe(false);
+
+    // Raw-key HMAC (without HKDF domain separation) must fail
+    const rawHmac = createHmac("sha256", Buffer.from(TEST_KEY, "hex"))
+      .update(
+        `hira:handover-proof:v1|${claims.slug}|${claims.milestoneId}|${claims.senderAddress}|${claims.sourceTxHash}`,
+        "utf8"
+      )
+      .digest("hex");
+    expect(
+      verifyHandoverProofToken(`v1:${rawHmac}`, claims, {
+        keyHex: TEST_KEY,
+        nowMs,
+      })
+    ).toBe(false);
+  });
+
+  it("audits encryption key configuration without leaking key material", () => {
+    const singleReport = auditEncryptionKeyConfig({
+      NODE_ENV: "test",
+      HANDOVER_ENCRYPTION_KEY: TEST_KEY,
+    });
+    expect(singleReport.ok).toBe(true);
+    expect(singleReport.usingKeyRing).toBe(false);
+    expect(singleReport.warnings.length).toBeGreaterThan(0);
+
+    const ringReport = auditEncryptionKeyConfig({
+      NODE_ENV: "test",
+      HANDOVER_ENCRYPTION_KEYS: `v2:${TEST_KEY_V2},v1:${TEST_KEY}`,
+      HANDOVER_ENCRYPTION_KEY_VERSION: "v2",
+    });
+    expect(ringReport.ok).toBe(true);
+    expect(ringReport.usingKeyRing).toBe(true);
+    expect(ringReport.activeVersion).toBe("v2");
+    expect(ringReport.versions).toEqual(["v2", "v1"]);
+    expect(JSON.stringify(ringReport)).not.toContain(TEST_KEY);
+    expect(JSON.stringify(ringReport)).not.toContain(TEST_KEY_V2);
+
+    const weakReport = auditEncryptionKeyConfig({
+      NODE_ENV: "test",
+      HANDOVER_ENCRYPTION_KEY: "a".repeat(64),
+    });
+    expect(weakReport.ok).toBe(false);
+    expect(weakReport.errors[0]).toMatch(/low-entropy/i);
   });
 });

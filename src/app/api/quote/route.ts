@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isSupportedChainId } from "@/config/chains";
 import { getTokenByAddress } from "@/config/tokens";
-import { getDb } from "@/db";
+import { withRlsContext } from "@/db";
 import { invoices, milestones, paymentAttempts } from "@/db/schema";
 import { getHiraQuote } from "@/lib/lifi";
 import { STALE_PROCESSING_TTL_MS } from "@/lib/payment-verification";
@@ -75,7 +75,6 @@ export async function POST(request: Request) {
     }
 
     const body = parsed.data;
-    const db = getDb();
 
     let toAddress: string;
     let toChainId: number;
@@ -102,37 +101,57 @@ export async function POST(request: Request) {
       | undefined;
 
     if ("invoiceSlug" in body) {
-      const [invoice] = await db
-        .select()
-        .from(invoices)
-        .where(eq(invoices.slug, body.invoiceSlug))
-        .limit(1);
+      const loaded = await withRlsContext(
+        { invoiceSlug: body.invoiceSlug },
+        async (tx) => {
+          const [invoice] = await tx
+            .select()
+            .from(invoices)
+            .where(eq(invoices.slug, body.invoiceSlug))
+            .limit(1);
 
-      if (!invoice) {
+          if (!invoice) {
+            return { kind: "invoice_not_found" as const };
+          }
+
+          const invoiceMilestones = await tx
+            .select()
+            .from(milestones)
+            .where(eq(milestones.invoiceId, invoice.id))
+            .orderBy(asc(milestones.sequenceOrder));
+
+          const targetMilestone = body.milestoneId
+            ? invoiceMilestones.find((m) => m.id === body.milestoneId)
+            : (invoiceMilestones.find((m) => m.status === "AWAITING_PAYMENT") ??
+              invoiceMilestones.find((m) => m.status !== "COMPLETED") ??
+              invoiceMilestones[0]);
+
+          if (!targetMilestone) {
+            return { kind: "milestone_not_found" as const };
+          }
+
+          return {
+            kind: "ok" as const,
+            invoice,
+            targetMilestone,
+          };
+        }
+      );
+
+      if (loaded.kind === "invoice_not_found") {
         return NextResponse.json(
           { error: "Invoice not found." },
           { status: 404 }
         );
       }
-
-      const invoiceMilestones = await db
-        .select()
-        .from(milestones)
-        .where(eq(milestones.invoiceId, invoice.id))
-        .orderBy(asc(milestones.sequenceOrder));
-
-      const targetMilestone = body.milestoneId
-        ? invoiceMilestones.find((m) => m.id === body.milestoneId)
-        : (invoiceMilestones.find((m) => m.status === "AWAITING_PAYMENT") ??
-          invoiceMilestones.find((m) => m.status !== "COMPLETED") ??
-          invoiceMilestones[0]);
-
-      if (!targetMilestone) {
+      if (loaded.kind === "milestone_not_found") {
         return NextResponse.json(
           { error: "Milestone not found." },
           { status: 404 }
         );
       }
+
+      const { invoice, targetMilestone } = loaded;
 
       invoiceRecord = {
         id: invoice.id,
@@ -219,44 +238,57 @@ export async function POST(request: Request) {
         );
       }
       if (milestoneRecord.status === "PROCESSING") {
-        const [latestAttempt] = await db
-          .select()
-          .from(paymentAttempts)
-          .where(eq(paymentAttempts.milestoneId, milestoneRecord.id))
-          .orderBy(desc(paymentAttempts.createdAt))
-          .limit(1);
+        const recovered = await withRlsContext(
+          {
+            invoiceSlug: invoiceRecord.slug,
+            accessMode: "checkout_settlement",
+          },
+          async (tx) => {
+            const [latestAttempt] = await tx
+              .select()
+              .from(paymentAttempts)
+              .where(eq(paymentAttempts.milestoneId, milestoneRecord!.id))
+              .orderBy(desc(paymentAttempts.createdAt))
+              .limit(1);
 
-        if (
-          latestAttempt &&
-          latestAttempt.status !== "COMPLETED" &&
-          Date.now() - latestAttempt.createdAt.getTime() >=
-            STALE_PROCESSING_TTL_MS
-        ) {
-          await db.batch([
-            db
-              .update(paymentAttempts)
-              .set({
-                status: "FAILED",
-                failureReason:
-                  "Payment tracking window expired before settlement confirmation.",
-                updatedAt: new Date(),
-              })
-              .where(
-                and(
-                  eq(paymentAttempts.id, latestAttempt.id),
-                  ne(paymentAttempts.status, "COMPLETED")
-                )
-              ),
-            db
-              .update(milestones)
-              .set({ status: "AWAITING_PAYMENT" })
-              .where(
-                and(
-                  eq(milestones.id, milestoneRecord.id),
-                  eq(milestones.status, "PROCESSING")
-                )
-              ),
-          ]);
+            if (
+              latestAttempt &&
+              latestAttempt.status !== "COMPLETED" &&
+              Date.now() - latestAttempt.createdAt.getTime() >=
+                STALE_PROCESSING_TTL_MS
+            ) {
+              await tx
+                .update(paymentAttempts)
+                .set({
+                  status: "FAILED",
+                  failureReason:
+                    "Payment tracking window expired before settlement confirmation.",
+                  updatedAt: new Date(),
+                })
+                .where(
+                  and(
+                    eq(paymentAttempts.id, latestAttempt.id),
+                    ne(paymentAttempts.status, "COMPLETED")
+                  )
+                );
+
+              await tx
+                .update(milestones)
+                .set({ status: "AWAITING_PAYMENT" })
+                .where(
+                  and(
+                    eq(milestones.id, milestoneRecord!.id),
+                    eq(milestones.status, "PROCESSING")
+                  )
+                );
+
+              return true;
+            }
+            return false;
+          }
+        );
+
+        if (recovered) {
           milestoneRecord = { ...milestoneRecord, status: "AWAITING_PAYMENT" };
         }
       }
