@@ -625,7 +625,6 @@ class ForkedRelationalDb {
   }
 
   createTxClient() {
-    const self = this;
     return {
       select: (selection?: Record<string, unknown>) => ({
         from: (table: unknown) => {
@@ -636,14 +635,14 @@ class ForkedRelationalDb {
           const resolveRows = () => {
             if (joins.length > 0 && table === paymentAttempts) {
               // Handle innerJoin(milestones).innerJoin(invoices) used by /api/receipt/[attemptId]
-              const joined = self.store.paymentAttempts
+              const joined = this.store.paymentAttempts
                 .filter((a) => evaluateDrizzleWhere(a, paymentAttempts, whereCond))
                 .map((attempt) => {
-                  const milestone = self.store.milestones.find(
+                  const milestone = this.store.milestones.find(
                     (m) => m.id === attempt.milestoneId
                   );
                   const invoice = milestone
-                    ? self.store.invoices.find((i) => i.id === milestone.invoiceId)
+                    ? this.store.invoices.find((i) => i.id === milestone.invoiceId)
                     : undefined;
                   return milestone && invoice
                     ? { attempt: { ...attempt }, milestone: { ...milestone }, invoice: { ...invoice } }
@@ -653,7 +652,7 @@ class ForkedRelationalDb {
               return limitN !== undefined ? joined.slice(0, limitN) : joined;
             }
 
-            let rows = self
+            let rows = this
               .getList(table)
               .filter((r) => evaluateDrizzleWhere(r, table, whereCond))
               .map((r) => ({ ...r }));
@@ -706,7 +705,7 @@ class ForkedRelationalDb {
         values: (vals: Row) => ({
           onConflictDoNothing: () => ({
             returning: async () => {
-              const list = self.getList(table);
+              const list = this.getList(table);
               if (
                 table === paymentAttempts &&
                 list.some((r) => r.sourceTxHash === vals.sourceTxHash)
@@ -728,7 +727,7 @@ class ForkedRelationalDb {
         set: (patch: Row) => ({
           where: (cond?: SQL) => {
             const exec = () => {
-              const list = self.getList(table);
+              const list = this.getList(table);
               const matched = list.filter((r) =>
                 evaluateDrizzleWhere(r, table, cond)
               );

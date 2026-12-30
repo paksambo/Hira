@@ -41,7 +41,7 @@ describe("Escrow LI.FI Composer funding quotes", () => {
   it("builds LI.FI Composer contractCalls targeting HiraEscrowLifiReceiver on cross-chain deposit", async () => {
     const mockComposer = vi.fn<
       (req: ContractCallsQuoteRequest) => Promise<LiFiStep>
-    >(async (_req) => {
+    >(async () => {
       return {
         tool: "stargateV2",
         estimate: {

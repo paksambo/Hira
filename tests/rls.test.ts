@@ -27,7 +27,7 @@ describe("PostgreSQL Row-Level Security (RLS) policy & runtime coverage", () => 
     .sort();
 
   it("enables and forces RLS on every table defined in src/db/schema.ts", () => {
-    expect(schemaTables.length).toBeGreaterThanOrEqual(8);
+    expect(schemaTables.length).toBeGreaterThanOrEqual(16);
 
     for (const table of schemaTables) {
       expect(
@@ -39,6 +39,15 @@ describe("PostgreSQL Row-Level Security (RLS) policy & runtime coverage", () => 
         rlsSql,
         `Missing FORCE ROW LEVEL SECURITY for table "${table}"`
       ).toContain(`ALTER TABLE public.${table} FORCE ROW LEVEL SECURITY;`);
+
+      const grantRegex = new RegExp(
+        `GRANT\\s+[A-Z,\\s]+\\s+ON\\s+public\\.${table}\\s+TO\\s+hira_app;`,
+        "i"
+      );
+      expect(
+        rlsSql,
+        `Missing least-privilege GRANT ... ON public.${table} TO hira_app`
+      ).toMatch(grantRegex);
     }
   });
 
@@ -82,7 +91,7 @@ describe("PostgreSQL Row-Level Security (RLS) policy & runtime coverage", () => 
     }
   });
 
-  it("enforces immutability triggers and prevents talent self-promotion on submissions and proposals", () => {
+  it("enforces immutability triggers, prevents talent self-promotion, and isolates checkout_settlement from escrow tables", () => {
     const expectedTriggers = [
       "trg_users_protect_identity_columns",
       "trg_submissions_protect_immutable_fields",
@@ -91,11 +100,25 @@ describe("PostgreSQL Row-Level Security (RLS) policy & runtime coverage", () => 
       "trg_invoices_protect_immutable_fields",
       "trg_milestones_protect_immutable_fields",
       "trg_payment_attempts_protect_immutable_fields",
+      "trg_internal_members_protect_self_bind",
+      "trg_escrow_contracts_protect_immutable_fields",
+      "trg_escrow_milestones_protect_immutable_fields",
+      "trg_escrow_disputes_protect_immutable_fields",
+      "trg_escrow_funding_attempts_protect_immutable_fields",
     ];
     for (const trig of expectedTriggers) {
       expect(rlsSql, `Missing immutability trigger ${trig}`).toContain(
         `CREATE TRIGGER ${trig}`
       );
+    }
+
+    // Escrow policies must never grant broad access via invoice checkout_settlement mode
+    const escrowPolicyBlocks = Array.from(
+      rlsSql.matchAll(/CREATE POLICY\s+escrow_[a-z0-9_]+\s+ON\s+public\.escrow_[\s\S]*?;/gi)
+    ).map((m) => m[0]);
+    expect(escrowPolicyBlocks.length).toBeGreaterThanOrEqual(12);
+    for (const block of escrowPolicyBlocks) {
+      expect(block).not.toContain("checkout_settlement");
     }
 
     // Talent must not be allowed to UPDATE submissions or proposals (prevents self-promotion / self-hiring)
@@ -146,7 +169,6 @@ describe("PostgreSQL Row-Level Security (RLS) policy & runtime coverage", () => 
       "src/db/index.ts",
       "src/lib/auth.ts",
       "src/lib/agent-auth.ts",
-      "src/lib/opportunities-server.ts",
       "src/lib/telegram.ts",
     ]);
 

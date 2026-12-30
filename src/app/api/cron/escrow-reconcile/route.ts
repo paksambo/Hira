@@ -31,7 +31,7 @@ export async function GET(request: Request) {
   try {
     const now = new Date();
     const dueMilestones = await withRlsContext(
-      { accessMode: "checkout_settlement" },
+      { accessMode: "escrow_sync" },
       async (tx) =>
         tx
           .select({

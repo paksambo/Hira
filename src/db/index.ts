@@ -8,6 +8,7 @@ export {
   countOpportunitySubmissionsRls,
   getCounterpartyPayoutProfileRls,
   getInvoiceCreatorTelegramChatIdRls,
+  isClosedNativeOpportunityRls,
   isSameWalletAsOpportunityCreatorRls,
   listOpportunityProposalsRls,
   listOpportunitySubmissionsRls,

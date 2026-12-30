@@ -1,5 +1,5 @@
 import { desc, eq, sql } from "drizzle-orm";
-import { getAdminDb, withRlsContext } from "@/db";
+import { isClosedNativeOpportunityRls, withRlsContext } from "@/db";
 import {
   opportunities,
   type OpportunityCategory,
@@ -180,21 +180,13 @@ export async function getPublicOpportunityLookup(
       return { opportunity: publicRow, existsAsClosedNative: false };
     }
 
-    // Audited read-only existence check (origin/status only, zero PII) so SSR
-    // can distinguish closed native postings from missing IDs under public RLS.
-    const adminDb = getAdminDb();
-    const [meta] = await adminDb
-      .select({
-        origin: opportunities.origin,
-        status: opportunities.status,
-      })
-      .from(opportunities)
-      .where(eq(opportunities.id, id))
-      .limit(1);
+    const existsAsClosedNative = await withRlsContext({}, (tx) =>
+      isClosedNativeOpportunityRls(tx, id)
+    );
 
     return {
       opportunity: null,
-      existsAsClosedNative: Boolean(meta && meta.origin === "NATIVE"),
+      existsAsClosedNative,
     };
   } catch (error) {
     console.warn("[opportunities-server] Failed to preload opportunity:", error);

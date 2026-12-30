@@ -39,7 +39,8 @@ export async function GET(
       {
         userId: user.id,
         walletAddress: user.walletAddress,
-        accessMode: isArbiter ? "checkout_settlement" : "standard",
+        escrowId: cleanId,
+        accessMode: isArbiter ? "escrow_arbiter" : "standard",
       },
       async (tx) => {
         const [row] = await tx
@@ -71,7 +72,8 @@ export async function GET(
       {
         userId: user.id,
         walletAddress: user.walletAddress,
-        accessMode: viewerRole === "ARBITER" ? "checkout_settlement" : "standard",
+        escrowId: cleanId,
+        accessMode: viewerRole === "ARBITER" ? "escrow_arbiter" : "standard",
       },
       async (tx) => {
         const [escrow] = await tx

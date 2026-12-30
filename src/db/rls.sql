@@ -7,12 +7,15 @@
 --      drop privileges via `SET LOCAL ROLE hira_app`.
 --   2. Revokes default schema/table/sequence/function privileges from PUBLIC and
 --      grants least-privilege table access to `hira_app`.
---   3. Enables AND forces RLS across all 8 public tables.
+--   3. Enables AND forces RLS across all 16 public tables.
 --   4. Scopes every policy to `hira_app` using transaction-local session variables:
 --        - `app.current_user_id`  (authenticated Hira user.id)
 --        - `app.current_wallet`   (lowercase EVM wallet address)
+--        - `app.current_email`    (lowercase authenticated email)
 --        - `app.invoice_slug`     (checkout slug for `/pay/[slug]` flows)
---        - `app.access_mode`      (`standard` | `checkout_settlement`)
+--        - `app.escrow_id`        (scoped escrow contract id for on-chain sync)
+--        - `app.access_mode`      (`standard` | `checkout_settlement` | `escrow_sync` | `escrow_arbiter` | `internal_monitoring`)
+--        - `app.internal_role`    (verified internal RBAC role)
 --   5. Protects immutable security columns via BEFORE UPDATE triggers for `hira_app`.
 --   6. Exposes minimal, caller-verified SECURITY DEFINER helper functions (with
 --      pinned search_path) for cross-party lookups (hirer reputation, bounty
@@ -61,6 +64,12 @@ GRANT SELECT, INSERT, UPDATE ON public.proposals TO hira_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.agent_api_keys TO hira_app;
 GRANT SELECT, INSERT, UPDATE ON public.internal_members TO hira_app;
 GRANT SELECT, INSERT ON public.internal_audit_logs TO hira_app;
+GRANT SELECT, INSERT, UPDATE ON public.escrow_contracts TO hira_app;
+GRANT SELECT, INSERT, UPDATE ON public.escrow_milestones TO hira_app;
+GRANT SELECT, INSERT, UPDATE ON public.escrow_funding_attempts TO hira_app;
+GRANT SELECT, INSERT, UPDATE ON public.escrow_disputes TO hira_app;
+GRANT SELECT, INSERT ON public.escrow_evidence TO hira_app;
+GRANT SELECT, INSERT ON public.escrow_events TO hira_app;
 
 -- 2. Transaction-local RLS context helper functions (SECURITY INVOKER)
 CREATE OR REPLACE FUNCTION public.hira_current_user_id()
@@ -91,6 +100,16 @@ SECURITY INVOKER
 SET search_path = pg_catalog, public
 AS $$
   SELECT NULLIF(current_setting('app.invoice_slug', true), '');
+$$;
+
+CREATE OR REPLACE FUNCTION public.hira_current_escrow_id()
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $$
+  SELECT NULLIF(current_setting('app.escrow_id', true), '');
 $$;
 
 CREATE OR REPLACE FUNCTION public.hira_access_mode()
@@ -131,6 +150,7 @@ REVOKE ALL ON FUNCTION public.hira_current_user_id() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.hira_current_wallet() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.hira_current_email() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.hira_current_invoice_slug() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.hira_current_escrow_id() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.hira_access_mode() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.hira_internal_role() FROM PUBLIC;
 
@@ -138,6 +158,7 @@ GRANT EXECUTE ON FUNCTION public.hira_current_user_id() TO hira_app;
 GRANT EXECUTE ON FUNCTION public.hira_current_wallet() TO hira_app;
 GRANT EXECUTE ON FUNCTION public.hira_current_email() TO hira_app;
 GRANT EXECUTE ON FUNCTION public.hira_current_invoice_slug() TO hira_app;
+GRANT EXECUTE ON FUNCTION public.hira_current_escrow_id() TO hira_app;
 GRANT EXECUTE ON FUNCTION public.hira_access_mode() TO hira_app;
 GRANT EXECUTE ON FUNCTION public.hira_internal_role() TO hira_app;
 
@@ -522,6 +543,25 @@ AS $$
   LIMIT 1;
 $$;
 
+-- 3.10 Boolean existence check for closed/archived native opportunities (zero PII, SSR 404 vs noindex).
+CREATE OR REPLACE FUNCTION public.hira_is_closed_native_opportunity(
+  p_opportunity_id text
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.opportunities o
+    WHERE o.id = p_opportunity_id
+      AND o.origin = 'NATIVE'
+      AND o.status <> 'ACTIVE'
+  );
+$$;
+
 REVOKE ALL ON FUNCTION public.hira_wallet_paid_invoice(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.hira_get_hirer_reputation(text[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.hira_list_opportunity_submissions(text) FROM PUBLIC;
@@ -531,6 +571,7 @@ REVOKE ALL ON FUNCTION public.hira_list_opportunity_proposals(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.hira_get_counterparty_payout_profile(text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.hira_is_same_wallet_as_opportunity_creator(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.hira_get_invoice_creator_telegram_chat_id(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.hira_is_closed_native_opportunity(text) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION public.hira_wallet_paid_invoice(text) TO hira_app;
 GRANT EXECUTE ON FUNCTION public.hira_get_hirer_reputation(text[]) TO hira_app;
@@ -541,6 +582,7 @@ GRANT EXECUTE ON FUNCTION public.hira_list_opportunity_proposals(text) TO hira_a
 GRANT EXECUTE ON FUNCTION public.hira_get_counterparty_payout_profile(text, text) TO hira_app;
 GRANT EXECUTE ON FUNCTION public.hira_is_same_wallet_as_opportunity_creator(text) TO hira_app;
 GRANT EXECUTE ON FUNCTION public.hira_get_invoice_creator_telegram_chat_id(text) TO hira_app;
+GRANT EXECUTE ON FUNCTION public.hira_is_closed_native_opportunity(text) TO hira_app;
 
 -- 4. Column-immutability triggers for `hira_app` (defense-in-depth against column tampering)
 CREATE OR REPLACE FUNCTION public.hira_guard_users_update()
@@ -1118,6 +1160,16 @@ CREATE POLICY submissions_talent_or_opp_creator_select ON public.submissions
       WHERE o.id = submissions.opportunity_id
         AND o.creator_id = public.hira_current_user_id()
     )
+    OR (
+      public.hira_access_mode() = 'checkout_settlement'
+      AND public.hira_current_invoice_slug() IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM public.invoices i
+        WHERE i.id = submissions.invoice_id
+          AND i.slug = public.hira_current_invoice_slug()
+      )
+    )
   );
 
 DROP POLICY IF EXISTS submissions_talent_insert ON public.submissions;
@@ -1259,7 +1311,7 @@ CREATE POLICY agent_api_keys_owner_delete ON public.agent_api_keys
   FOR DELETE TO hira_app
   USING (user_id = public.hira_current_user_id());
 
--- 5. Escrow Tables: Enable & Force RLS
+-- 5. Escrow Tables: Enable & Force RLS + Immutability Triggers
 ALTER TABLE public.escrow_contracts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.escrow_contracts FORCE ROW LEVEL SECURITY;
 
@@ -1278,12 +1330,185 @@ ALTER TABLE public.escrow_evidence FORCE ROW LEVEL SECURITY;
 ALTER TABLE public.escrow_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.escrow_events FORCE ROW LEVEL SECURITY;
 
--- 5.1 escrow_contracts: payer, payee, assigned arbiter wallet, or settlement reconciler
+CREATE OR REPLACE FUNCTION public.hira_guard_escrow_contracts_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+  IF current_user = 'hira_app' THEN
+    IF public.hira_access_mode() <> 'escrow_sync' THEN
+      RAISE EXCEPTION 'hira_app may only update escrow_contracts in escrow_sync mode'
+        USING ERRCODE = '42501';
+    END IF;
+    IF NEW.id IS DISTINCT FROM OLD.id
+       OR NEW.slug IS DISTINCT FROM OLD.slug
+       OR NEW.salt IS DISTINCT FROM OLD.salt
+       OR NEW.chain_id IS DISTINCT FROM OLD.chain_id
+       OR NEW.payer_user_id IS DISTINCT FROM OLD.payer_user_id
+       OR NEW.payer_address IS DISTINCT FROM OLD.payer_address
+       OR NEW.payee_address IS DISTINCT FROM OLD.payee_address
+       OR NEW.token_address IS DISTINCT FROM OLD.token_address
+       OR NEW.token_symbol IS DISTINCT FROM OLD.token_symbol
+       OR NEW.token_decimals IS DISTINCT FROM OLD.token_decimals
+       OR NEW.total_amount_units IS DISTINCT FROM OLD.total_amount_units
+       OR NEW.contract_spec_hash IS DISTINCT FROM OLD.contract_spec_hash
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+      RAISE EXCEPTION 'hira_app cannot mutate immutable escrow_contracts fields'
+        USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_escrow_contracts_protect_immutable_fields ON public.escrow_contracts;
+CREATE TRIGGER trg_escrow_contracts_protect_immutable_fields
+  BEFORE UPDATE ON public.escrow_contracts
+  FOR EACH ROW
+  EXECUTE FUNCTION public.hira_guard_escrow_contracts_update();
+
+CREATE OR REPLACE FUNCTION public.hira_guard_escrow_milestones_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+  IF current_user = 'hira_app' THEN
+    IF NEW.id IS DISTINCT FROM OLD.id
+       OR NEW.escrow_id IS DISTINCT FROM OLD.escrow_id
+       OR NEW.milestone_index IS DISTINCT FROM OLD.milestone_index
+       OR NEW.amount_units IS DISTINCT FROM OLD.amount_units
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+      RAISE EXCEPTION 'hira_app cannot mutate immutable escrow_milestones fields'
+        USING ERRCODE = '42501';
+    END IF;
+    IF public.hira_access_mode() <> 'escrow_sync' THEN
+      IF NEW.revision_count IS DISTINCT FROM OLD.revision_count
+         OR NEW.review_deadline IS DISTINCT FROM OLD.review_deadline
+         OR NEW.submitted_at IS DISTINCT FROM OLD.submitted_at
+         OR NEW.settled_at IS DISTINCT FROM OLD.settled_at
+         OR NEW.release_tx_hash IS DISTINCT FROM OLD.release_tx_hash THEN
+        RAISE EXCEPTION 'hira_app cannot mutate on-chain escrow milestone state outside escrow_sync mode'
+          USING ERRCODE = '42501';
+      END IF;
+      IF NEW.status IS DISTINCT FROM OLD.status
+         AND NOT (
+           (OLD.status = 'UNFUNDED' AND NEW.status = 'FUNDING_PENDING')
+           OR (OLD.status = 'FUNDING_PENDING' AND NEW.status = 'UNFUNDED')
+         ) THEN
+        RAISE EXCEPTION 'hira_app may only toggle UNFUNDED/FUNDING_PENDING outside escrow_sync mode'
+          USING ERRCODE = '42501';
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_escrow_milestones_protect_immutable_fields ON public.escrow_milestones;
+CREATE TRIGGER trg_escrow_milestones_protect_immutable_fields
+  BEFORE UPDATE ON public.escrow_milestones
+  FOR EACH ROW
+  EXECUTE FUNCTION public.hira_guard_escrow_milestones_update();
+
+CREATE OR REPLACE FUNCTION public.hira_guard_escrow_disputes_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+  IF current_user = 'hira_app' THEN
+    IF NEW.id IS DISTINCT FROM OLD.id
+       OR NEW.escrow_id IS DISTINCT FROM OLD.escrow_id
+       OR NEW.milestone_id IS DISTINCT FROM OLD.milestone_id
+       OR NEW.opened_by_user_id IS DISTINCT FROM OLD.opened_by_user_id
+       OR NEW.opened_by_address IS DISTINCT FROM OLD.opened_by_address
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+      RAISE EXCEPTION 'hira_app cannot mutate immutable escrow_disputes fields'
+        USING ERRCODE = '42501';
+    END IF;
+    IF public.hira_access_mode() <> 'escrow_sync' THEN
+      IF NEW.status IS DISTINCT FROM OLD.status
+         OR NEW.proposed_payee_bps IS DISTINCT FROM OLD.proposed_payee_bps
+         OR NEW.split_proposer_address IS DISTINCT FROM OLD.split_proposer_address
+         OR NEW.split_proposal_nonce IS DISTINCT FROM OLD.split_proposal_nonce
+         OR NEW.arbiter_ruling_payee_bps IS DISTINCT FROM OLD.arbiter_ruling_payee_bps
+         OR NEW.resolve_tx_hash IS DISTINCT FROM OLD.resolve_tx_hash
+         OR NEW.resolved_at IS DISTINCT FROM OLD.resolved_at THEN
+        RAISE EXCEPTION 'hira_app cannot mutate on-chain dispute settlement state outside escrow_sync mode'
+          USING ERRCODE = '42501';
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_escrow_disputes_protect_immutable_fields ON public.escrow_disputes;
+CREATE TRIGGER trg_escrow_disputes_protect_immutable_fields
+  BEFORE UPDATE ON public.escrow_disputes
+  FOR EACH ROW
+  EXECUTE FUNCTION public.hira_guard_escrow_disputes_update();
+
+CREATE OR REPLACE FUNCTION public.hira_guard_escrow_funding_attempts_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+  IF current_user = 'hira_app' THEN
+    IF NEW.id IS DISTINCT FROM OLD.id
+       OR NEW.escrow_id IS DISTINCT FROM OLD.escrow_id
+       OR NEW.source_tx_hash IS DISTINCT FROM OLD.source_tx_hash
+       OR NEW.sender_address IS DISTINCT FROM OLD.sender_address
+       OR NEW.source_chain_id IS DISTINCT FROM OLD.source_chain_id
+       OR NEW.source_token_address IS DISTINCT FROM OLD.source_token_address
+       OR NEW.source_amount_units IS DISTINCT FROM OLD.source_amount_units
+       OR NEW.min_amount_out_units IS DISTINCT FROM OLD.min_amount_out_units
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+      RAISE EXCEPTION 'hira_app cannot mutate immutable escrow_funding_attempts fields'
+        USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_escrow_funding_attempts_protect_immutable_fields ON public.escrow_funding_attempts;
+CREATE TRIGGER trg_escrow_funding_attempts_protect_immutable_fields
+  BEFORE UPDATE ON public.escrow_funding_attempts
+  FOR EACH ROW
+  EXECUTE FUNCTION public.hira_guard_escrow_funding_attempts_update();
+
+REVOKE ALL ON FUNCTION public.hira_guard_escrow_contracts_update() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.hira_guard_escrow_milestones_update() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.hira_guard_escrow_disputes_update() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.hira_guard_escrow_funding_attempts_update() FROM PUBLIC;
+
+GRANT EXECUTE ON FUNCTION public.hira_guard_escrow_contracts_update() TO hira_app;
+GRANT EXECUTE ON FUNCTION public.hira_guard_escrow_milestones_update() TO hira_app;
+GRANT EXECUTE ON FUNCTION public.hira_guard_escrow_disputes_update() TO hira_app;
+GRANT EXECUTE ON FUNCTION public.hira_guard_escrow_funding_attempts_update() TO hira_app;
+
+-- 5.1 escrow_contracts: payer, payee, assigned arbiter wallet, scoped escrow_sync, or arbiter on DISPUTED escrows
 DROP POLICY IF EXISTS escrow_contracts_party_select ON public.escrow_contracts;
 CREATE POLICY escrow_contracts_party_select ON public.escrow_contracts
   FOR SELECT TO hira_app
   USING (
-    current_setting('app.access_mode', true) = 'checkout_settlement'
+    (
+      public.hira_access_mode() = 'escrow_sync'
+      AND public.hira_current_escrow_id() IS NOT NULL
+      AND id = public.hira_current_escrow_id()
+    )
+    OR (
+      public.hira_access_mode() = 'escrow_arbiter'
+      AND status = 'DISPUTED'
+    )
     OR payer_user_id = public.hira_current_user_id()
     OR payee_user_id = public.hira_current_user_id()
     OR (
@@ -1299,28 +1524,31 @@ CREATE POLICY escrow_contracts_party_select ON public.escrow_contracts
 DROP POLICY IF EXISTS escrow_contracts_payer_insert ON public.escrow_contracts;
 CREATE POLICY escrow_contracts_payer_insert ON public.escrow_contracts
   FOR INSERT TO hira_app
-  WITH CHECK (payer_user_id = public.hira_current_user_id());
+  WITH CHECK (
+    payer_user_id = public.hira_current_user_id()
+    AND (
+      public.hira_current_wallet() IS NULL
+      OR lower(payer_address) = public.hira_current_wallet()
+    )
+    AND status = 'AWAITING_DEPLOYMENT'
+    AND funded_amount_units = '0'
+    AND released_amount_units = '0'
+    AND refunded_amount_units = '0'
+  );
 
 DROP POLICY IF EXISTS escrow_contracts_party_update ON public.escrow_contracts;
-CREATE POLICY escrow_contracts_party_update ON public.escrow_contracts
+DROP POLICY IF EXISTS escrow_contracts_sync_update ON public.escrow_contracts;
+CREATE POLICY escrow_contracts_sync_update ON public.escrow_contracts
   FOR UPDATE TO hira_app
   USING (
-    current_setting('app.access_mode', true) = 'checkout_settlement'
-    OR payer_user_id = public.hira_current_user_id()
-    OR payee_user_id = public.hira_current_user_id()
-    OR (
-      public.hira_current_wallet() IS NOT NULL
-      AND lower(arbiter_address) = public.hira_current_wallet()
-    )
+    public.hira_access_mode() = 'escrow_sync'
+    AND public.hira_current_escrow_id() IS NOT NULL
+    AND id = public.hira_current_escrow_id()
   )
   WITH CHECK (
-    current_setting('app.access_mode', true) = 'checkout_settlement'
-    OR payer_user_id = public.hira_current_user_id()
-    OR payee_user_id = public.hira_current_user_id()
-    OR (
-      public.hira_current_wallet() IS NOT NULL
-      AND lower(arbiter_address) = public.hira_current_wallet()
-    )
+    public.hira_access_mode() = 'escrow_sync'
+    AND public.hira_current_escrow_id() IS NOT NULL
+    AND id = public.hira_current_escrow_id()
   );
 
 -- 5.2 escrow_milestones: inherits visibility & write authority from parent escrow_contracts
@@ -1328,13 +1556,20 @@ DROP POLICY IF EXISTS escrow_milestones_party_select ON public.escrow_milestones
 CREATE POLICY escrow_milestones_party_select ON public.escrow_milestones
   FOR SELECT TO hira_app
   USING (
-    current_setting('app.access_mode', true) = 'checkout_settlement'
+    (
+      public.hira_access_mode() = 'escrow_sync'
+      AND (
+        (public.hira_current_escrow_id() IS NOT NULL AND escrow_id = public.hira_current_escrow_id())
+        OR (public.hira_current_escrow_id() IS NULL AND status = 'DELIVERED')
+      )
+    )
     OR EXISTS (
       SELECT 1
       FROM public.escrow_contracts e
       WHERE e.id = escrow_milestones.escrow_id
         AND (
-          e.payer_user_id = public.hira_current_user_id()
+          (public.hira_access_mode() = 'escrow_arbiter' AND e.status = 'DISPUTED')
+          OR e.payer_user_id = public.hira_current_user_id()
           OR e.payee_user_id = public.hira_current_user_id()
           OR (
             public.hira_current_wallet() IS NOT NULL
@@ -1352,7 +1587,8 @@ DROP POLICY IF EXISTS escrow_milestones_payer_insert ON public.escrow_milestones
 CREATE POLICY escrow_milestones_payer_insert ON public.escrow_milestones
   FOR INSERT TO hira_app
   WITH CHECK (
-    EXISTS (
+    status = 'UNFUNDED'
+    AND EXISTS (
       SELECT 1
       FROM public.escrow_contracts e
       WHERE e.id = escrow_milestones.escrow_id
@@ -1364,7 +1600,11 @@ DROP POLICY IF EXISTS escrow_milestones_party_update ON public.escrow_milestones
 CREATE POLICY escrow_milestones_party_update ON public.escrow_milestones
   FOR UPDATE TO hira_app
   USING (
-    current_setting('app.access_mode', true) = 'checkout_settlement'
+    (
+      public.hira_access_mode() = 'escrow_sync'
+      AND public.hira_current_escrow_id() IS NOT NULL
+      AND escrow_id = public.hira_current_escrow_id()
+    )
     OR EXISTS (
       SELECT 1
       FROM public.escrow_contracts e
@@ -1374,13 +1614,20 @@ CREATE POLICY escrow_milestones_party_update ON public.escrow_milestones
           OR e.payee_user_id = public.hira_current_user_id()
           OR (
             public.hira_current_wallet() IS NOT NULL
-            AND lower(e.arbiter_address) = public.hira_current_wallet()
+            AND (
+              lower(e.payer_address) = public.hira_current_wallet()
+              OR lower(e.payee_address) = public.hira_current_wallet()
+            )
           )
         )
     )
   )
   WITH CHECK (
-    current_setting('app.access_mode', true) = 'checkout_settlement'
+    (
+      public.hira_access_mode() = 'escrow_sync'
+      AND public.hira_current_escrow_id() IS NOT NULL
+      AND escrow_id = public.hira_current_escrow_id()
+    )
     OR EXISTS (
       SELECT 1
       FROM public.escrow_contracts e
@@ -1390,13 +1637,16 @@ CREATE POLICY escrow_milestones_party_update ON public.escrow_milestones
           OR e.payee_user_id = public.hira_current_user_id()
           OR (
             public.hira_current_wallet() IS NOT NULL
-            AND lower(e.arbiter_address) = public.hira_current_wallet()
+            AND (
+              lower(e.payer_address) = public.hira_current_wallet()
+              OR lower(e.payee_address) = public.hira_current_wallet()
+            )
           )
         )
     )
   );
 
--- 5.3 escrow_funding_attempts: sender wallet or parent escrow party
+-- 5.3 escrow_funding_attempts: sender wallet, parent escrow party, or arbiter on disputed escrow
 DROP POLICY IF EXISTS escrow_funding_attempts_party_select ON public.escrow_funding_attempts;
 CREATE POLICY escrow_funding_attempts_party_select ON public.escrow_funding_attempts
   FOR SELECT TO hira_app
@@ -1410,7 +1660,8 @@ CREATE POLICY escrow_funding_attempts_party_select ON public.escrow_funding_atte
       FROM public.escrow_contracts e
       WHERE e.id = escrow_funding_attempts.escrow_id
         AND (
-          e.payer_user_id = public.hira_current_user_id()
+          (public.hira_access_mode() = 'escrow_arbiter' AND e.status = 'DISPUTED')
+          OR e.payer_user_id = public.hira_current_user_id()
           OR e.payee_user_id = public.hira_current_user_id()
           OR (
             public.hira_current_wallet() IS NOT NULL
@@ -1428,7 +1679,8 @@ DROP POLICY IF EXISTS escrow_funding_attempts_party_insert ON public.escrow_fund
 CREATE POLICY escrow_funding_attempts_party_insert ON public.escrow_funding_attempts
   FOR INSERT TO hira_app
   WITH CHECK (
-    EXISTS (
+    status IN ('SUBMITTED', 'BRIDGING')
+    AND EXISTS (
       SELECT 1
       FROM public.escrow_contracts e
       WHERE e.id = escrow_funding_attempts.escrow_id
@@ -1454,7 +1706,13 @@ CREATE POLICY escrow_funding_attempts_party_update ON public.escrow_funding_atte
       SELECT 1
       FROM public.escrow_contracts e
       WHERE e.id = escrow_funding_attempts.escrow_id
-        AND e.payer_user_id = public.hira_current_user_id()
+        AND (
+          e.payer_user_id = public.hira_current_user_id()
+          OR (
+            public.hira_current_wallet() IS NOT NULL
+            AND lower(e.payer_address) = public.hira_current_wallet()
+          )
+        )
     )
   )
   WITH CHECK (
@@ -1466,22 +1724,33 @@ CREATE POLICY escrow_funding_attempts_party_update ON public.escrow_funding_atte
       SELECT 1
       FROM public.escrow_contracts e
       WHERE e.id = escrow_funding_attempts.escrow_id
-        AND e.payer_user_id = public.hira_current_user_id()
+        AND (
+          e.payer_user_id = public.hira_current_user_id()
+          OR (
+            public.hira_current_wallet() IS NOT NULL
+            AND lower(e.payer_address) = public.hira_current_wallet()
+          )
+        )
     )
   );
 
--- 5.4 escrow_disputes: payer, payee, assigned arbiter, or settlement reconciler
+-- 5.4 escrow_disputes: payer, payee, assigned/platform arbiter on DISPUTED escrow, or scoped escrow_sync
 DROP POLICY IF EXISTS escrow_disputes_party_select ON public.escrow_disputes;
 CREATE POLICY escrow_disputes_party_select ON public.escrow_disputes
   FOR SELECT TO hira_app
   USING (
-    current_setting('app.access_mode', true) = 'checkout_settlement'
+    (
+      public.hira_access_mode() = 'escrow_sync'
+      AND public.hira_current_escrow_id() IS NOT NULL
+      AND escrow_id = public.hira_current_escrow_id()
+    )
     OR EXISTS (
       SELECT 1
       FROM public.escrow_contracts e
       WHERE e.id = escrow_disputes.escrow_id
         AND (
-          e.payer_user_id = public.hira_current_user_id()
+          (public.hira_access_mode() = 'escrow_arbiter' AND e.status = 'DISPUTED')
+          OR e.payer_user_id = public.hira_current_user_id()
           OR e.payee_user_id = public.hira_current_user_id()
           OR (
             public.hira_current_wallet() IS NOT NULL
@@ -1499,15 +1768,29 @@ DROP POLICY IF EXISTS escrow_disputes_party_insert ON public.escrow_disputes;
 CREATE POLICY escrow_disputes_party_insert ON public.escrow_disputes
   FOR INSERT TO hira_app
   WITH CHECK (
-    current_setting('app.access_mode', true) = 'checkout_settlement'
-    OR EXISTS (
-      SELECT 1
-      FROM public.escrow_contracts e
-      WHERE e.id = escrow_disputes.escrow_id
-        AND (
-          e.payer_user_id = public.hira_current_user_id()
-          OR e.payee_user_id = public.hira_current_user_id()
-        )
+    (
+      public.hira_access_mode() = 'escrow_sync'
+      AND public.hira_current_escrow_id() IS NOT NULL
+      AND escrow_id = public.hira_current_escrow_id()
+    )
+    OR (
+      status = 'OPEN_NEGOTIATION'
+      AND EXISTS (
+        SELECT 1
+        FROM public.escrow_contracts e
+        WHERE e.id = escrow_disputes.escrow_id
+          AND (
+            e.payer_user_id = public.hira_current_user_id()
+            OR e.payee_user_id = public.hira_current_user_id()
+            OR (
+              public.hira_current_wallet() IS NOT NULL
+              AND (
+                lower(e.payer_address) = public.hira_current_wallet()
+                OR lower(e.payee_address) = public.hira_current_wallet()
+              )
+            )
+          )
+      )
     )
   );
 
@@ -1515,50 +1798,73 @@ DROP POLICY IF EXISTS escrow_disputes_party_update ON public.escrow_disputes;
 CREATE POLICY escrow_disputes_party_update ON public.escrow_disputes
   FOR UPDATE TO hira_app
   USING (
-    current_setting('app.access_mode', true) = 'checkout_settlement'
+    (
+      public.hira_access_mode() = 'escrow_sync'
+      AND public.hira_current_escrow_id() IS NOT NULL
+      AND escrow_id = public.hira_current_escrow_id()
+    )
     OR EXISTS (
       SELECT 1
       FROM public.escrow_contracts e
       WHERE e.id = escrow_disputes.escrow_id
         AND (
-          e.payer_user_id = public.hira_current_user_id()
+          (public.hira_access_mode() = 'escrow_arbiter' AND e.status = 'DISPUTED')
+          OR e.payer_user_id = public.hira_current_user_id()
           OR e.payee_user_id = public.hira_current_user_id()
           OR (
             public.hira_current_wallet() IS NOT NULL
-            AND lower(e.arbiter_address) = public.hira_current_wallet()
+            AND (
+              lower(e.payer_address) = public.hira_current_wallet()
+              OR lower(e.payee_address) = public.hira_current_wallet()
+              OR lower(e.arbiter_address) = public.hira_current_wallet()
+            )
           )
         )
     )
   )
   WITH CHECK (
-    current_setting('app.access_mode', true) = 'checkout_settlement'
+    (
+      public.hira_access_mode() = 'escrow_sync'
+      AND public.hira_current_escrow_id() IS NOT NULL
+      AND escrow_id = public.hira_current_escrow_id()
+    )
     OR EXISTS (
       SELECT 1
       FROM public.escrow_contracts e
       WHERE e.id = escrow_disputes.escrow_id
         AND (
-          e.payer_user_id = public.hira_current_user_id()
+          (public.hira_access_mode() = 'escrow_arbiter' AND e.status = 'DISPUTED')
+          OR e.payer_user_id = public.hira_current_user_id()
           OR e.payee_user_id = public.hira_current_user_id()
           OR (
             public.hira_current_wallet() IS NOT NULL
-            AND lower(e.arbiter_address) = public.hira_current_wallet()
+            AND (
+              lower(e.payer_address) = public.hira_current_wallet()
+              OR lower(e.payee_address) = public.hira_current_wallet()
+              OR lower(e.arbiter_address) = public.hira_current_wallet()
+            )
           )
         )
     )
   );
 
--- 5.5 escrow_evidence: append-only timeline readable & insertable by escrow parties / arbiter
+-- 5.5 escrow_evidence: append-only timeline readable & insertable by escrow parties / arbiter / scoped escrow_sync
 DROP POLICY IF EXISTS escrow_evidence_party_select ON public.escrow_evidence;
 CREATE POLICY escrow_evidence_party_select ON public.escrow_evidence
   FOR SELECT TO hira_app
   USING (
-    current_setting('app.access_mode', true) = 'checkout_settlement'
+    (
+      public.hira_access_mode() = 'escrow_sync'
+      AND public.hira_current_escrow_id() IS NOT NULL
+      AND escrow_id = public.hira_current_escrow_id()
+    )
     OR EXISTS (
       SELECT 1
       FROM public.escrow_contracts e
       WHERE e.id = escrow_evidence.escrow_id
         AND (
-          e.payer_user_id = public.hira_current_user_id()
+          (public.hira_access_mode() = 'escrow_arbiter' AND e.status = 'DISPUTED')
+          OR e.payer_user_id = public.hira_current_user_id()
           OR e.payee_user_id = public.hira_current_user_id()
           OR (
             public.hira_current_wallet() IS NOT NULL
@@ -1576,34 +1882,51 @@ DROP POLICY IF EXISTS escrow_evidence_party_insert ON public.escrow_evidence;
 CREATE POLICY escrow_evidence_party_insert ON public.escrow_evidence
   FOR INSERT TO hira_app
   WITH CHECK (
-    current_setting('app.access_mode', true) = 'checkout_settlement'
-    OR EXISTS (
-      SELECT 1
-      FROM public.escrow_contracts e
-      WHERE e.id = escrow_evidence.escrow_id
-        AND (
-          e.payer_user_id = public.hira_current_user_id()
-          OR e.payee_user_id = public.hira_current_user_id()
-          OR (
-            public.hira_current_wallet() IS NOT NULL
-            AND lower(e.arbiter_address) = public.hira_current_wallet()
+    (
+      public.hira_access_mode() = 'escrow_sync'
+      AND public.hira_current_escrow_id() IS NOT NULL
+      AND escrow_id = public.hira_current_escrow_id()
+    )
+    OR (
+      (author_user_id IS NULL OR author_user_id = public.hira_current_user_id())
+      AND EXISTS (
+        SELECT 1
+        FROM public.escrow_contracts e
+        WHERE e.id = escrow_evidence.escrow_id
+          AND (
+            (public.hira_access_mode() = 'escrow_arbiter' AND e.status = 'DISPUTED' AND author_role = 'ARBITER')
+            OR e.payer_user_id = public.hira_current_user_id()
+            OR e.payee_user_id = public.hira_current_user_id()
+            OR (
+              public.hira_current_wallet() IS NOT NULL
+              AND (
+                lower(e.payer_address) = public.hira_current_wallet()
+                OR lower(e.payee_address) = public.hira_current_wallet()
+                OR lower(e.arbiter_address) = public.hira_current_wallet()
+              )
+            )
           )
-        )
+      )
     )
   );
 
--- 5.6 escrow_events: on-chain event log scoped to parent escrow parties / arbiter
+-- 5.6 escrow_events: on-chain event log readable by parties/arbiter; INSERT strictly restricted to scoped escrow_sync
 DROP POLICY IF EXISTS escrow_events_party_select ON public.escrow_events;
 CREATE POLICY escrow_events_party_select ON public.escrow_events
   FOR SELECT TO hira_app
   USING (
-    current_setting('app.access_mode', true) = 'checkout_settlement'
+    (
+      public.hira_access_mode() = 'escrow_sync'
+      AND public.hira_current_escrow_id() IS NOT NULL
+      AND escrow_id = public.hira_current_escrow_id()
+    )
     OR EXISTS (
       SELECT 1
       FROM public.escrow_contracts e
       WHERE e.id = escrow_events.escrow_id
         AND (
-          e.payer_user_id = public.hira_current_user_id()
+          (public.hira_access_mode() = 'escrow_arbiter' AND e.status = 'DISPUTED')
+          OR e.payer_user_id = public.hira_current_user_id()
           OR e.payee_user_id = public.hira_current_user_id()
           OR (
             public.hira_current_wallet() IS NOT NULL
@@ -1618,23 +1941,13 @@ CREATE POLICY escrow_events_party_select ON public.escrow_events
   );
 
 DROP POLICY IF EXISTS escrow_events_party_insert ON public.escrow_events;
-CREATE POLICY escrow_events_party_insert ON public.escrow_events
+DROP POLICY IF EXISTS escrow_events_sync_insert ON public.escrow_events;
+CREATE POLICY escrow_events_sync_insert ON public.escrow_events
   FOR INSERT TO hira_app
   WITH CHECK (
-    current_setting('app.access_mode', true) = 'checkout_settlement'
-    OR EXISTS (
-      SELECT 1
-      FROM public.escrow_contracts e
-      WHERE e.id = escrow_events.escrow_id
-        AND (
-          e.payer_user_id = public.hira_current_user_id()
-          OR e.payee_user_id = public.hira_current_user_id()
-          OR (
-            public.hira_current_wallet() IS NOT NULL
-            AND lower(e.arbiter_address) = public.hira_current_wallet()
-          )
-        )
-    )
+    public.hira_access_mode() = 'escrow_sync'
+    AND public.hira_current_escrow_id() IS NOT NULL
+    AND escrow_id = public.hira_current_escrow_id()
   );
 
 -- 6.9 internal_members: self-lookup for active role resolution + scoped RBAC management
@@ -1718,15 +2031,23 @@ SECURITY INVOKER
 SET search_path = pg_catalog, public
 AS $$
 BEGIN
-  IF current_user = 'hira_app' AND public.hira_access_mode() <> 'internal_monitoring' THEN
+  IF current_user = 'hira_app' THEN
     IF NEW.id IS DISTINCT FROM OLD.id
-       OR NEW.role IS DISTINCT FROM OLD.role
-       OR NEW.status IS DISTINCT FROM OLD.status
-       OR NEW.assigned_by IS DISTINCT FROM OLD.assigned_by
-       OR NEW.notes IS DISTINCT FROM OLD.notes
        OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
-      RAISE EXCEPTION 'hira_app cannot mutate role or status outside internal_monitoring mode'
+      RAISE EXCEPTION 'hira_app cannot mutate immutable internal_members identity fields'
         USING ERRCODE = '42501';
+    END IF;
+    IF public.hira_access_mode() <> 'internal_monitoring' THEN
+      IF OLD.user_id IS NOT NULL
+         OR NEW.role IS DISTINCT FROM OLD.role
+         OR NEW.status IS DISTINCT FROM OLD.status
+         OR NEW.assigned_by IS DISTINCT FROM OLD.assigned_by
+         OR NEW.notes IS DISTINCT FROM OLD.notes
+         OR (OLD.email IS NOT NULL AND NEW.email IS DISTINCT FROM OLD.email)
+         OR (OLD.wallet_address IS NOT NULL AND NEW.wallet_address IS DISTINCT FROM OLD.wallet_address) THEN
+        RAISE EXCEPTION 'hira_app cannot mutate role, status, or bound identity outside internal_monitoring mode'
+          USING ERRCODE = '42501';
+      END IF;
     END IF;
   END IF;
   RETURN NEW;

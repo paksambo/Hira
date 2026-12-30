@@ -87,7 +87,8 @@ export async function syncEscrowTransaction(
     {
       userId: params.actorUserId,
       walletAddress: params.actorWallet,
-      accessMode: "checkout_settlement",
+      escrowId: params.escrowId,
+      accessMode: "escrow_sync",
     },
     async (tx) => {
       const [row] = await tx
@@ -241,7 +242,8 @@ export async function syncEscrowTransaction(
     {
       userId: params.actorUserId ?? escrow.payerUserId,
       walletAddress: params.actorWallet ?? escrow.payerAddress,
-      accessMode: "checkout_settlement",
+      escrowId: escrow.id,
+      accessMode: "escrow_sync",
     },
     async (tx) => {
       const existingMilestones = await tx
@@ -755,7 +757,7 @@ export async function reconcileEscrowFromChain(
   escrowId: string
 ): Promise<{ reconciled: boolean; reason?: string }> {
   const escrow = await withRlsContext(
-    { accessMode: "checkout_settlement" },
+    { escrowId, accessMode: "escrow_sync" },
     async (tx) => {
       const [row] = await tx
         .select()
@@ -796,7 +798,7 @@ export async function reconcileEscrowFromChain(
     }
 
     const dbMilestones = await withRlsContext(
-      { accessMode: "checkout_settlement" },
+      { escrowId: escrow.id, accessMode: "escrow_sync" },
       async (tx) =>
         tx
           .select()
@@ -833,7 +835,8 @@ export async function reconcileEscrowFromChain(
       {
         userId: escrow.payerUserId,
         walletAddress: escrow.payerAddress,
-        accessMode: "checkout_settlement",
+        escrowId: escrow.id,
+        accessMode: "escrow_sync",
       },
       async (tx) => {
         let anyDisputed = false;

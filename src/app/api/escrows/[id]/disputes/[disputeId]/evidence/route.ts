@@ -85,7 +85,8 @@ export async function POST(
       {
         userId: user.id,
         walletAddress: user.walletAddress,
-        accessMode: isArbiter ? "checkout_settlement" : "standard",
+        escrowId: id,
+        accessMode: isArbiter ? "escrow_arbiter" : "standard",
       },
       async (tx) => {
         const [escrow] = await tx

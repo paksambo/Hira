@@ -97,15 +97,27 @@ async function main() {
       );
     }
 
+    const { rows: appGrants } = await client.query<{
+      table_name: string;
+    }>(`
+      SELECT DISTINCT table_name
+      FROM information_schema.role_table_grants
+      WHERE table_schema = 'public'
+        AND grantee = 'hira_app'
+        AND privilege_type = 'SELECT'
+    `);
+    const grantedSet = new Set(appGrants.map((g) => g.table_name));
+
     const policyMap = new Map(policies.map((p) => [p.tablename, Number(p.policy_count)]));
 
     console.log("RLS applied and verified successfully:\n");
     for (const t of tables) {
       const count = policyMap.get(t.relname) ?? 0;
+      const hasSelectGrant = grantedSet.has(t.relname);
       console.log(
-        `  - ${t.relname.padEnd(18)} rls=${t.relrowsecurity} force=${t.relforcerowsecurity} hira_app_policies=${count}`
+        `  - ${t.relname.padEnd(26)} rls=${t.relrowsecurity} force=${t.relforcerowsecurity} hira_app_select=${hasSelectGrant} hira_app_policies=${count}`
       );
-      if (!t.relrowsecurity || !t.relforcerowsecurity || count === 0) {
+      if (!t.relrowsecurity || !t.relforcerowsecurity || !hasSelectGrant || count === 0) {
         throw new Error(`RLS verification failed for table ${t.relname}`);
       }
     }

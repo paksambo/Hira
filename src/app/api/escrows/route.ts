@@ -131,7 +131,7 @@ export async function GET(request: Request) {
       {
         userId: user.id,
         walletAddress: user.walletAddress,
-        accessMode: isArbiter ? "checkout_settlement" : "standard",
+        accessMode: isArbiter ? "escrow_arbiter" : "standard",
       },
       async (tx) => {
         const conditions = [

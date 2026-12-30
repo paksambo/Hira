@@ -10,6 +10,8 @@ import type { InternalRole } from "./schema";
 export type RlsAccessMode =
   | "standard"
   | "checkout_settlement"
+  | "escrow_sync"
+  | "escrow_arbiter"
   | "internal_monitoring";
 
 export interface RlsContext {
@@ -17,6 +19,7 @@ export interface RlsContext {
   readonly walletAddress?: string | null;
   readonly email?: string | null;
   readonly invoiceSlug?: string | null;
+  readonly escrowId?: string | null;
   readonly accessMode?: RlsAccessMode;
   readonly internalRole?: InternalRole | null;
 }
@@ -63,8 +66,11 @@ export async function withRlsContext<T>(
   const wallet = context.walletAddress?.trim().toLowerCase() ?? "";
   const email = context.email?.trim().toLowerCase() ?? "";
   const invoiceSlug = context.invoiceSlug?.trim() ?? "";
+  const escrowId = context.escrowId?.trim() ?? "";
   const accessMode: RlsAccessMode =
     context.accessMode === "checkout_settlement" ||
+    context.accessMode === "escrow_sync" ||
+    context.accessMode === "escrow_arbiter" ||
     context.accessMode === "internal_monitoring"
       ? context.accessMode
       : "standard";
@@ -81,6 +87,7 @@ export async function withRlsContext<T>(
         set_config('app.current_wallet', ${wallet}, true),
         set_config('app.current_email', ${email}, true),
         set_config('app.invoice_slug', ${invoiceSlug}, true),
+        set_config('app.escrow_id', ${escrowId}, true),
         set_config('app.access_mode', ${accessMode}, true),
         set_config('app.internal_role', ${internalRole}, true)`
     );
@@ -382,4 +389,15 @@ export async function getInvoiceCreatorTelegramChatIdRls(
   );
   const rows = extractRows<{ telegram_chat_id: string | null }>(result);
   return rows[0]?.telegram_chat_id ?? null;
+}
+
+export async function isClosedNativeOpportunityRls(
+  tx: RlsDb,
+  opportunityId: string
+): Promise<boolean> {
+  const result = await tx.execute(
+    sql`SELECT public.hira_is_closed_native_opportunity(${opportunityId}) AS is_closed_native`
+  );
+  const rows = extractRows<{ is_closed_native: boolean }>(result);
+  return Boolean(rows[0]?.is_closed_native);
 }
